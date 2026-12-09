@@ -4,7 +4,7 @@ What the owner has to do, in order. Everything to paste is in [`listing.md`](lis
 
 ## Before the first submission
 
-1. **Decide the short description.** The store shows the manifest's `description` as the summary. `listing.md` suggests a stronger one; put it in `extension/manifest.json` if you want it.
+1. **Check the short description.** The store shows the manifest's `description` as the summary. To change it, edit `extension/manifest.json` before packaging.
 2. **Build the package.**
 
    ```sh
@@ -79,7 +79,6 @@ It reads the extension ID and Google API credentials from environment variables.
 
 Still to settle before pressing Submit:
 
-- [ ] Manifest `description` wording: keep the current one or use the replacement in `listing.md` (then repackage).
 - [ ] Trader declaration and the public contact email (and phone) that the store will show.
 - [ ] Reviewer test key and model for the **Test instructions** (low limit, revocable).
 - [ ] Confirm the screenshots in `images/` match the current UI (Agents dashboard, Ask view, permission prompt) and re-render if not.

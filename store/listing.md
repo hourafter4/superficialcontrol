@@ -10,11 +10,7 @@ Superficial Control
 
 ## Short description
 
-From the manifest's `description` field, at most 132 characters. The manifest currently says:
-
-> A browser agent any harness and any LLM can drive, with visible actions.
-
-Suggested replacement (117 characters), to put in `extension/manifest.json` before packaging:
+From the manifest's `description` field, at most 132 characters (this is 117):
 
 > Let any AI agent or model drive your real Chrome: Claude Code, Codex, Cursor or your own key, every action on screen.
 
