@@ -135,3 +135,27 @@ Gemini CLI wasn't tested: its credentials on the test machine returned 401.
 | `test/` | Node test-runner suites, fixture pages, mock LLM |
 | `scripts/` | `browser.js` runs a long-lived test browser; `demo-video.js` records `docs/demo.gif` |
 | `bench/` | Harness benchmark |
+
+## Benchmark
+
+`node scripts/browser.js` (in one terminal), then `node bench/harness-bench.js 3 haiku`.
+
+Setup: the same harness (Claude Code, `-p`), the same model (Haiku 5.5) and the same two fixture tasks, run 3 times each and interleaved. The table shows medians from 2026-12-09.
+
+| Task | Bridge | Success | Wall time | Turns | Cost |
+|---|---|---|---|---|---|
+| signup form | Superficial Control | 3/3 | 16.1 s | 7 | $0.0062 |
+| signup form | Playwright MCP | 3/3 | 16.0 s | 8 | $0.0031 |
+| search + open item | Superficial Control | 3/3 | 13.4 s | 8 | $0.0031 |
+| search + open item | Playwright MCP | 3/3 | 16.7 s | 9 | $0.0037 |
+
+What this shows:
+
+- **When a harness drives, the harness loop sets the pace.** Each Claude Code turn carries about 180k cached input tokens of its own context, and Haiku didn't use `browser_batch`.
+- **One change paid off.** Returning the page listing after clicks and keys took the search task from 10 turns to 8, which made it about 3 s faster than Playwright MCP. The signup task is a tie.
+- **What the bridge adds here is visibility, not speed.** You can watch any harness work in your own logged-in browser.
+- **Small sample.** These are 3 runs on tiny local pages. Playwright's full snapshots should cost more on real, heavy pages, but that hasn't been measured yet.
+
+The speed claim that really matters is the side-panel agent: one model call per batch, with actions starting while the model is still writing. It is verified with a mock streaming model (first action at 0.1 s of a 0.5 s stream; five form actions from one call), but it has **not yet been measured against real models**.
+
+The older run, before page listings were returned after actions, is in `bench/results/harness-haiku-2026-12-09-v1.json`.
