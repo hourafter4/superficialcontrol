@@ -53,8 +53,19 @@ You need Chrome, or another Chromium browser such as Edge, Brave, Arc or Vivaldi
 git clone https://github.com/hourafter4/superficialcontrol
 cd superficialcontrol
 npm install
-npm run install-host        # registers the local bridge with every Chromium browser it finds
+npm run setup               # registers the bridge with Chrome and adds "sc" to every agent it finds
 ```
+
+`npm run setup` finds Claude Code, Codex, Gemini CLI, OpenCode, omp, Cursor, Claude Desktop and Windsurf, and adds the `sc` MCP server to each one:
+
+- **Harnesses with their own `mcp add` command** are set up through that command.
+- **For the others**, setup merges the server into their JSON config. Your existing servers are kept and a `.bak` copy is written first.
+
+| Option | What it does |
+|---|---|
+| `--dry-run` | Preview the changes |
+| `--only claude,cursor` | Limit which agents are set up |
+| `--remove` | Undo the setup |
 
 1. Open `chrome://extensions`, turn on **Developer mode**, click **Load unpacked** and choose the `extension/` folder.
 2. **Restart the browser** once. Chrome only notices the bridge at startup.
@@ -65,9 +76,9 @@ npm run install-host        # registers the local bridge with every Chromium bro
    node bridge/cli.js read_page
    ```
 
-### Connect your agent
+### Connect your agent by hand
 
-The bridge is a standard stdio MCP server: `node /path/to/superficialcontrol/bridge/mcp.js`.
+`npm run setup` does this for you. To add it yourself: the bridge is a standard stdio MCP server, `node /path/to/superficialcontrol/bridge/mcp.js`.
 
 | Harness | How to add it |
 |---|---|
@@ -160,7 +171,7 @@ Each line runs as soon as it arrives. A failed command stops the rest of the bat
 
 Everything below was measured on 2026-12-09, unless noted.
 
-- **Tests.** `npm test` runs 28 end-to-end and unit tests in a throwaway Chromium profile. They cover:
+- **Tests.** `npm test` runs 33 end-to-end and unit tests in a throwaway Chromium profile. They cover:
   - tools, refs, batching, keys and screenshots;
   - session isolation and the MCP protocol;
   - dialogs, pop-up tabs, iframes, drag-and-drop and upload;
@@ -225,7 +236,7 @@ Superficial Control lets software act in your signed-in browser. Treat it accord
 | `reports/`, `research_notes/` | The research this started from |
 
 ```sh
-npm test                               # 28 tests, about 3 minutes, headless
+npm test                               # 33 tests, about 3 minutes, headless
 node scripts/chrome-demo.js            # watch it in real Chrome (separate profile)
 node scripts/capability-check.js       # real-site check, against that browser
 ```

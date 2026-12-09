@@ -1,0 +1,62 @@
+// bridge/setup.js against a throwaway HOME with stub harness CLIs: real configs are never touched.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+
+const root = path.resolve(import.meta.dirname, '..');
+function sandbox() {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'sc-setup-'));
+  const bin = path.join(home, 'bin');
+  fs.mkdirSync(bin);
+  for (const cli of ['claude', 'codex', 'gemini', 'opencode']) {
+    fs.writeFileSync(path.join(bin, cli), `#!/bin/sh\necho "${cli} $*" >> "${home}/calls.log"\n`, { mode: 0o755 });
+  }
+  fs.mkdirSync(path.join(home, '.cursor'));
+  fs.writeFileSync(path.join(home, '.cursor/mcp.json'), JSON.stringify({ mcpServers: { other: { command: 'x' } } }));
+  fs.mkdirSync(path.join(home, '.omp'));
+  const run = (...a) => spawnSync(process.execPath, [path.join(root, 'bridge/setup.js'), ...a],
+    { encoding: 'utf8', env: { ...process.env, HOME: home, PATH: `${bin}:/usr/bin:/bin` } });
+  return { home, run, calls: () => fs.existsSync(`${home}/calls.log`) ? fs.readFileSync(`${home}/calls.log`, 'utf8') : '' };
+}
+
+test('adds sc to every harness found, keeping existing servers', () => {
+  const s = sandbox();
+  const r = s.run();
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  const mcp = path.join(root, 'bridge/mcp.js');
+  assert.match(s.calls(), new RegExp(`claude mcp add -s user sc -- \\S+node ${mcp}`));
+  assert.match(s.calls(), new RegExp(`codex mcp add sc -- \\S+node ${mcp}`));
+  assert.match(s.calls(), new RegExp(`gemini mcp add -s user sc \\S+node ${mcp}`));
+  assert.match(s.calls(), new RegExp(`opencode mcp add --global sc -- \\S+node ${mcp}`));
+  const cursor = JSON.parse(fs.readFileSync(`${s.home}/.cursor/mcp.json`, 'utf8'));
+  assert.deepEqual(Object.keys(cursor.mcpServers).sort(), ['other', 'sc']);
+  assert.equal(cursor.mcpServers.sc.args[0], mcp);
+  assert.ok(fs.existsSync(`${s.home}/.cursor/mcp.json.bak`));
+  assert.equal(JSON.parse(fs.readFileSync(`${s.home}/.omp/agent/mcp.json`, 'utf8')).mcpServers.sc.args[0], mcp);
+  assert.match(r.stdout, /Windsurf\s+not found, skipped/);
+});
+
+test('--dry-run changes nothing; --remove takes sc out again', () => {
+  const s = sandbox();
+  const before = fs.readFileSync(`${s.home}/.cursor/mcp.json`, 'utf8');
+  const d = s.run('--dry-run');
+  assert.match(d.stdout, /would run: claude mcp add/);
+  assert.equal(s.calls(), '');
+  assert.equal(fs.readFileSync(`${s.home}/.cursor/mcp.json`, 'utf8'), before);
+  assert.ok(!fs.existsSync(`${s.home}/.omp/agent/mcp.json`));
+  s.run();
+  s.run('--remove');
+  assert.deepEqual(Object.keys(JSON.parse(fs.readFileSync(`${s.home}/.cursor/mcp.json`, 'utf8')).mcpServers), ['other']);
+  assert.match(s.calls(), /claude mcp remove -s user sc/);
+});
+
+test('--only limits which harnesses are touched', () => {
+  const s = sandbox();
+  s.run('--only', 'cursor');
+  assert.equal(s.calls(), '');
+  assert.ok(JSON.parse(fs.readFileSync(`${s.home}/.cursor/mcp.json`, 'utf8')).mcpServers.sc);
+  assert.ok(!fs.existsSync(`${s.home}/.omp/agent/mcp.json`));
+});
