@@ -7,6 +7,7 @@ import { ROOT, startBrowser, result } from './common.mjs';
 
 const { EVAL_URL: url, EVAL_INSTRUCTION: instruction, EVAL_BASE_URL: base, EVAL_MODEL: model, EVAL_MAX_STEPS } = process.env;
 const maxSteps = Number(EVAL_MAX_STEPS);
+const T0 = Date.now();
 const { ctx } = await startBrowser();
 const mcp = new Client({ name: 'fastbrowse-eval', version: '0.1.0' });
 await mcp.connect(new StdioClientTransport({ command: process.execPath, args: [path.join(ROOT, 'bridge/mcp.js')], env: { ...process.env } }));
@@ -19,6 +20,7 @@ const messages = [
   { role: 'user', content: `${instruction}\n\nThe browser is already open at ${url}.` },
 ];
 messages.push({ role: 'user', content: `Current page:\n${await call('navigate', { url })}` });
+console.error(`  startup ${Date.now() - T0}ms`);
 
 let answer = '', error;
 try {
@@ -32,7 +34,7 @@ try {
     const data = await res.json();
     if (!res.ok) throw new Error(`model: ${res.status} ${JSON.stringify(data).slice(0, 200)}`);
     const msg = data.choices[0].message;
-    console.error(`  model ${Date.now() - m0}ms`);
+    console.error(`  model ${Date.now() - m0}ms out=${data.usage?.completion_tokens} reason=${(msg.reasoning_content||'').length}`);
     messages.push({ role: 'assistant', content: msg.content ?? '', ...(msg.reasoning_content != null ? { reasoning_content: msg.reasoning_content } : {}), ...(msg.tool_calls ? { tool_calls: msg.tool_calls } : {}) });
     if (!msg.tool_calls?.length) { answer = msg.content ?? ''; break; }
     for (const c of msg.tool_calls) {
@@ -40,7 +42,7 @@ try {
       let out;
       const t0 = Date.now();
       try { out = await call(c.function.name, JSON.parse(c.function.arguments || '{}')); } catch (e) { out = `error: ${e.message}`; }
-      console.error(`  tool ${c.function.name} ${Date.now() - t0}ms`);
+      console.error(`  tool ${c.function.name} ${Date.now() - t0}ms ${out.length}ch`);
       messages.push({ role: 'tool', tool_call_id: c.id, content: out });
     }
   }

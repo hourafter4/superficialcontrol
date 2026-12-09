@@ -14,4 +14,8 @@ export async function startBrowser() {
   for (let i = 0; i < 50 && !(fs.existsSync(`${process.env.SC_HOME}/run`) && fs.readdirSync(`${process.env.SC_HOME}/run`).length); i++) await new Promise(res => setTimeout(res, 100));
   return r;
 }
-export const result = (answer, error) => console.log('EVAL_RESULT ' + JSON.stringify({ answer, error }));
+// Print the outcome and exit at once. Closing a persistent Chromium profile can take 30 s on this machine
+// (Playwright's close timeout; it happens with no extension loaded too), and the eval times the runner until it
+// exits, so a graceful close would be charged to the agent. Playwright kills the browser on process exit, and the
+// eval harness also kills anything left in the attempt's temp dir.
+export const result = (answer, error) => { console.log('EVAL_RESULT ' + JSON.stringify({ answer, error })); process.exit(0); };

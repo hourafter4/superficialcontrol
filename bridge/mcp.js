@@ -91,3 +91,6 @@ for (const [name, def] of Object.entries(TOOLS)) {
 }
 
 await server.connect(new StdioServerTransport());
+// Exit when the harness goes away; the SDK transport doesn't watch stdin EOF, so clients otherwise wait ~2 s and kill us.
+process.stdin.on('end', () => process.exit(0));
+process.stdin.on('close', () => process.exit(0));
