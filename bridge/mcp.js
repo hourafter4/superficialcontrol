@@ -1,0 +1,79 @@
+#!/usr/bin/env node
+// stdio MCP server that any harness can spawn (Claude Code, Codex CLI, Gemini CLI, Cursor, OpenCode, ...).
+// It forwards tool calls to the browser through the native host's unix socket.
+// stdout is the MCP channel: never console.log here.
+import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
+import { z } from 'zod';
+import { BrowserClient } from './client.js';
+import { log } from './paths.js';
+
+const server = new McpServer({ name: 'superficial-control', version: '0.1.0' });
+let client;
+const browser = () => client ??= new BrowserClient(process.env.SC_NAME || server.server.getClientVersion()?.name || 'mcp');
+
+const tabId = z.number().int().optional().describe('Tab to act on (from tabs_context). Defaults to this session\'s current tab.');
+const ACTIONS = ['left_click', 'double_click', 'triple_click', 'right_click', 'hover', 'type', 'key', 'scroll', 'wait', 'screenshot'];
+
+const TOOLS = {
+  navigate: {
+    description: 'Open a URL in the session tab (or "back"/"forward"). Returns title and final URL. Opens a new tab in this session\'s tab group on first use.',
+    inputSchema: { url: z.string(), tabId },
+  },
+  read_page: {
+    description: 'Read the page as an accessibility tree, one element per line: role "name" [ref_N] state. Use the ref_N handles with computer/form_input. Refs stay valid until the page navigates. filter "interactive" (default) lists controls and headings; "all" adds structure (lists, tables, landmarks).',
+    inputSchema: { filter: z.enum(['interactive', 'all']).optional(), tabId },
+  },
+  get_page_text: {
+    description: 'Visible text of the page (main/article if present). Use for reading content; use read_page to find things to click.',
+    inputSchema: { tabId },
+  },
+  computer: {
+    description: 'Mouse and keyboard with real (trusted) input. Target with ref (preferred, from read_page) or coordinate [x,y] in screenshot pixels. Actions: left_click, double_click, triple_click, right_click, hover, type (text; with ref it clicks first, clear:true replaces existing value), key (text like "Enter", "Tab", "ctrl+a"; space-separated for a sequence), scroll (scroll_direction up/down/left/right, scroll_amount in notches), wait (duration seconds), screenshot. Results are short; call read_page to see the updated page.',
+    inputSchema: {
+      action: z.enum(ACTIONS),
+      ref: z.string().optional(),
+      coordinate: z.array(z.number()).length(2).optional(),
+      text: z.string().optional(),
+      clear: z.boolean().optional(),
+      scroll_direction: z.enum(['up', 'down', 'left', 'right']).optional(),
+      scroll_amount: z.number().optional(),
+      duration: z.number().optional(),
+      tabId,
+    },
+  },
+  form_input: {
+    description: 'Set a form control directly by ref: select option (value or visible text), checkbox/radio (true/false), or text value. Faster than typing for selects and checkboxes.',
+    inputSchema: { ref: z.string(), value: z.union([z.string(), z.boolean(), z.number()]), tabId },
+  },
+  browser_batch: {
+    description: 'Run several actions in order in ONE call. Use it whenever you already know the next steps (e.g. fill several fields then click submit), which saves a model round trip per action. Stops at the first failure and reports which actions ran. Each item: {tool: "navigate"|"read_page"|"get_page_text"|"computer"|"form_input", args: {...}}. End with read_page if you need to see the result.',
+    inputSchema: {
+      actions: z.array(z.object({
+        tool: z.enum(['navigate', 'read_page', 'get_page_text', 'computer', 'form_input']),
+        args: z.record(z.string(), z.any()),
+      })).min(1),
+    },
+  },
+  tabs_context: {
+    description: 'List the tabs this session owns (* marks the current one). Sessions cannot see or touch other sessions\' tabs or the user\'s other tabs.',
+    inputSchema: {},
+  },
+  tabs_create: {
+    description: 'Open a new tab in this session\'s tab group and make it current.',
+    inputSchema: { url: z.string().optional() },
+  },
+};
+
+for (const [name, def] of Object.entries(TOOLS)) {
+  server.registerTool(name, def, async args => {
+    try {
+      return { content: await browser().call(name, args) };
+    } catch (e) {
+      log(`mcp ${name} error: ${e.message}`);
+      return { isError: true, content: [{ type: 'text', text: e.message }] };
+    }
+  });
+}
+
+await server.connect(new StdioServerTransport());

@@ -1,0 +1,36 @@
+// The MCP shim speaks real MCP over stdio: list tools, call one through to the browser.
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
+
+const SC_HOME = '/private/tmp/claude-501/sc-mcp';
+fs.rmSync(SC_HOME, { recursive: true, force: true });
+process.env.SC_HOME = SC_HOME;
+const { launch } = await import('./launch.js');
+const { serve } = await import('./server.js');
+let ctx, srv, base, client;
+
+before(async () => {
+  ({ srv, base } = await serve());
+  ({ ctx } = await launch({ scHome: SC_HOME, profile: '.profiles/mcp' }));
+  for (let i = 0; i < 50 && !(fs.existsSync(`${SC_HOME}/run`) && fs.readdirSync(`${SC_HOME}/run`).length); i++) await new Promise(r => setTimeout(r, 100));
+  client = new Client({ name: 'mcp-test', version: '0' });
+  await client.connect(new StdioClientTransport({ command: process.execPath, args: ['bridge/mcp.js'], env: { ...process.env, SC_HOME } }));
+});
+after(async () => { await client?.close(); await ctx?.close(); srv?.close(); });
+
+test('lists the tool contract', async () => {
+  const { tools } = await client.listTools();
+  assert.deepEqual(tools.map(t => t.name).sort(),
+    ['browser_batch', 'computer', 'form_input', 'get_page_text', 'navigate', 'read_page', 'tabs_context', 'tabs_create']);
+});
+
+test('calls through to the browser; errors come back as isError', async () => {
+  const r = await client.callTool({ name: 'navigate', arguments: { url: `${base}/list.html` } });
+  assert.match(r.content[0].text, /Catalogue/);
+  const bad = await client.callTool({ name: 'computer', arguments: { action: 'left_click', ref: 'ref_404' } });
+  assert.equal(bad.isError, true);
+  assert.match(bad.content[0].text, /stale or not found/);
+});
