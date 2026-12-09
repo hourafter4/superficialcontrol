@@ -105,7 +105,7 @@ The names follow Claude's published browser toolset, so prompts written for Clau
 
 Gemini CLI wasn't tested: its credentials on the test machine returned 401.
 
-**Tests.** `npm test` runs 17 tests in a throwaway Chromium profile (it never touches your real profile):
+**Tests.** `npm test` runs 19 tests in a throwaway Chromium profile (it never touches your real profile):
 
 - tools, refs, batch, keyboard, screenshots, session isolation
 - the MCP protocol
@@ -125,6 +125,8 @@ Gemini CLI wasn't tested: its credentials on the test machine returned 401.
   - Cross-origin iframes aren't read yet; use coordinates for those.
 - **Native host is Node.** It needs Node on the machine. A single static binary is the plan.
 - **Not packaged for the Chrome Web Store.** The research report covers the review risks.
+- **Side panel tested only as a page.** It has been exercised as an extension page opened in a tab, not inside Chrome's real side panel, and not yet with a real model.
+- **Refs reset with the service worker.** The per-tab ref counter lives in memory, so it restarts if Chrome suspends the worker between sessions.
 
 ## Layout
 
@@ -152,10 +154,26 @@ Setup: the same harness (Claude Code, `-p`), the same model (Haiku 5.5) and the 
 What this shows:
 
 - **When a harness drives, the harness loop sets the pace.** Each Claude Code turn carries about 180k cached input tokens of its own context, and Haiku didn't use `browser_batch`.
-- **One change paid off.** Returning the page listing after clicks and keys took the search task from 10 turns to 8, which made it about 3 s faster than Playwright MCP. The signup task is a tie.
-- **What the bridge adds here is visibility, not speed.** You can watch any harness work in your own logged-in browser.
-- **Small sample.** These are 3 runs on tiny local pages. Playwright's full snapshots should cost more on real, heavy pages, but that hasn't been measured yet.
+- **One change paid off.** Returning the page listing after clicks and keys took the search task from 10 turns to 8. Search came out about 3 s faster than Playwright MCP; signup is a tie.
+- **This is a small sample.** n=3 on tiny local pages, and single runs ranged 13–20 s. Treat the result as parity.
+- **Cost is cache noise.** Similar token counts were billed up to 2× apart depending on prompt-cache hits, so ignore the cost column.
 
-The speed claim that really matters is the side-panel agent: one model call per batch, with actions starting while the model is still writing. It is verified with a mock streaming model (first action at 0.1 s of a 0.5 s stream; five form actions from one call), but it has **not yet been measured against real models**.
+**Page reads on real public pages** (2026-12-09, characters returned to the model):
+
+| Page | `read_page` (full) | Auto listing after an action (near viewport) | Playwright MCP `browser_snapshot` |
+|---|---|---|---|
+| news.ycombinator.com | 6.2k | 6.4k | 43k |
+| en.wikipedia.org/wiki/Web_browser | 17k | 3.4k | 138k |
+| github.com/microsoft/playwright | 12.6k | 3.8k | 75k |
+| bbc.com/news | 7.2k | 2.1k | 49k |
+
+Playwright MCP 0.0.86 no longer puts the snapshot inline on navigate; it writes it to a file. So a model has to call `browser_snapshot` to see the page, and pays these sizes when it does.
+
+**Design versus model, the side-panel claim: not yet measured.** `bench/panel-bench.js` gives the same model the same browser and tasks in two ways:
+
+- streamed command batches: one call per batch, actions run while the model is still writing;
+- classic one-action-per-turn tool calling.
+
+That separates the effect of the design from the effect of the model. It needs an OpenAI-compatible endpoint (`SC_LLM_BASE`, `SC_LLM_KEY`, `SC_LLM_MODEL`). So far the streaming path is verified only against a mock streaming model: the first action came at 0.1 s of a 0.5 s stream, and one call produced five form actions.
 
 The older run, before page listings were returned after actions, is in `bench/results/harness-haiku-2026-12-09-v1.json`.
