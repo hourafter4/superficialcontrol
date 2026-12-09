@@ -1,6 +1,7 @@
 // Real-site capability check: drives one web pattern per case through the same tools a harness gets,
 // and checks the outcome on the page. Deterministic (no LLM): tells us what the tools can and can't do.
 //   node scripts/capability-check.js [only-case-id ...]
+// The first visit asks you to allow the-internet.herokuapp.com: choose "Always allow" once.
 import { BrowserClient } from '../bridge/client.js';
 
 const T = 'https://the-internet.herokuapp.com';

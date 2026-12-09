@@ -127,6 +127,55 @@ async function requestUser(s, tabId, args) {
   return `The user is done ("${a.why}"). Page now: ${t.title} — ${t.url}\n${await dispatch(s, 'read_page', { tabId }).catch(() => '')}`;
 }
 
+// ---------- site permissions ----------
+// Like Claude in Chrome: before an agent first reads or acts on a site, the user allows it (for this agent's
+// session, or always) or says no. The prompt is an extension window: page scripts can't reach it, and agents
+// can't either (it isn't in any session, and the window id is checked).
+const prompts = new Map();   // id -> { id, key, host, s, windowId, choice, waiters: Set<fn> }
+const hostOf = url => { try { const u = new URL(url); return /^https?:$/.test(u.protocol) ? u.host : null; } catch { return null; } };
+const fullUrl = url => /^[a-z][a-z0-9+.-]*:/i.test(url) ? url : 'https://' + url;
+const settle1s = p => new Promise(res => { const t = setTimeout(done, 1000); function done() { clearTimeout(t); p.waiters.delete(done); res(); } p.waiters.add(done); });
+
+function answer(p, choice) {
+  if (p.choice) return;
+  p.choice = choice;
+  if (choice !== 'deny') (p.s.allowed ||= new Set()).add(p.host);
+  if (choice === 'always') chrome.storage.local.get('sites').then(v => chrome.storage.local.set({ sites: { ...v.sites, [p.host]: true } }));
+  for (const w of p.waiters) w();
+  if (p.windowId != null) chrome.windows.remove(p.windowId).catch(() => {});
+}
+
+async function checkSite(s, url) {
+  const host = hostOf(url);
+  if (!host || s.allowed?.has(host)) return;
+  const { permMode, sites = {} } = await chrome.storage.local.get(['permMode', 'sites']);
+  if (permMode === 'act' || sites[host]) return;
+  const key = `${s.id}|${host}`;
+  let p = [...prompts.values()].find(x => x.key === key && !x.choice);
+  if (!p) {
+    p = { id: crypto.randomUUID(), key, host, s, windowId: null, choice: null, waiters: new Set() };
+    prompts.set(p.id, p);
+    const w = await chrome.windows.create({ url: `permission.html?id=${p.id}`, type: 'popup', width: 440, height: 340, focused: true });
+    p.windowId = w.id;
+  }
+  // Harnesses time out tool calls at about 60 s; the prompt stays open if this call gives up first.
+  const until = Date.now() + 45000;
+  while (!p.choice && Date.now() < until) await settle1s(p);
+  if (!p.choice) throw new Error(`Waiting for the user to allow ${s.label} on ${host}: a prompt is open in the browser. Tell the user, or call again to keep waiting.`);
+  prompts.delete(p.id);
+  if (p.choice === 'deny') throw new Error(`The user did not allow ${s.label} on ${host}. Don't retry; tell the user what you couldn't do.`);
+}
+
+chrome.windows.onRemoved.addListener(id => {
+  for (const p of prompts.values()) if (p.windowId === id) { p.windowId = null; answer(p, 'deny'); }
+});
+chrome.runtime.onMessage.addListener((msg, sender, reply) => {
+  const p = msg?.sc?.startsWith?.('perm') && prompts.get(msg.id);
+  if (!p || sender.id !== chrome.runtime.id || sender.tab?.windowId !== p.windowId) return;   // only the prompt window itself
+  if (msg.sc === 'perm-info') reply({ host: p.host, label: p.s.label, color: p.s.color, panel: p.s.id === 'panel' });
+  if (msg.sc === 'perm' && ['session', 'always', 'deny'].includes(msg.choice)) answer(p, msg.choice);
+});
+
 async function dispatch(s, name, args = {}) {
   if (name === 'tabs_context') {
     const list = await Promise.all([...s.tabs].map(id => chrome.tabs.get(id).then(t =>
@@ -134,6 +183,8 @@ async function dispatch(s, name, args = {}) {
     return list.length ? list.join('\n') : 'No tabs yet. Any tool call (or tabs_create) opens one.';
   }
   if (name === 'tabs_create') {
+    if (/^(chrome|chrome-extension|devtools):/i.test(args.url || '')) throw new Error('browser and extension pages are off limits');
+    if (args.url) await checkSite(s, fullUrl(args.url));
     const id = await newTab(s, args.url);
     return `Created tabId=${id}`;
   }
@@ -164,6 +215,8 @@ async function dispatch(s, name, args = {}) {
   const fn = tools[name];
   if (!fn) throw new Error(`unknown tool "${name}"`);
   const tabId = await resolveTab(s, args);
+  if (name === 'navigate' && /^(chrome|chrome-extension|devtools):/i.test(args.url || '')) throw new Error('browser and extension pages are off limits');
+  await checkSite(s, name === 'navigate' && !/^(back|forward)$/.test(args.url) ? fullUrl(args.url) : (await chrome.tabs.get(tabId)).url);
   if (asks.has(tabId) && !READ_ONLY.has(name)) throw new Error('The user is handling this tab (request_user is pending). Call request_user again to wait for them, or with user_done: true if they told you they are finished.');
   const r = await fn(tabId, args, s);
   await new Promise(res => setTimeout(res, 50));            // let tabs.onCreated land for popups

@@ -17,7 +17,7 @@ const ACTIONS = ['left_click', 'double_click', 'triple_click', 'right_click', 'h
 
 const TOOLS = {
   navigate: {
-    description: 'Open a URL in the session tab (or "back"/"forward"). Returns title, final URL and a listing of elements near the viewport (same format as read_page). Opens a new tab in this session\'s tab group on first use.',
+    description: 'Open a URL in the session tab (or "back"/"forward"). Returns title, final URL and a listing of elements near the viewport (same format as read_page). Opens a new tab in this session\'s tab group on first use. The first time this session uses a site, the browser may ask the user to allow it; the call waits for their answer.',
     inputSchema: { url: z.string(), tabId },
   },
   read_page: {

@@ -17,7 +17,7 @@ When it hits a sign-in page or a decision it shouldn't make, it hands the tab to
 
 ![Superficial Control driving a sign-up form and a catalogue search](docs/demo.gif)
 
-> **Status: early.** The core works on real sites: a 15-pattern real-site check passes, and Claude Code, Codex, OpenCode and omp have all driven it. It is not yet on the Chrome Web Store, and it has no permission layer yet. Read [Security and limits](#security-and-limits) before pointing it at accounts you care about.
+> **Status: early.** The core works on real sites: a 15-pattern real-site check passes, and Claude Code, Codex, OpenCode and omp have all driven it. It is not yet on the Chrome Web Store, and it doesn't yet confirm before sending or buying. Read [Security and limits](#security-and-limits) before pointing it at accounts you care about.
 
 ## Why
 
@@ -206,8 +206,10 @@ A larger comparison, scored by each task site's own server rather than the agent
 
 Superficial Control lets software act in your signed-in browser. Treat it accordingly.
 
-- **No permission layer yet.**
-  - There are no per-site grants, no confirmation before sending or buying, and no prompt-injection defence.
+- **Site permissions.** The first time an agent reads or acts on a site, a prompt window asks you: **Always allow on this site**, **Allow for this session**, or **Don't allow**. Pages and agents can't answer it. Manage the allowed sites, or turn the prompt off, in the side panel settings.
+- **Still missing:**
+  - no confirmation before sending or buying once a site is allowed;
+  - no prompt-injection defence;
   - `file_upload` can attach any local file the agent names.
   - Only point it at sites and tasks you'd trust the agent with.
 - **Chrome's password prompts suppress dialogs.** While Chrome shows "Save password?" or a data-breach warning, it silently blocks `alert()` and `confirm()` in that tab, and the agent isn't told.
@@ -219,7 +221,7 @@ Superficial Control lets software act in your signed-in browser. Treat it accord
 ## Roadmap
 
 - **Chrome Web Store release.** Permission justifications, a privacy policy and a packaged bridge installer.
-- **A permission layer.** Per-site grants, confirmation for sending, buying and deleting, an egress guard, and gating for `file_upload`.
+- **More permission controls.** Confirmation for sending, buying and deleting, an egress guard, and gating for `file_upload`.
 - **Published scorecards.** Speed and success per harness and model, and how often each model gets hijacked by prompt injection.
 - **Later:** cross-origin iframe reading, Firefox support, and an end-to-end-encrypted relay for remote agents.
 

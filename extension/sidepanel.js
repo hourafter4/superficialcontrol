@@ -7,14 +7,30 @@ let running = null;
 
 // ---------- settings ----------
 async function loadSettings() {
-  const s = await chrome.storage.local.get([...FIELDS, 'animate']);
+  const s = await chrome.storage.local.get([...FIELDS, 'animate', 'permMode', 'sites']);
   cfg = { provider: s.provider || 'openai', baseUrl: s.baseUrl || '', apiKey: s.apiKey || '', model: s.model || '' };
   for (const f of FIELDS) $(f).value = cfg[f];
   $('animate').value = s.animate === false ? 'off' : s.animate === 'smooth' ? 'smooth' : 'fast';
+  $('permMode').value = s.permMode === 'act' ? 'act' : 'ask';
+  renderSites(s.sites || {});
   syncProvider();
   $('modelTag').textContent = cfg.model ? `${cfg.model}` : 'No model set';
   if (!cfg.model) $('settings').hidden = false;
 }
+function renderSites(sites) {
+  const ul = $('sites');
+  ul.replaceChildren();
+  const hosts = Object.keys(sites).sort();
+  if (!hosts.length) { const li = document.createElement('li'); li.className = 'none'; li.textContent = 'None yet'; ul.append(li); }
+  for (const host of hosts) {
+    const li = document.createElement('li'), b = document.createElement('button');
+    li.textContent = host;
+    b.textContent = 'Remove'; b.className = 'link';
+    b.onclick = async () => { const { sites: cur = {} } = await chrome.storage.local.get('sites'); delete cur[host]; await chrome.storage.local.set({ sites: cur }); renderSites(cur); };
+    li.append(b); ul.append(li);
+  }
+}
+chrome.storage.onChanged.addListener(c => { if (c.sites) renderSites(c.sites.newValue || {}); });
 function syncProvider() {
   $('baseUrl').placeholder = $('provider').value === 'anthropic' ? 'https://api.anthropic.com' : 'https://openrouter.ai/api/v1';
 }
@@ -23,7 +39,7 @@ $('gear').onclick = () => { $('settings').hidden = !$('settings').hidden; };
 $('save').onclick = async () => {
   const v = Object.fromEntries(FIELDS.map(f => [f, $(f).value.trim()]));
   const pace = $('animate').value;
-  await chrome.storage.local.set({ ...v, animate: pace === 'off' ? false : pace });
+  await chrome.storage.local.set({ ...v, animate: pace === 'off' ? false : pace, permMode: $('permMode').value });
   $('settings').hidden = true;
   await loadSettings();
 };

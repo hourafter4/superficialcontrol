@@ -34,6 +34,13 @@
       <option value="off">Off</option>
     </select>
   </label>
+  <label>Site access
+    <select id="permMode">
+      <option value="ask">Ask before an agent uses a new site</option>
+      <option value="act">Let agents use any site without asking</option>
+    </select>
+  </label>
+  <div class="sites"><span class="sub">Always allowed</span><ul id="sites"></ul></div>
   <p class="hint">Keys are stored in this browser profile only (prototype). Ollama/LM Studio: base URL <code>http://localhost:11434/v1</code>, no key.</p>
   <button id="save" class="primary">Save</button>
 </section>

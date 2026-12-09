@@ -90,3 +90,13 @@ form#ask { border-top: 1px solid var(--line); padding: 12px 14px 14px; display: 
 textarea { resize: none; padding: 9px 11px; border-radius: var(--r); background: var(--card); }
 .row { display: flex; gap: 8px; align-items: center; }
 .row .tag { flex: 1; color: var(--faint); font: 400 10.5px/1.2 var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Site access list (settings) */
+.sites { display: grid; gap: 5px; }
+.sites .sub { color: var(--faint); font: 400 10px/1.2 var(--mono); letter-spacing: .12em; text-transform: uppercase; }
+.sites ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; max-height: 140px; overflow: auto; }
+.sites li { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 6px 8px; background: var(--bg);
+  border: 1px solid var(--line); border-radius: var(--r-sm); font: 400 11.5px/1.3 var(--mono); word-break: break-all; }
+.sites li.none { color: var(--faint); font-family: var(--sans); }
+.sites button.link { border: 0; background: none; padding: 0 2px; color: var(--muted); font-size: 11px; cursor: pointer; }
+.sites button.link:hover { color: var(--bad); }

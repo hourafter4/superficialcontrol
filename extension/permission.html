@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Allow site access?</title>
+<link rel="stylesheet" href="sidepanel.css">
+<style>
+  body { padding: 20px 22px; gap: 14px; justify-content: center; }
+  .who { display: flex; align-items: center; gap: 8px; font: 400 10px/1.2 var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--faint); }
+  .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--c, var(--accent)); flex: none; }
+  h1 { margin: 0; font: 600 16px/1.35 var(--sans); letter-spacing: -.01em; }
+  h1 b { color: var(--accent); font-weight: 600; word-break: break-all; }
+  p { margin: 0; color: var(--muted); }
+  .row { display: grid; gap: 8px; margin-top: 4px; }
+  .row button { padding: 10px 12px; width: 100%; }
+</style>
+</head>
+<body>
+  <div class="who"><span class="dot"></span><span id="who">Agent</span></div>
+  <h1>Let <span id="label">the agent</span> read and act on <b id="host">this site</b>?</h1>
+  <p>It will see the pages and can click, type and submit forms there. You can remove sites later in the side panel settings.</p>
+  <div class="row">
+    <button id="always" class="primary">Always allow on this site</button>
+    <button id="session">Allow for this session</button>
+    <button id="deny">Don't allow</button>
+  </div>
+<script src="permission.js"></script>
+</body>
+</html>
