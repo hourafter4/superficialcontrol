@@ -3,7 +3,7 @@
 import { tools, notes, note, call, ov } from './tools.js';
 
 const HOST = 'com.superficialcontrol.bridge';
-const COLORS = [['#ff7a3d', 'orange'], ['#3d8bff', 'blue'], ['#22b573', 'green'], ['#b04dff', 'purple'], ['#e0457b', 'pink']];
+const COLORS = [['#8958FE', 'purple'], ['#0E9AC8', 'cyan'], ['#E11D48', 'red'], ['#16A34A', 'green'], ['#F25C2A', 'orange']];
 const sessions = new Map();   // id -> { id, label, color, groupColor, tabs:Set, tabId }
 let colorIdx = 0;
 
