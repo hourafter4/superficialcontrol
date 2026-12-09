@@ -81,5 +81,6 @@ function shutdown() {
   fs.rmSync(SOCK, { force: true });
   process.exit(0);
 }
+process.on('uncaughtException', e => { log(`host ${process.pid} crashed: ${e.stack}`); shutdown(); });
 process.on('SIGTERM', shutdown);
 process.on('SIGINT', shutdown);
