@@ -263,5 +263,8 @@
     pos: () => ({ ...pos }),
   };
 
-  window.__sc = { readPage, locate, setValue, pageText, overlay };
+  // Ref numbers keep increasing across navigations in a tab, so a ref from an old page can never
+  // silently match an element on the new one. The service worker seeds the counter on injection.
+  const seed = n => { if (nextRef === 1 && n > 1) nextRef = n; };
+  window.__sc = { readPage, locate, setValue, pageText, overlay, seed };
 })();

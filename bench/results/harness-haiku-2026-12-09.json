@@ -1,0 +1,164 @@
+{
+  "model": "haiku",
+  "runs": 3,
+  "summary": [
+    {
+      "task": "signup",
+      "server": "superficial",
+      "success": "3/3",
+      "medianWallS": 16.4,
+      "medianTurns": 7,
+      "medianInputTokens": 217567,
+      "medianCostUsd": 0.0064
+    },
+    {
+      "task": "signup",
+      "server": "playwright",
+      "success": "3/3",
+      "medianWallS": 16.2,
+      "medianTurns": 8,
+      "medianInputTokens": 185757,
+      "medianCostUsd": 0.0068
+    },
+    {
+      "task": "search",
+      "server": "superficial",
+      "success": "3/3",
+      "medianWallS": 14.5,
+      "medianTurns": 10,
+      "medianInputTokens": 180460,
+      "medianCostUsd": 0.0065
+    },
+    {
+      "task": "search",
+      "server": "playwright",
+      "success": "3/3",
+      "medianWallS": 16.4,
+      "medianTurns": 8,
+      "medianInputTokens": 220017,
+      "medianCostUsd": 0.0061
+    }
+  ],
+  "rows": [
+    {
+      "server": "superficial",
+      "task": "signup",
+      "ok": true,
+      "wallMs": 18002,
+      "turns": 7,
+      "inputTokens": 218107,
+      "outputTokens": 865,
+      "cost": 0.007478840000000001
+    },
+    {
+      "server": "playwright",
+      "task": "signup",
+      "ok": true,
+      "wallMs": 14283,
+      "turns": 8,
+      "inputTokens": 185757,
+      "outputTokens": 817,
+      "cost": 0.007424710000000001
+    },
+    {
+      "server": "superficial",
+      "task": "search",
+      "ok": true,
+      "wallMs": 13394,
+      "turns": 10,
+      "inputTokens": 180460,
+      "outputTokens": 797,
+      "cost": 0.006512249999999999
+    },
+    {
+      "server": "playwright",
+      "task": "search",
+      "ok": true,
+      "wallMs": 13243,
+      "turns": 9,
+      "inputTokens": 180932,
+      "outputTokens": 660,
+      "cost": 0.006055360000000001
+    },
+    {
+      "server": "superficial",
+      "task": "signup",
+      "ok": true,
+      "wallMs": 15180,
+      "turns": 7,
+      "inputTokens": 217567,
+      "outputTokens": 752,
+      "cost": 0.00640443
+    },
+    {
+      "server": "playwright",
+      "task": "signup",
+      "ok": true,
+      "wallMs": 17854,
+      "turns": 9,
+      "inputTokens": 223296,
+      "outputTokens": 829,
+      "cost": 0.00679738
+    },
+    {
+      "server": "superficial",
+      "task": "search",
+      "ok": true,
+      "wallMs": 19773,
+      "turns": 10,
+      "inputTokens": 253703,
+      "outputTokens": 723,
+      "cost": 0.006717649999999999
+    },
+    {
+      "server": "playwright",
+      "task": "search",
+      "ok": true,
+      "wallMs": 16413,
+      "turns": 8,
+      "inputTokens": 220017,
+      "outputTokens": 625,
+      "cost": 0.00648209
+    },
+    {
+      "server": "superficial",
+      "task": "signup",
+      "ok": true,
+      "wallMs": 16436,
+      "turns": 7,
+      "inputTokens": 180656,
+      "outputTokens": 852,
+      "cost": 0.006103570000000001
+    },
+    {
+      "server": "playwright",
+      "task": "signup",
+      "ok": true,
+      "wallMs": 16177,
+      "turns": 7,
+      "inputTokens": 182263,
+      "outputTokens": 741,
+      "cost": 0.006130450000000001
+    },
+    {
+      "server": "superficial",
+      "task": "search",
+      "ok": true,
+      "wallMs": 14504,
+      "turns": 10,
+      "inputTokens": 180082,
+      "outputTokens": 766,
+      "cost": 0.00286321
+    },
+    {
+      "server": "playwright",
+      "task": "search",
+      "ok": true,
+      "wallMs": 16656,
+      "turns": 8,
+      "inputTokens": 256815,
+      "outputTokens": 602,
+      "cost": 0.0036169200000000005
+    }
+  ]
+}

@@ -17,7 +17,7 @@ const ACTIONS = ['left_click', 'double_click', 'triple_click', 'right_click', 'h
 
 const TOOLS = {
   navigate: {
-    description: 'Open a URL in the session tab (or "back"/"forward"). Returns title and final URL. Opens a new tab in this session\'s tab group on first use.',
+    description: 'Open a URL in the session tab (or "back"/"forward"). Returns title, final URL and the page listing (same format as read_page). Opens a new tab in this session\'s tab group on first use.',
     inputSchema: { url: z.string(), tabId },
   },
   read_page: {
@@ -29,7 +29,7 @@ const TOOLS = {
     inputSchema: { tabId },
   },
   computer: {
-    description: 'Mouse and keyboard with real (trusted) input. Target with ref (preferred, from read_page) or coordinate [x,y] in screenshot pixels. Actions: left_click, double_click, triple_click, right_click, hover, type (text; with ref it clicks first, clear:true replaces existing value), key (text like "Enter", "Tab", "ctrl+a"; space-separated for a sequence), scroll (scroll_direction up/down/left/right, scroll_amount in notches), wait (duration seconds), screenshot. Results are short; call read_page to see the updated page.',
+    description: 'Mouse and keyboard with real (trusted) input. Target with ref (preferred, from read_page) or coordinate [x,y] in screenshot pixels. Actions: left_click, double_click, triple_click, right_click, hover, type (text; with ref it clicks first, clear:true replaces existing value), key (text like "Enter", "Tab", "ctrl+a"; space-separated for a sequence), scroll (scroll_direction up/down/left/right, scroll_amount in notches), wait (duration seconds), screenshot. Clicks, keys and scrolls return the updated page listing, so you rarely need read_page after them.',
     inputSchema: {
       action: z.enum(ACTIONS),
       ref: z.string().optional(),
@@ -47,7 +47,7 @@ const TOOLS = {
     inputSchema: { ref: z.string(), value: z.union([z.string(), z.boolean(), z.number()]), tabId },
   },
   browser_batch: {
-    description: 'Run several actions in order in ONE call. Use it whenever you already know the next steps (e.g. fill several fields then click submit), which saves a model round trip per action. Stops at the first failure and reports which actions ran. Each item: {tool: "navigate"|"read_page"|"get_page_text"|"computer"|"form_input", args: {...}}. End with read_page if you need to see the result.',
+    description: 'Run several actions in order in ONE call. Use it whenever you already know the next steps (e.g. fill several fields then click submit), which saves a model round trip per action. Stops at the first failure and reports which actions ran. Each item: {tool: "navigate"|"read_page"|"get_page_text"|"computer"|"form_input", args: {...}}. The updated page listing is returned after the last action.',
     inputSchema: {
       actions: z.array(z.object({
         tool: z.enum(['navigate', 'read_page', 'get_page_text', 'computer', 'form_input']),

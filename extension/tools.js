@@ -4,6 +4,7 @@
 
 const attached = new Map();   // tabId -> { mainFrame, loading, waiters: [] }
 const lastPos = new Map();    // tabId -> {x, y}   cursor position survives navigations
+const refFloor = new Map();   // tabId -> next unused ref number
 const hideTimers = new Map();
 let animate = true;
 chrome.storage.local.get('animate').then(v => { if (v.animate === false) animate = false; });
@@ -14,7 +15,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 const withTimeout = (p, ms) => Promise.race([p, sleep(ms)]);
 
 chrome.debugger.onDetach.addListener(src => attached.delete(src.tabId));
-chrome.tabs.onRemoved.addListener(id => { attached.delete(id); lastPos.delete(id); });
+chrome.tabs.onRemoved.addListener(id => { attached.delete(id); lastPos.delete(id); refFloor.delete(id); });
 chrome.debugger.onEvent.addListener((src, method, params) => {
   const st = attached.get(src.tabId);
   if (!st) return;
@@ -60,6 +61,7 @@ async function call(tabId, path, args = []) {
   let r = await run();
   if (r?.missing) {
     await chrome.scripting.executeScript({ target: { tabId }, files: ['content.js'] });
+    await chrome.scripting.executeScript({ target: { tabId }, func: n => window.__sc.seed(n), args: [refFloor.get(tabId) || 1] });
     r = await run();
   }
   if (!r) throw new Error('page did not respond (navigating, or a page extensions cannot access)');
@@ -187,6 +189,8 @@ export const tools = {
   async read_page(tabId, a, s) {
     await begin(tabId, s, 'Reading page');
     const tree = await call(tabId, 'readPage', [a.filter || 'interactive']);
+    const max = Math.max(0, ...[...tree.matchAll(/\[ref_(\d+)\]/g)].map(m => Number(m[1])));
+    if (max >= (refFloor.get(tabId) || 1)) refFloor.set(tabId, max + 1);
     end(tabId);
     return `${await pageInfo(tabId)}\n${tree || '(no interactive elements found)'}`;
   },

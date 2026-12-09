@@ -84,6 +84,15 @@ async function dispatch(s, name, args = {}) {
   return fn(await resolveTab(s, args), args, s);
 }
 
+// For harness calls, actions that can change the page return the fresh listing too,
+// so the model doesn't spend a whole turn on read_page.
+const CHANGES_PAGE = new Set(['left_click', 'double_click', 'triple_click', 'key', 'scroll']);
+async function withPage(s, tool, args, r) {
+  const changes = tool === 'navigate' || tool === 'browser_batch' || (tool === 'computer' && CHANGES_PAGE.has(args.action));
+  if (!changes || typeof r !== 'string') return r;
+  try { return `${r}\n\nPage now:\n${await dispatch(s, 'read_page', { tabId: args.tabId })}`; } catch { return r; }
+}
+
 const toContent = r => typeof r === 'string'
   ? [{ type: 'text', text: r }]
   : [{ type: 'text', text: r.text }, { type: 'image', data: r.image.data, mimeType: r.image.mimeType }];
@@ -97,7 +106,8 @@ function connect() {
     if (msg.type === 'session_end') { sessions.delete(msg.session); return; }
     const s = session(msg.session, msg.name);
     try {
-      port?.postMessage({ id: msg.id, content: toContent(await dispatch(s, msg.tool, msg.args)) });
+      const r = await dispatch(s, msg.tool, msg.args);
+      port?.postMessage({ id: msg.id, content: toContent(await withPage(s, msg.tool, msg.args || {}, r)) });
     } catch (e) {
       port?.postMessage({ id: msg.id, error: e.message });
     }
