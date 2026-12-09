@@ -89,11 +89,19 @@ The names follow Claude's published browser toolset, so prompts written for Clau
 - `navigate`
 - `read_page`
 - `get_page_text`
-- `computer`: `left_click`, `double_click`, `triple_click`, `right_click`, `hover`, `type`, `key`, `scroll`, `wait`, `screenshot`
+- `computer`: `left_click`, `double_click`, `triple_click`, `right_click`, `hover`, `left_click_drag`, `type`, `key`, `scroll`, `wait`, `screenshot`
 - `form_input`
+- `file_upload`
 - `browser_batch`
 - `tabs_context`
 - `tabs_create`
+- `tabs_close`
+
+The browser also handles these on its own:
+
+- **JS dialogs.** `alert`, `confirm` and `beforeunload` are accepted; `prompt` is dismissed. Each is reported in the next result.
+- **Pop-up tabs.** Links that open a new tab join the session and become its current tab.
+- **Iframes.** Same-origin iframes are read and clicked like the main page. Cross-origin iframes are listed with their position, so the model can use a screenshot and coordinates.
 
 ## Verified
 
@@ -105,7 +113,16 @@ The names follow Claude's published browser toolset, so prompts written for Clau
 
 Gemini CLI wasn't tested: its credentials on the test machine returned 401.
 
-**Tests.** `npm test` runs 19 tests in a throwaway Chromium profile (it never touches your real profile):
+**Real sites.** `node scripts/capability-check.js` drives 15 web patterns through the same tools a harness gets, on the-internet.herokuapp.com and TodoMVC (React): checkboxes, select, login form, `confirm()`, new window, hover reveal, dynamic loading, key presses, infinite scroll, context menu, same-origin iframe, shadow DOM, HTML5 drag and drop, file upload, React state. **15/15 pass** in real Google Chrome 158 (2026-12-09). To watch it, run `node scripts/chrome-demo.js` first: it opens a separate Chrome profile with the extension loaded.
+
+**LLM end to end in real Chrome.** omp with Haiku 5.5 completed three runs, all with correct answers:
+
+- Wikipedia search → article facts → Hacker News → comments, in 29 s;
+- TodoMVC: add three todos and complete one; drag and drop; file upload, in 41 s.
+
+OpenCode with DeepSeek v4.1 Flash searched GitHub issues in 41 s.
+
+**Tests.** `npm test` runs 25 tests in a throwaway Chromium profile (it never touches your real profile):
 
 - tools, refs, batch, keyboard, screenshots, session isolation
 - the MCP protocol
@@ -122,7 +139,9 @@ Gemini CLI wasn't tested: its credentials on the test machine returned 401.
 - **Browser support.**
   - Chromium only.
   - The debugger warning bar is shown while the agent acts.
-  - Cross-origin iframes aren't read yet; use coordinates for those.
+  - Cross-origin iframes aren't read yet; use coordinates for those. File inputs inside iframes aren't supported.
+- **Chrome password prompts suppress dialogs.** While Chrome shows its "Save password?" or "password found in a data breach" prompt, it silently suppresses `alert()` and `confirm()` in that tab (they return `false`), and the agent isn't told. The demo profile turns those prompts off.
+- **`file_upload` can read any local file the harness names.** A permission layer must gate it before real use.
 - **Native host is Node.** It needs Node on the machine. A single static binary is the plan.
 - **Not packaged for the Chrome Web Store.** The research report covers the review risks.
 - **Side panel tested only as a page.** It has been exercised as an extension page opened in a tab, not inside Chrome's real side panel, and not yet with a real model.
