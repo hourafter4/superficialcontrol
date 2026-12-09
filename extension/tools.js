@@ -1,0 +1,284 @@
+// Tool executor. Every action goes: locate target -> animate overlay -> trusted CDP input -> wait for page to settle.
+// Tool names and argument shapes follow Claude's published browser toolset where it makes sense,
+// so prompts and skills written for Claude in Chrome carry over.
+
+const attached = new Map();   // tabId -> { mainFrame, loading, waiters: [] }
+const lastPos = new Map();    // tabId -> {x, y}   cursor position survives navigations
+const hideTimers = new Map();
+let animate = true;
+chrome.storage.local.get('animate').then(v => { if (v.animate === false) animate = false; });
+chrome.storage.onChanged.addListener(c => { if (c.animate) animate = c.animate.newValue !== false; });
+
+const cdp = (tabId, method, params = {}) => chrome.debugger.sendCommand({ tabId }, method, params);
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const withTimeout = (p, ms) => Promise.race([p, sleep(ms)]);
+
+chrome.debugger.onDetach.addListener(src => attached.delete(src.tabId));
+chrome.tabs.onRemoved.addListener(id => { attached.delete(id); lastPos.delete(id); });
+chrome.debugger.onEvent.addListener((src, method, params) => {
+  const st = attached.get(src.tabId);
+  if (!st) return;
+  if (method === 'Page.frameStartedLoading' && params.frameId === st.mainFrame) st.loading = true;
+  if (method === 'Page.frameStoppedLoading' && params.frameId === st.mainFrame) {
+    st.loading = false;
+    st.waiters.splice(0).forEach(f => f());
+  }
+});
+
+async function attach(tabId) {
+  if (attached.has(tabId)) return attached.get(tabId);
+  await chrome.debugger.attach({ tabId }, '1.3');
+  await cdp(tabId, 'Page.enable');
+  const { frameTree } = await cdp(tabId, 'Page.getFrameTree');
+  const st = { mainFrame: frameTree.frame.id, loading: false, waiters: [] };
+  attached.set(tabId, st);
+  return st;
+}
+
+// After an action: give the page a beat to start navigating; if it did, wait for it to finish (capped).
+async function settle(tabId, startWait = 120, cap = 10000) {
+  await sleep(startWait);
+  const st = attached.get(tabId);
+  if (st?.loading) await withTimeout(new Promise(r => st.waiters.push(r)), cap);
+}
+
+// Run a function from content.js in the tab's isolated world, injecting it first if needed.
+async function call(tabId, path, args = []) {
+  const run = async () => {
+    const [res] = await chrome.scripting.executeScript({
+      target: { tabId },
+      func: async (path, args) => {
+        if (!window.__sc) return { missing: true };
+        const [a, b] = path.split('.');
+        const fn = b ? window.__sc[a][b].bind(window.__sc[a]) : window.__sc[a];
+        try { return { ok: true, value: await fn(...args) }; } catch (e) { return { ok: false, error: e.message }; }
+      },
+      args: [path, args],
+    });
+    return res?.result;
+  };
+  let r = await run();
+  if (r?.missing) {
+    await chrome.scripting.executeScript({ target: { tabId }, files: ['content.js'] });
+    r = await run();
+  }
+  if (!r) throw new Error('page did not respond (navigating, or a page extensions cannot access)');
+  if (!r.ok) throw new Error(r.error);
+  return r.value;
+}
+
+// Overlay calls are decoration: they never fail an action and never block it for long.
+async function ov(tabId, path, args = [], ms = 700) {
+  if (!animate && path !== 'overlay.visible') return;
+  try { return await withTimeout(call(tabId, 'overlay.' + path, args), ms); } catch { /* chrome:// page, mid-navigation, etc. */ }
+}
+
+async function begin(tabId, session, status) {
+  clearTimeout(hideTimers.get(tabId));
+  await ov(tabId, 'show', [session.label, session.color, lastPos.get(tabId)]);
+  await ov(tabId, 'status', [status]);
+}
+function end(tabId) {
+  hideTimers.set(tabId, setTimeout(() => ov(tabId, 'hide'), 4000));
+}
+
+async function pageInfo(tabId) {
+  const t = await chrome.tabs.get(tabId);
+  return `${t.title || '(untitled)'} — ${t.url}`;
+}
+
+async function target(tabId, args) {
+  if (args.ref) return call(tabId, 'locate', [args.ref]);
+  if (args.coordinate) return { x: args.coordinate[0], y: args.coordinate[1], desc: `(${args.coordinate.join(', ')})` };
+  throw new Error('need ref or coordinate');
+}
+
+async function moveTo(tabId, loc) {
+  if (loc.rect) await ov(tabId, 'highlight', [loc.rect]);
+  await ov(tabId, 'move', [loc.x, loc.y], 800);
+  lastPos.set(tabId, { x: loc.x, y: loc.y });
+  await cdp(tabId, 'Input.dispatchMouseEvent', { type: 'mouseMoved', x: loc.x, y: loc.y });
+}
+
+async function click(tabId, loc, { button = 'left', clickCount = 1 } = {}) {
+  await moveTo(tabId, loc);
+  for (let i = 1; i <= clickCount; i++) {
+    await cdp(tabId, 'Input.dispatchMouseEvent', { type: 'mousePressed', x: loc.x, y: loc.y, button, clickCount: i });
+    await cdp(tabId, 'Input.dispatchMouseEvent', { type: 'mouseReleased', x: loc.x, y: loc.y, button, clickCount: i });
+  }
+  ov(tabId, 'ripple', [loc.x, loc.y]);
+  ov(tabId, 'highlight', [null]);
+}
+
+const KEYS = {
+  Enter: [13, '\r'], Tab: [9], Escape: [27], Backspace: [8], Delete: [46], Space: [32, ' '],
+  ArrowUp: [38], ArrowDown: [40], ArrowLeft: [37], ArrowRight: [39],
+  PageUp: [33], PageDown: [34], Home: [36], End: [35],
+};
+const EDIT_COMMANDS = { a: 'selectAll', c: 'copy', v: 'paste', x: 'cut', z: 'undo' };
+const MOD = { alt: 1, ctrl: 2, control: 2, meta: 4, cmd: 4, shift: 8 };
+
+async function pressKey(tabId, combo) {
+  const parts = combo.split('+');
+  let key = parts.pop();
+  let modifiers = 0;
+  for (const m of parts) modifiers |= MOD[m.toLowerCase()] || 0;
+  if (key.toLowerCase() === 'return') key = 'Enter';
+  if (key.toLowerCase() === 'esc') key = 'Escape';
+  const named = KEYS[key];
+  const single = key.length === 1;
+  if (!named && !single) throw new Error(`unknown key "${key}"`);
+  const keyCode = named ? named[0] : key.toUpperCase().charCodeAt(0);
+  const text = named ? named[1] : (modifiers & 6 ? undefined : key);
+  const code = named ? (key === 'Space' ? 'Space' : key) : /[a-z]/i.test(key) ? 'Key' + key.toUpperCase() : /\d/.test(key) ? 'Digit' + key : undefined;
+  const commands = (modifiers & 6) && single && EDIT_COMMANDS[key.toLowerCase()] ? [EDIT_COMMANDS[key.toLowerCase()]] : undefined;
+  const base = { modifiers, windowsVirtualKeyCode: keyCode, key: key === 'Space' ? ' ' : key, code };
+  await cdp(tabId, 'Input.dispatchKeyEvent', { ...base, type: text ? 'keyDown' : 'rawKeyDown', text, commands });
+  await cdp(tabId, 'Input.dispatchKeyEvent', { ...base, type: 'keyUp' });
+}
+
+async function typeText(tabId, text) {
+  // Short strings are inserted in small chunks so the typing is visible; long ones go in at once.
+  if (!animate || text.length > 80) return cdp(tabId, 'Input.insertText', { text });
+  for (let i = 0; i < text.length; i += 3) {
+    await cdp(tabId, 'Input.insertText', { text: text.slice(i, i + 3) });
+    await sleep(12);
+  }
+}
+
+async function screenshot(tabId) {
+  await ov(tabId, 'visible', [false]);
+  try {
+    const m = await cdp(tabId, 'Page.getLayoutMetrics');
+    const vv = m.cssVisualViewport;
+    const { data } = await cdp(tabId, 'Page.captureScreenshot', {
+      format: 'jpeg', quality: 60,
+      clip: { x: vv.pageX, y: vv.pageY, width: vv.clientWidth, height: vv.clientHeight, scale: 1 },
+    });
+    return { data, mimeType: 'image/jpeg', width: Math.round(vv.clientWidth), height: Math.round(vv.clientHeight) };
+  } finally {
+    await ov(tabId, 'visible', [true]);
+  }
+}
+
+// ---------- tools ----------
+// Each returns a string, or { text, image }.
+export const tools = {
+  async navigate(tabId, a, s) {
+    await attach(tabId);
+    const url = a.url;
+    await begin(tabId, s, url === 'back' || url === 'forward' ? `Going ${url}` : `Opening ${url}`);
+    if (url === 'back' || url === 'forward') {
+      const h = await cdp(tabId, 'Page.getNavigationHistory');
+      const e = h.entries[h.currentIndex + (url === 'back' ? -1 : 1)];
+      if (!e) throw new Error(`no ${url} history`);
+      await cdp(tabId, 'Page.navigateToHistoryEntry', { entryId: e.id });
+    } else {
+      const full = /^[a-z]+:/i.test(url) ? url : 'https://' + url;
+      const r = await cdp(tabId, 'Page.navigate', { url: full });
+      if (r.errorText) throw new Error(`navigation failed: ${r.errorText}`);
+    }
+    await settle(tabId, 150, 15000);
+    await begin(tabId, s, 'Opened page');
+    end(tabId);
+    return 'Navigated. ' + await pageInfo(tabId);
+  },
+
+  async read_page(tabId, a, s) {
+    await begin(tabId, s, 'Reading page');
+    const tree = await call(tabId, 'readPage', [a.filter || 'interactive']);
+    end(tabId);
+    return `${await pageInfo(tabId)}\n${tree || '(no interactive elements found)'}`;
+  },
+
+  async get_page_text(tabId, a, s) {
+    await begin(tabId, s, 'Reading text');
+    const t = await call(tabId, 'pageText', []);
+    end(tabId);
+    return `${await pageInfo(tabId)}\n${t}`;
+  },
+
+  async form_input(tabId, a, s) {
+    await attach(tabId);
+    const loc = await call(tabId, 'locate', [a.ref]);
+    await begin(tabId, s, `Setting ${loc.desc}`);
+    await moveTo(tabId, loc);
+    const r = await call(tabId, 'setValue', [a.ref, a.value]);
+    ov(tabId, 'ripple', [loc.x, loc.y]);
+    ov(tabId, 'highlight', [null]);
+    end(tabId);
+    return `${loc.desc}: ${r}`;
+  },
+
+  async computer(tabId, a, s) {
+    await attach(tabId);
+    const act = a.action;
+    let out = '';
+    switch (act) {
+      case 'left_click': case 'double_click': case 'triple_click': case 'right_click': {
+        const loc = await target(tabId, a);
+        await begin(tabId, s, `Clicking ${loc.desc}`);
+        const urlBefore = (await chrome.tabs.get(tabId)).url;
+        await click(tabId, loc, { button: act === 'right_click' ? 'right' : 'left',
+          clickCount: act === 'double_click' ? 2 : act === 'triple_click' ? 3 : 1 });
+        await settle(tabId);
+        const t = await chrome.tabs.get(tabId);
+        out = `Clicked ${loc.desc}.` + (t.url !== urlBefore ? ` Page changed: ${t.title} — ${t.url}` : '');
+        break;
+      }
+      case 'hover': {
+        const loc = await target(tabId, a);
+        await begin(tabId, s, `Hovering ${loc.desc}`);
+        await moveTo(tabId, loc);
+        out = `Hovering ${loc.desc}.`;
+        break;
+      }
+      case 'type': {
+        if (a.ref || a.coordinate) {
+          const loc = await target(tabId, a);
+          await begin(tabId, s, `Typing into ${loc.desc}`);
+          await click(tabId, loc);
+          if (a.clear) await pressKey(tabId, 'ctrl+a');
+        } else await begin(tabId, s, 'Typing');
+        await ov(tabId, 'status', [`Typing “${a.text.length > 40 ? a.text.slice(0, 39) + '…' : a.text}”`]);
+        await typeText(tabId, a.text);
+        out = `Typed ${a.text.length} chars.`;
+        break;
+      }
+      case 'key': {
+        await begin(tabId, s, `Pressing ${a.text}`);
+        for (const k of a.text.trim().split(/\s+/)) await pressKey(tabId, k);
+        await settle(tabId);
+        out = `Pressed ${a.text}.`;
+        const t = await chrome.tabs.get(tabId);
+        out += ` Page: ${t.title} — ${t.url}`;
+        break;
+      }
+      case 'scroll': {
+        const dir = a.scroll_direction || 'down';
+        const loc = (a.ref || a.coordinate) ? await target(tabId, a) : { ...(lastPos.get(tabId) || { x: 400, y: 300 }) };
+        await begin(tabId, s, `Scrolling ${dir}`);
+        await moveTo(tabId, loc);
+        const amt = (a.scroll_amount || 3) * 100;
+        const [dx, dy] = { up: [0, -amt], down: [0, amt], left: [-amt, 0], right: [amt, 0] }[dir];
+        await cdp(tabId, 'Input.dispatchMouseEvent', { type: 'mouseWheel', x: loc.x, y: loc.y, deltaX: dx, deltaY: dy });
+        await sleep(200);
+        out = `Scrolled ${dir}.`;
+        break;
+      }
+      case 'wait': {
+        await begin(tabId, s, 'Waiting');
+        await sleep(Math.min(10, a.duration || 1) * 1000);
+        out = 'Waited.';
+        break;
+      }
+      case 'screenshot': {
+        const img = await screenshot(tabId);
+        return { text: `Screenshot ${img.width}x${img.height} (viewport CSS px; use these as coordinates). ${await pageInfo(tabId)}`, image: img };
+      }
+      default: throw new Error(`unknown action "${act}"`);
+    }
+    end(tabId);
+    return out;
+  },
+};

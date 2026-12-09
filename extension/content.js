@@ -1,0 +1,267 @@
+// Injected on demand into the ISOLATED world. Page scripts cannot see window.__sc or the ref map.
+// Two jobs: (1) read the page as a compact accessibility-style tree with stable refs,
+// (2) draw the agent overlay (glow border, animated cursor, highlight, click ripple, status pill).
+(() => {
+  if (window.__sc) return;
+
+  // ---------- refs + page reading ----------
+  const refOf = new WeakMap();      // element -> "ref_N"
+  const byRef = new Map();          // "ref_N" -> WeakRef(element)
+  let nextRef = 1;
+
+  const INTERACTIVE = new Set(['link', 'button', 'textbox', 'searchbox', 'checkbox', 'radio', 'combobox',
+    'slider', 'switch', 'tab', 'menuitem', 'option', 'spinbutton', 'listbox']);
+  const LANDMARK = new Set(['heading', 'navigation', 'main', 'form', 'dialog', 'list', 'listitem',
+    'table', 'row', 'cell', 'img', 'banner', 'contentinfo', 'region', 'article']);
+
+  function role(el) {
+    const r = el.getAttribute('role');
+    if (r) return r.split(' ')[0];
+    const tag = el.tagName.toLowerCase();
+    switch (tag) {
+      case 'a': return el.hasAttribute('href') ? 'link' : null;
+      case 'button': case 'summary': return 'button';
+      case 'textarea': return 'textbox';
+      case 'select': return el.multiple ? 'listbox' : 'combobox';
+      case 'img': return el.alt ? 'img' : null;
+      case 'nav': return 'navigation';
+      case 'main': return 'main';
+      case 'form': return 'form';
+      case 'dialog': return 'dialog';
+      case 'ul': case 'ol': return 'list';
+      case 'li': return 'listitem';
+      case 'table': return 'table';
+      case 'tr': return 'row';
+      case 'td': case 'th': return 'cell';
+      case 'article': return 'article';
+      case 'input': {
+        const t = (el.type || 'text').toLowerCase();
+        if (t === 'hidden') return null;
+        if (['button', 'submit', 'reset', 'image'].includes(t)) return 'button';
+        if (t === 'checkbox') return 'checkbox';
+        if (t === 'radio') return 'radio';
+        if (t === 'range') return 'slider';
+        if (t === 'number') return 'spinbutton';
+        if (t === 'search') return 'searchbox';
+        return 'textbox';
+      }
+    }
+    if (/^h[1-6]$/.test(tag)) return 'heading';
+    if (el.isContentEditable && el.getAttribute('contenteditable') !== null) return 'textbox';
+    if (el.hasAttribute('onclick') || el.tabIndex >= 0) return 'button';
+    return null;
+  }
+
+  const clip = (s, n = 80) => {
+    s = (s || '').replace(/\s+/g, ' ').trim();
+    return s.length > n ? s.slice(0, n - 1) + '…' : s;
+  };
+
+  function name(el, r) {
+    const aria = el.getAttribute('aria-label');
+    if (aria) return clip(aria);
+    const lb = el.getAttribute('aria-labelledby');
+    if (lb) {
+      const t = lb.split(/\s+/).map(id => document.getElementById(id)?.innerText || '').join(' ');
+      if (t.trim()) return clip(t);
+    }
+    if (el.labels && el.labels.length) return clip(el.labels[0].innerText);
+    if (el.tagName === 'INPUT' && ['button', 'submit', 'reset'].includes(el.type)) return clip(el.value);
+    if (el.placeholder) return clip(el.placeholder);
+    if (el.alt) return clip(el.alt);
+    if (el.title) return clip(el.title);
+    if (['textbox', 'searchbox', 'combobox', 'listbox', 'spinbutton', 'slider'].includes(r)) return '';
+    return clip(el.innerText || el.textContent);
+  }
+
+  function state(el, r) {
+    const s = [];
+    if (r === 'checkbox' || r === 'radio' || r === 'switch') {
+      const c = el.checked ?? el.getAttribute('aria-checked') === 'true';
+      if (c) s.push('checked');
+    }
+    if (r === 'heading') s.push('level=' + (el.tagName.match(/\d/)?.[0] || el.getAttribute('aria-level') || '?'));
+    if (r === 'combobox' && el.tagName === 'SELECT') s.push('value=' + JSON.stringify(clip(el.selectedOptions[0]?.text || '', 40)));
+    else if (['textbox', 'searchbox', 'spinbutton', 'slider'].includes(r)) {
+      const v = el.isContentEditable ? el.innerText : el.value;
+      if (v) s.push('value=' + JSON.stringify(clip(v, 60)));
+    }
+    if (el.disabled || el.getAttribute('aria-disabled') === 'true') s.push('disabled');
+    if (el.getAttribute('aria-expanded')) s.push('expanded=' + el.getAttribute('aria-expanded'));
+    return s.join(' ');
+  }
+
+  function refFor(el) {
+    let r = refOf.get(el);
+    if (!r) { r = 'ref_' + nextRef++; refOf.set(el, r); byRef.set(r, new WeakRef(el)); }
+    return r;
+  }
+
+  function visible(el) {
+    if (el.checkVisibility && !el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) return false;
+    const b = el.getBoundingClientRect();
+    return b.width > 0 && b.height > 0;
+  }
+
+  function readPage(filter = 'interactive', maxChars = 40000) {
+    const out = [];
+    let size = 0, truncated = false;
+    const walk = (root, depth) => {
+      for (const el of root.children) {
+        if (truncated) return;
+        if (el === overlayHost) continue;
+        if (['SCRIPT', 'STYLE', 'NOSCRIPT', 'TEMPLATE', 'svg'].includes(el.tagName)) continue;
+        if (el.getAttribute('aria-hidden') === 'true') continue;
+        const r = role(el);
+        let shown = false;
+        if (r && (INTERACTIVE.has(r) || r === 'heading' || (filter === 'all' && LANDMARK.has(r))) && visible(el)) {
+          const n = name(el, r);
+          const st = state(el, r);
+          const line = '  '.repeat(filter === 'all' ? depth : 0) +
+            `${r}${n ? ' ' + JSON.stringify(n) : ''} [${refFor(el)}]${st ? ' ' + st : ''}`;
+          size += line.length + 1;
+          if (size > maxChars) { truncated = true; return; }
+          out.push(line);
+          shown = true;
+        }
+        // Don't descend into interactive leaves (a button's inner spans add nothing).
+        if (r && INTERACTIVE.has(r) && r !== 'listbox') continue;
+        walk(el, depth + (shown ? 1 : 0));
+        if (el.shadowRoot) walk(el.shadowRoot, depth + (shown ? 1 : 0));
+      }
+    };
+    walk(document.body || document.documentElement, 0);
+    if (truncated) out.push(`… truncated at ${maxChars} chars; use get_page_text or scroll`);
+    return out.join('\n');
+  }
+
+  function el(ref) {
+    const e = byRef.get(ref)?.deref();
+    if (!e || !e.isConnected) throw new Error(`${ref} is stale or not found. Re-read the page.`);
+    return e;
+  }
+
+  // Scroll the element into view if needed and return its centre in viewport CSS px.
+  function locate(ref) {
+    const e = el(ref);
+    let b = e.getBoundingClientRect();
+    if (b.top < 0 || b.bottom > innerHeight || b.left < 0 || b.right > innerWidth) {
+      e.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
+      b = e.getBoundingClientRect();
+    }
+    const r = role(e);
+    return { x: b.left + b.width / 2, y: b.top + b.height / 2,
+      rect: { x: b.left, y: b.top, w: b.width, h: b.height }, desc: `${r || e.tagName.toLowerCase()} ${JSON.stringify(name(e, r))}` };
+  }
+
+  // Set a form value directly (selects, checkboxes, inputs) and fire input/change like a user would.
+  function setValue(ref, value) {
+    const e = el(ref);
+    if (e.tagName === 'SELECT') {
+      const opt = [...e.options].find(o => o.value === String(value) || o.text.trim() === String(value));
+      if (!opt) throw new Error(`no option ${JSON.stringify(value)}; options: ${[...e.options].map(o => o.text.trim()).join(', ')}`);
+      e.value = opt.value;
+    } else if (e.type === 'checkbox' || e.type === 'radio') {
+      const want = value === true || value === 'true' || value === 'checked' || value === 'on';
+      if (e.checked !== want) e.click();
+      return `checked=${e.checked}`;
+    } else if (e.isContentEditable) {
+      e.innerText = String(value);
+    } else {
+      const proto = e.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+      Object.getOwnPropertyDescriptor(proto, 'value').set.call(e, String(value));
+    }
+    e.dispatchEvent(new Event('input', { bubbles: true }));
+    e.dispatchEvent(new Event('change', { bubbles: true }));
+    return 'value set';
+  }
+
+  function pageText(maxChars = 30000) {
+    const root = document.querySelector('main, article, [role=main]') || document.body;
+    const t = (root?.innerText || '').replace(/\n{3,}/g, '\n\n').trim();
+    return t.length > maxChars ? t.slice(0, maxChars) + '\n… truncated' : t;
+  }
+
+  // ---------- overlay ----------
+  let overlayHost = null, ui = null;
+  const pos = { x: innerWidth / 2, y: innerHeight / 2 };
+
+  function ensureOverlay() {
+    if (ui) return ui;
+    overlayHost = document.createElement('div');
+    overlayHost.style.cssText = 'all:initial;position:fixed;inset:0;pointer-events:none;z-index:2147483647;';
+    const sh = overlayHost.attachShadow({ mode: 'closed' });
+    sh.innerHTML = `<style>
+      :host{--c:#ff7a3d}
+      .glow{position:fixed;inset:0;box-shadow:inset 0 0 0 2px var(--c),inset 0 0 28px 2px color-mix(in srgb,var(--c) 45%,transparent);
+        opacity:0;transition:opacity .25s;animation:breathe 2.4s ease-in-out infinite}
+      .on .glow{opacity:1}
+      @keyframes breathe{50%{box-shadow:inset 0 0 0 2px var(--c),inset 0 0 40px 6px color-mix(in srgb,var(--c) 35%,transparent)}}
+      .cur{position:fixed;left:0;top:0;opacity:0;transition:opacity .2s;will-change:transform}
+      .on .cur{opacity:1}
+      .cur svg{display:block;filter:drop-shadow(0 2px 3px rgba(0,0,0,.35))}
+      .tag{position:absolute;left:18px;top:20px;background:var(--c);color:#fff;font:600 11px/1 system-ui,sans-serif;
+        padding:4px 7px;border-radius:9px;white-space:nowrap;max-width:260px;overflow:hidden;text-overflow:ellipsis}
+      .hl{position:fixed;border:2px solid var(--c);border-radius:6px;background:color-mix(in srgb,var(--c) 12%,transparent);
+        opacity:0;transition:all .18s ease-out}
+      .rip{position:fixed;width:14px;height:14px;margin:-7px 0 0 -7px;border-radius:50%;border:2px solid var(--c);
+        animation:rip .45s ease-out forwards}
+      @keyframes rip{from{transform:scale(.4);opacity:1}to{transform:scale(3.2);opacity:0}}
+      .pill{position:fixed;left:50%;bottom:16px;transform:translateX(-50%) translateY(8px);opacity:0;
+        background:rgba(20,20,22,.88);color:#fff;font:500 12px/1.2 system-ui,sans-serif;padding:7px 12px;border-radius:999px;
+        max-width:70vw;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;transition:all .2s;display:flex;gap:8px;align-items:center}
+      .on .pill{opacity:1;transform:translateX(-50%)}
+      .dot{width:7px;height:7px;border-radius:50%;background:var(--c);animation:blink 1s infinite;flex:none}
+      @keyframes blink{50%{opacity:.3}}
+    </style>
+    <div class="root"><div class="glow"></div><div class="hl"></div>
+      <div class="cur"><svg width="22" height="24" viewBox="0 0 22 24"><path d="M2 2l7.5 19 2.6-7.9L20 10.6z" fill="var(--c)" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/></svg><div class="tag"></div></div>
+      <div class="pill"><span class="dot"></span><span class="txt"></span></div></div>`;
+    document.documentElement.appendChild(overlayHost);
+    const q = s => sh.querySelector(s);
+    ui = { sh, root: q('.root'), cur: q('.cur'), tag: q('.tag'), hl: q('.hl'), pill: q('.txt') };
+    ui.cur.style.transform = `translate(${pos.x}px,${pos.y}px)`;
+    return ui;
+  }
+
+  const overlay = {
+    show(label, color, start) {
+      const u = ensureOverlay();
+      if (!overlayHost.isConnected) document.documentElement.appendChild(overlayHost);
+      if (color) overlayHost.style.setProperty('--c', color);
+      if (start) { pos.x = start.x; pos.y = start.y; u.cur.style.transform = `translate(${pos.x}px,${pos.y}px)`; }
+      u.tag.textContent = label || 'Agent';
+      u.root.classList.add('on');
+    },
+    hide() { if (ui) { ui.root.classList.remove('on'); ui.hl.style.opacity = 0; } },
+    visible(v) { if (overlayHost) overlayHost.style.visibility = v ? 'visible' : 'hidden'; },
+    status(text) { ensureOverlay().pill.textContent = text; },
+    highlight(rect) {
+      const u = ensureOverlay();
+      if (!rect) { u.hl.style.opacity = 0; return; }
+      Object.assign(u.hl.style, { left: rect.x - 3 + 'px', top: rect.y - 3 + 'px', width: rect.w + 6 + 'px', height: rect.h + 6 + 'px', opacity: 1 });
+    },
+    // Glide the cursor to (x,y). Duration scales with distance so short hops feel snappy.
+    async move(x, y) {
+      const u = ensureOverlay();
+      const d = Math.hypot(x - pos.x, y - pos.y);
+      const ms = Math.round(Math.min(480, Math.max(140, d * 0.6)));
+      const from = `translate(${pos.x}px,${pos.y}px)`, to = `translate(${x}px,${y}px)`;
+      pos.x = x; pos.y = y;
+      u.cur.style.transform = to;
+      if (document.hidden || d < 2) return pos;
+      await u.cur.animate([{ transform: from }, { transform: to }], { duration: ms, easing: 'cubic-bezier(.3,.7,.25,1)' }).finished.catch(() => {});
+      return { ...pos };
+    },
+    ripple(x, y) {
+      const u = ensureOverlay();
+      const r = document.createElement('div');
+      r.className = 'rip'; r.style.left = x + 'px'; r.style.top = y + 'px';
+      u.root.appendChild(r);
+      setTimeout(() => r.remove(), 500);
+    },
+    pos: () => ({ ...pos }),
+  };
+
+  window.__sc = { readPage, locate, setValue, pageText, overlay };
+})();

@@ -1,0 +1,8 @@
+node_modules/
+.env
+*.pem
+.profiles/
+bench/results/*.raw.json
+test-results/
+.DS_Store
+bridge/host.sh

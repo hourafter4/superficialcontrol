@@ -1,0 +1,44 @@
+#!/usr/bin/env node
+// Plain CLI for scripts and agents without MCP.
+//   sc navigate https://example.com
+//   sc read_page            sc get_page_text          sc tabs_context
+//   sc click ref_3          sc type ref_5 "hello"     sc key Enter
+//   sc screenshot out.jpg
+//   sc <tool> '<json args>' (any tool, raw)
+import fs from 'node:fs';
+import { BrowserClient } from './client.js';
+
+const [tool, ...rest] = process.argv.slice(2);
+if (!tool) { console.error('usage: sc <tool> [args]  (see header of bridge/cli.js)'); process.exit(2); }
+
+const shorthand = {
+  navigate: ([url]) => ['navigate', { url }],
+  read_page: ([filter]) => ['read_page', { filter }],
+  click: ([ref]) => ['computer', { action: 'left_click', ref }],
+  type: ([ref, ...t]) => ['computer', { action: 'type', ref, text: t.join(' '), clear: true }],
+  key: (k) => ['computer', { action: 'key', text: k.join(' ') }],
+  scroll: ([dir]) => ['computer', { action: 'scroll', scroll_direction: dir || 'down' }],
+  screenshot: () => ['computer', { action: 'screenshot' }],
+};
+
+let name = tool, args = {};
+if (rest[0]?.startsWith('{')) args = JSON.parse(rest[0]);
+else if (shorthand[tool]) [name, args] = shorthand[tool](rest);
+
+const client = new BrowserClient(process.env.SC_NAME || 'sc-cli', process.env.SC_SESSION || 'cli');
+try {
+  const content = await client.call(name, args);
+  for (const c of content) {
+    if (c.type === 'text') console.log(c.text);
+    if (c.type === 'image') {
+      const out = (tool === 'screenshot' && rest[0]) || 'screenshot.jpg';
+      fs.writeFileSync(out, Buffer.from(c.data, 'base64'));
+      console.log(`saved ${out}`);
+    }
+  }
+} catch (e) {
+  console.error('error:', e.message);
+  process.exitCode = 1;
+} finally {
+  client.close();
+}

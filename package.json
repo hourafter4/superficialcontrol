@@ -1,0 +1,23 @@
+{
+  "name": "superficialcontrol",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Browser-agent extension any harness and any LLM can drive",
+  "bin": {
+    "sc": "bridge/cli.js",
+    "sc-mcp": "bridge/mcp.js"
+  },
+  "scripts": {
+    "install-host": "node bridge/install.js",
+    "test": "node --test test/"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@playwright/mcp": "^0.0.86",
+    "playwright": "^1.65.2"
+  }
+}
