@@ -1,14 +1,15 @@
+import os from 'node:os';
 // Records docs/demo.gif: a scripted harness session driving the fixture pages through the bridge.
 import fs from 'node:fs';
 import { execFileSync } from 'node:child_process';
-const SC_HOME = '/private/tmp/claude-501/sc-demo';
+const SC_HOME = `${os.tmpdir()}/sc-demo`;
 fs.rmSync(SC_HOME, { recursive: true, force: true });
 process.env.SC_HOME = SC_HOME;
 const { launch } = await import('../test/launch.js');
 const { serve } = await import('../test/server.js');
 const { BrowserClient } = await import('../bridge/client.js');
 
-const vid = '/private/tmp/claude-501/sc-demo-video';
+const vid = `${os.tmpdir()}/sc-demo-video`;
 fs.rmSync(vid, { recursive: true, force: true });
 const { srv, base } = await serve();
 const { ctx } = await launch({ scHome: SC_HOME, profile: '.profiles/demo', video: vid });

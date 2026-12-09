@@ -1,9 +1,10 @@
+import os from 'node:os';
 // Side panel agent end to end: panel UI -> agent loop -> streaming model -> service worker -> page.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 
-const SC_HOME = '/private/tmp/claude-501/sc-panel';
+const SC_HOME = `${os.tmpdir()}/sc-panel`;
 fs.rmSync(SC_HOME, { recursive: true, force: true });
 process.env.SC_HOME = SC_HOME;
 const { launch, EXT_ID } = await import('./launch.js');

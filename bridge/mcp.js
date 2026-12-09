@@ -17,7 +17,7 @@ const ACTIONS = ['left_click', 'double_click', 'triple_click', 'right_click', 'h
 
 const TOOLS = {
   navigate: {
-    description: 'Open a URL in the session tab (or "back"/"forward"). Returns title, final URL and the page listing (same format as read_page). Opens a new tab in this session\'s tab group on first use.',
+    description: 'Open a URL in the session tab (or "back"/"forward"). Returns title, final URL and a listing of elements near the viewport (same format as read_page). Opens a new tab in this session\'s tab group on first use.',
     inputSchema: { url: z.string(), tabId },
   },
   read_page: {
@@ -29,7 +29,7 @@ const TOOLS = {
     inputSchema: { tabId },
   },
   computer: {
-    description: 'Mouse and keyboard with real (trusted) input. Target with ref (preferred, from read_page) or coordinate [x,y] in screenshot pixels. Actions: left_click, double_click, triple_click, right_click, hover, type (text; with ref it clicks first, clear:true replaces existing value), key (text like "Enter", "Tab", "ctrl+a"; space-separated for a sequence), scroll (scroll_direction up/down/left/right, scroll_amount in notches), wait (duration seconds), screenshot. Clicks, keys and scrolls return the updated page listing, so you rarely need read_page after them.',
+    description: 'Mouse and keyboard with real (trusted) input. Target with ref (preferred, from read_page) or coordinate [x,y] in screenshot pixels. Actions: left_click, double_click, triple_click, right_click, hover, type (text; with ref it clicks first, clear:true replaces existing value), key (text like "Enter", "Tab", "ctrl+a"; space-separated for a sequence), scroll (scroll_direction up/down/left/right, scroll_amount in notches), wait (duration seconds), screenshot. Clicks, keys and scrolls return the elements now near the viewport, so you rarely need read_page after them.',
     inputSchema: {
       action: z.enum(ACTIONS),
       ref: z.string().optional(),

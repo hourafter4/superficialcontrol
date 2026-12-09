@@ -1,7 +1,8 @@
+import os from 'node:os';
 // Starts the throwaway test browser (extension loaded, host registered) + fixture server and keeps them up.
 //   node scripts/browser.js [--headed] [--port 8765]
 import fs from 'node:fs';
-const SC_HOME = process.env.SC_HOME || '/private/tmp/claude-501/sc-live';
+const SC_HOME = process.env.SC_HOME || `${os.tmpdir()}/sc-live`;
 process.env.SC_HOME = SC_HOME;
 const { launch } = await import('../test/launch.js');
 const { serve } = await import('../test/server.js');

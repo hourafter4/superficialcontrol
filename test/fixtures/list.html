@@ -1,7 +1,7 @@
 <!doctype html><html><head><meta charset="utf-8"><title>Catalogue</title></head>
 <body style="font:16px system-ui;margin:40px"><h1>Catalogue</h1>
 <input id="q" type="search" aria-label="Search products" placeholder="Search">
-<ul id="items"></ul><button id="more">Load more</button>
+<section tabindex="0" aria-describedby="x"><ul id="items"></ul></section><button id="more">Load more</button>
 <script>
 const all=['Anvil','Bellows','Chisel','Drill','Easel','File','Gauge','Hammer','Ink','Jig','Kiln','Lathe'];let n=4;
 const draw=()=>{const f=q.value.toLowerCase();items.innerHTML=all.slice(0,n).filter(x=>x.toLowerCase().includes(f)).map(x=>`<li><a href="/item.html?i=${x}">${x}</a></li>`).join('')};

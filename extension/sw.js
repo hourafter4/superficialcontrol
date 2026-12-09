@@ -90,7 +90,7 @@ const CHANGES_PAGE = new Set(['left_click', 'double_click', 'triple_click', 'key
 async function withPage(s, tool, args, r) {
   const changes = tool === 'navigate' || tool === 'browser_batch' || (tool === 'computer' && CHANGES_PAGE.has(args.action));
   if (!changes || typeof r !== 'string') return r;
-  try { return `${r}\n\nPage now:\n${await dispatch(s, 'read_page', { tabId: args.tabId })}`; } catch { return r; }
+  try { return `${r}\n\nPage now:\n${await dispatch(s, 'read_page', { tabId: args.tabId, filter: 'viewport' })}`; } catch { return r; }
 }
 
 const toContent = r => typeof r === 'string'

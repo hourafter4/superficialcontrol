@@ -1,9 +1,10 @@
+import os from 'node:os';
 // The overlay must be visible to the user mid-action, and absent from the model's own screenshots.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 
-const SC_HOME = '/private/tmp/claude-501/sc-overlay';
+const SC_HOME = `${os.tmpdir()}/sc-overlay`;
 fs.rmSync(SC_HOME, { recursive: true, force: true });
 process.env.SC_HOME = SC_HOME;
 const { launch } = await import('./launch.js');

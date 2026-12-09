@@ -1,9 +1,10 @@
+import os from 'node:os';
 // End-to-end: real Chromium + extension + native host + socket client, against local fixture pages.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 
-const SC_HOME = '/private/tmp/claude-501/sc-e2e';
+const SC_HOME = `${os.tmpdir()}/sc-e2e`;
 fs.rmSync(SC_HOME, { recursive: true, force: true });
 process.env.SC_HOME = SC_HOME;
 const { launch } = await import('./launch.js');
@@ -97,4 +98,24 @@ test('sessions cannot touch each other\'s tabs', async () => {
   const tabId = Number(ctxA.match(/tabId=(\d+)/)[1]);
   await assert.rejects(B.call('read_page', { tabId }), /not in this session/);
   assert.match(text(await B.call('tabs_context', {})), /No tabs yet/);
+});
+
+test('type with clear replaces an existing value', async () => {
+  await A.call('navigate', { url: `${base}/form.html` });
+  const tree = text(await A.call('read_page', {}));
+  const r = ref(tree, /textbox "Name"/);
+  await A.call('computer', { action: 'type', ref: r, text: 'first value' });
+  await A.call('computer', { action: 'type', ref: r, text: 'second', clear: true });
+  assert.match(text(await A.call('read_page', {})), /textbox "Name" \[ref_\d+\] value="second"/);
+});
+
+test('page-changing actions return a viewport listing; read_page has everything', async () => {
+  const nav = text(await A.call('navigate', { url: `${base}/form.html` }));
+  assert.match(nav, /Page now:\n.*Signup form/);
+  assert.match(nav, /button "Create account"/);
+  assert.doesNotMatch(nav, /Browse the catalogue/, 'link 900px below the fold should not be in the viewport listing');
+  assert.match(nav, /showing elements near the viewport/);
+  assert.match(text(await A.call('read_page', {})), /link "Browse the catalogue"/);
+  const clicked = text(await A.call('computer', { action: 'key', text: 'Tab' }));
+  assert.match(clicked, /Page now:/);
 });

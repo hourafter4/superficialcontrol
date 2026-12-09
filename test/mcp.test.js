@@ -1,3 +1,4 @@
+import os from 'node:os';
 // The MCP shim speaks real MCP over stdio: list tools, call one through to the browser.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -5,7 +6,7 @@ import fs from 'node:fs';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 
-const SC_HOME = '/private/tmp/claude-501/sc-mcp';
+const SC_HOME = `${os.tmpdir()}/sc-mcp`;
 fs.rmSync(SC_HOME, { recursive: true, force: true });
 process.env.SC_HOME = SC_HOME;
 const { launch } = await import('./launch.js');

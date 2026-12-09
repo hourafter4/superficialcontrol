@@ -1,3 +1,4 @@
+import os from 'node:os';
 // Same harness, same model, same tasks: Superficial Control's MCP vs Playwright MCP.
 // Needs the live test browser:  node scripts/browser.js   (serves fixtures on :8765)
 //   node bench/harness-bench.js [runs=3] [model=haiku]
@@ -11,8 +12,8 @@ const run = promisify(execFile);
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const RUNS = Number(process.argv[2] || 3);
 const MODEL = process.argv[3] || 'haiku';
-const SC_HOME = process.env.SC_HOME || '/private/tmp/claude-501/sc-live';
-const work = '/private/tmp/claude-501/sc-bench';
+const SC_HOME = process.env.SC_HOME || `${os.tmpdir()}/sc-live`;
+const work = `${os.tmpdir()}/sc-bench`;
 fs.mkdirSync(work, { recursive: true });
 
 const SERVERS = {

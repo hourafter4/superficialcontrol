@@ -11,6 +11,7 @@
 
   const INTERACTIVE = new Set(['link', 'button', 'textbox', 'searchbox', 'checkbox', 'radio', 'combobox',
     'slider', 'switch', 'tab', 'menuitem', 'option', 'spinbutton', 'listbox']);
+  const CONTROLS = 'a[href],button,input,select,textarea,[role=button],[role=link],[tabindex]';
   const LANDMARK = new Set(['heading', 'navigation', 'main', 'form', 'dialog', 'list', 'listitem',
     'table', 'row', 'cell', 'img', 'banner', 'contentinfo', 'region', 'article']);
 
@@ -48,7 +49,9 @@
     }
     if (/^h[1-6]$/.test(tag)) return 'heading';
     if (el.isContentEditable && el.getAttribute('contenteditable') !== null) return 'textbox';
-    if (el.hasAttribute('onclick') || el.tabIndex >= 0) return 'button';
+    // Focusable/clickable generic elements count as buttons only when they hold no real controls;
+    // otherwise they are containers (e.g. a tabindex'd page section) and we must read inside them.
+    if ((el.hasAttribute('onclick') || el.tabIndex >= 0) && !el.querySelector(CONTROLS)) return 'button';
     return null;
   }
 
@@ -97,13 +100,32 @@
     return r;
   }
 
+  function onScreen(el) {          // in the viewport, or within half a screen of it
+    const b = el.getBoundingClientRect(), m = innerHeight / 2;
+    return b.bottom > -m && b.top < innerHeight + m && b.right > 0 && b.left < innerWidth;
+  }
+
   function visible(el) {
     if (el.checkVisibility && !el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) return false;
     const b = el.getBoundingClientRect();
     return b.width > 0 && b.height > 0;
   }
 
-  function readPage(filter = 'interactive', maxChars = 40000) {
+  // Wait until the DOM stops changing (SPAs keep rendering after "load"): 150 ms quiet, 1.5 s cap.
+  function quiet(idle = 150, cap = 1500) {
+    return new Promise(resolve => {
+      let t = setTimeout(done, idle);
+      const mo = new MutationObserver(() => { clearTimeout(t); t = setTimeout(done, idle); });
+      const hard = setTimeout(done, cap);
+      function done() { mo.disconnect(); clearTimeout(hard); clearTimeout(t); resolve(); }
+      mo.observe(document.documentElement, { childList: true, subtree: true, characterData: true });
+    });
+  }
+
+  // filter: 'interactive' (controls + headings), 'all' (+ structure), 'viewport' (interactive, on or near screen only)
+  async function readPage(filter = 'interactive', maxChars = 40000) {
+    await quiet();
+    const near = filter === 'viewport';
     const out = [];
     let size = 0, truncated = false;
     const walk = (root, depth) => {
@@ -114,7 +136,7 @@
         if (el.getAttribute('aria-hidden') === 'true') continue;
         const r = role(el);
         let shown = false;
-        if (r && (INTERACTIVE.has(r) || r === 'heading' || (filter === 'all' && LANDMARK.has(r))) && visible(el)) {
+        if (r && (INTERACTIVE.has(r) || r === 'heading' || (filter === 'all' && LANDMARK.has(r))) && visible(el) && (!near || onScreen(el))) {
           const n = name(el, r);
           const st = state(el, r);
           const line = '  '.repeat(filter === 'all' ? depth : 0) +
@@ -132,6 +154,10 @@
     };
     walk(document.body || document.documentElement, 0);
     if (truncated) out.push(`… truncated at ${maxChars} chars; use get_page_text or scroll`);
+    if (near && document.documentElement.scrollHeight > innerHeight * 1.5) {
+      const pct = Math.round(100 * (scrollY + innerHeight) / document.documentElement.scrollHeight);
+      out.push(`(showing elements near the viewport, ${Math.min(100, pct)}% of page scrolled; read_page lists everything)`);
+    }
     return out.join('\n');
   }
 
