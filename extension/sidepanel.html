@@ -1,1 +1,49 @@
-<!doctype html><title>panel</title>
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Superficial Control</title>
+<link rel="stylesheet" href="sidepanel.css">
+</head>
+<body>
+<header>
+  <div class="brand"><span class="mark"></span>Superficial Control</div>
+  <button id="gear" class="icon" title="Model settings" aria-label="Model settings">
+    <svg viewBox="0 0 20 20" width="18" height="18"><path fill="currentColor" d="M11.3 1.5l.4 2.2c.6.2 1.1.5 1.6.9l2.1-.8 1.3 2.3-1.7 1.4c.1.6.1 1.2 0 1.8l1.7 1.4-1.3 2.3-2.1-.8c-.5.4-1 .7-1.6.9l-.4 2.2H8.7l-.4-2.2c-.6-.2-1.1-.5-1.6-.9l-2.1.8-1.3-2.3L5 10.3c-.1-.6-.1-1.2 0-1.8L3.3 7.1l1.3-2.3 2.1.8c.5-.4 1-.7 1.6-.9l.4-2.2zM10 7a2.5 2.5 0 100 5 2.5 2.5 0 000-5z"/></svg>
+  </button>
+</header>
+
+<section id="settings" hidden>
+  <label>Provider
+    <select id="provider">
+      <option value="openai">OpenAI-compatible (OpenAI, OpenRouter, Groq, DeepSeek, Gemini, Ollama…)</option>
+      <option value="anthropic">Anthropic</option>
+    </select>
+  </label>
+  <label id="baseRow">Base URL <input id="baseUrl" placeholder="https://openrouter.ai/api/v1" spellcheck="false"></label>
+  <label>API key <input id="apiKey" type="password" placeholder="sk-…" autocomplete="off" spellcheck="false"></label>
+  <label>Model <input id="model" placeholder="e.g. google/gemini-3.6-flash" spellcheck="false"></label>
+  <label class="check"><input id="animate" type="checkbox" checked> Animate actions (cursor, highlight)</label>
+  <p class="hint">Keys are stored in this browser profile only (prototype). Ollama/LM Studio: base URL <code>http://localhost:11434/v1</code>, no key.</p>
+  <button id="save" class="primary">Save</button>
+</section>
+
+<main id="log" aria-live="polite">
+  <div class="empty" id="empty">
+    <p>Tell the agent what to do on the current tab.</p>
+    <p class="sub">It works with any model. External agents (Claude Code, Codex, OpenCode…) can drive this browser too, through the MCP bridge, and you'll see them here as coloured tab groups.</p>
+  </div>
+</main>
+
+<form id="ask">
+  <textarea id="task" rows="2" placeholder="e.g. Find the cheapest lathe and tell me its price" required></textarea>
+  <div class="row">
+    <span id="modelTag" class="tag"></span>
+    <button id="go" class="primary" type="submit">Run</button>
+    <button id="stop" type="button" hidden>Stop</button>
+  </div>
+</form>
+<script type="module" src="sidepanel.js"></script>
+</body>
+</html>

@@ -1,0 +1,192 @@
+// Built-in agent: any LLM, plain text in and out, no tool-calling support required.
+// The model writes a batch of one-line commands; each line runs as soon as it has streamed in,
+// so the browser starts moving while the model is still writing. One model call per batch.
+// Pure module (no chrome.* calls) so it runs under Node for tests.
+
+export const SYSTEM_PROMPT = `You control a web browser tab for the user. You see the page as an accessibility tree:
+one element per line, like: button "Search" [ref_4]   textbox "Email" [ref_7] value="x"   link "Docs" [ref_2]
+
+Reply ONLY with commands, one per line, no prose, no markdown:
+N <url>              open a URL (or N back)
+C <ref>              click an element (or C <x> <y> for screenshot pixels)
+T <ref> <text>       replace the text in a field with <text>
+S <ref> <value>      choose a select option / set checkbox (true/false)
+K <keys>             press keys, e.g. K Enter   K Tab   K ctrl+a
+U | D                scroll up | down
+R                    stop here and read the page again
+A <answer>           finished: final answer for the user (one line; use \\n for line breaks)
+
+Rules:
+- Write every step you can already predict in ONE reply (e.g. fill all fields, then click submit). After the last command the page is re-read automatically and shown to you.
+- Only use refs from the latest page listing. After a click that loads a new page, end the batch; refs on the new page are new.
+- If a command fails, the remaining commands of that batch are skipped and you get the error.
+- When the task is done, reply with A and the answer. Never invent results: read them from the page.
+End every reply with <<END>>`;
+
+export const STOP = '<<END>>';
+
+// Turn one command line into a tool call for the executor. Returns null for blank/ignorable lines.
+export function parseLine(raw) {
+  const line = raw.trim().replace(/^[-*`]+\s*/, '').replace(/`+$/, '');
+  if (!line || line === STOP || line.startsWith('<<')) return null;
+  const sp = line.indexOf(' ');
+  const op = (sp < 0 ? line : line.slice(0, sp)).toUpperCase();
+  const rest = sp < 0 ? '' : line.slice(sp + 1).trim();
+  const [first, ...more] = rest.split(/\s+/);
+  const tail = rest.slice(first?.length ?? 0).trim();
+  const target = a => /^ref_\d+$/.test(a[0]) ? { ref: a[0] } : (a.length >= 2 && a.every(n => !isNaN(n)))
+    ? { coordinate: [Number(a[0]), Number(a[1])] } : { ref: a[0] };
+  switch (op) {
+    case 'N': return rest ? { line, tool: 'navigate', args: { url: rest } } : bad(line, 'N needs a URL');
+    case 'C': return first ? { line, tool: 'computer', args: { action: 'left_click', ...target([first, ...more]) } } : bad(line, 'C needs a ref');
+    case 'T': return first ? { line, tool: 'computer', args: { action: 'type', ref: first, text: unquote(tail), clear: true } } : bad(line, 'T needs a ref');
+    case 'S': return first ? { line, tool: 'form_input', args: { ref: first, value: bool(unquote(tail)) } } : bad(line, 'S needs a ref');
+    case 'K': return rest ? { line, tool: 'computer', args: { action: 'key', text: rest } } : bad(line, 'K needs keys');
+    case 'U': case 'D': return { line, tool: 'computer', args: { action: 'scroll', scroll_direction: op === 'U' ? 'up' : 'down' } };
+    case 'R': return { line, read: true };
+    case 'A': return { line, answer: rest.replace(/\\n/g, '\n') };
+    default: return bad(line, `unknown command "${op}"`);
+  }
+}
+const bad = (line, error) => ({ line, error });
+const unquote = s => (/^".*"$/.test(s) || /^'.*'$/.test(s)) ? s.slice(1, -1) : s;
+const bool = s => s === 'true' ? true : s === 'false' ? false : s;
+
+// Feeds streamed text, emits complete lines.
+export function lineSplitter(onLine) {
+  let buf = '';
+  return {
+    push(chunk) {
+      buf += chunk;
+      let i;
+      while ((i = buf.indexOf('\n')) >= 0) { onLine(buf.slice(0, i)); buf = buf.slice(i + 1); }
+    },
+    end() { if (buf.trim()) onLine(buf); buf = ''; },
+  };
+}
+
+// ---------- providers: both stream plain text ----------
+async function* sse(res) {
+  const reader = res.body.getReader();
+  const dec = new TextDecoder();
+  let buf = '';
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    buf += dec.decode(value, { stream: true });
+    let i;
+    while ((i = buf.indexOf('\n')) >= 0) {
+      const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1);
+      if (line.startsWith('data:')) {
+        const d = line.slice(5).trim();
+        if (d && d !== '[DONE]') yield JSON.parse(d);
+      }
+    }
+  }
+}
+
+// cfg: { provider: 'openai'|'anthropic', baseUrl, apiKey, model }
+export async function* streamText(cfg, system, messages, signal, usage = {}) {
+  if (cfg.provider === 'anthropic') {
+    const res = await fetch((cfg.baseUrl || 'https://api.anthropic.com') + '/v1/messages', {
+      method: 'POST', signal,
+      headers: {
+        'content-type': 'application/json', 'x-api-key': cfg.apiKey, 'anthropic-version': '2023-06-01',
+        'anthropic-dangerous-direct-browser-access': 'true',
+      },
+      body: JSON.stringify({
+        model: cfg.model, max_tokens: 2048, stream: true, stop_sequences: [STOP], temperature: 0,
+        system: [{ type: 'text', text: system, cache_control: { type: 'ephemeral' } }], messages,
+      }),
+    });
+    if (!res.ok) throw new Error(`${res.status} ${await res.text()}`);
+    for await (const ev of sse(res)) {
+      if (ev.type === 'content_block_delta' && ev.delta?.type === 'text_delta') yield ev.delta.text;
+      if (ev.type === 'message_start') usage.input = ev.message.usage?.input_tokens;
+      if (ev.type === 'message_delta') usage.output = ev.usage?.output_tokens;
+    }
+    return;
+  }
+  // OpenAI-compatible: OpenAI, OpenRouter, Groq, DeepSeek, Gemini (/v1beta/openai), Ollama/LM Studio/vLLM (/v1)
+  const res = await fetch(cfg.baseUrl.replace(/\/$/, '') + '/chat/completions', {
+    method: 'POST', signal,
+    headers: { 'content-type': 'application/json', ...(cfg.apiKey ? { authorization: `Bearer ${cfg.apiKey}` } : {}) },
+    body: JSON.stringify({
+      model: cfg.model, stream: true, stop: [STOP], temperature: 0,
+      stream_options: { include_usage: true },
+      messages: [{ role: 'system', content: system }, ...messages],
+    }),
+  });
+  if (!res.ok) throw new Error(`${res.status} ${await res.text()}`);
+  for await (const ev of sse(res)) {
+    const t = ev.choices?.[0]?.delta?.content;
+    if (t) yield t;
+    if (ev.usage) { usage.input = ev.usage.prompt_tokens; usage.output = ev.usage.completion_tokens; }
+  }
+}
+
+// ---------- the loop ----------
+// exec(tool, args) -> Promise<string>; observe() -> Promise<string> (page listing)
+// emit(event) for the UI: {type:'step'|'line'|'result'|'answer'|'error'|'done', ...}
+export async function runAgent({ task, cfg, exec, observe, emit = () => {}, signal, maxSteps = 25, stream = streamText }) {
+  const messages = [{ role: 'user', content: `Task: ${task}\n\nCurrent page:\n${await observe()}` }];
+  const t0 = Date.now();
+  for (let step = 1; step <= maxSteps; step++) {
+    if (signal?.aborted) throw new Error('stopped');
+    emit({ type: 'step', step });
+    const ctl = new AbortController();
+    const onAbort = () => ctl.abort();
+    signal?.addEventListener('abort', onAbort);
+    const results = [];
+    let failed = false, answer = null, text = '', queue = Promise.resolve(), firstActionAt = null;
+    const usage = {};
+
+    const handle = raw => {
+      const cmd = parseLine(raw);
+      if (!cmd) return;
+      if (failed || answer != null) return;
+      if (cmd.error) { failed = true; results.push(`${cmd.line} -> ERROR ${cmd.error}`); emit({ type: 'result', line: cmd.line, ok: false, text: cmd.error }); ctl.abort(); return; }
+      if (cmd.answer != null) { answer = cmd.answer; return; }
+      emit({ type: 'line', line: cmd.line });
+      if (cmd.read) return;
+      queue = queue.then(async () => {
+        if (failed) { results.push(`${cmd.line} -> skipped`); return; }
+        firstActionAt ??= Date.now();
+        try {
+          const r = await exec(cmd.tool, cmd.args);
+          results.push(`${cmd.line} -> ${r}`);
+          emit({ type: 'result', line: cmd.line, ok: true, text: r });
+        } catch (e) {
+          failed = true;
+          results.push(`${cmd.line} -> ERROR ${e.message}`);
+          emit({ type: 'result', line: cmd.line, ok: false, text: e.message });
+          ctl.abort();                       // stop the model writing commands we won't run
+        }
+      });
+    };
+
+    const split = lineSplitter(handle);
+    const started = Date.now();
+    try {
+      for await (const chunk of stream(cfg, SYSTEM_PROMPT, messages, ctl.signal, usage)) { text += chunk; split.push(chunk); }
+      split.end();
+    } catch (e) {
+      if (!ctl.signal.aborted) throw e;      // aborted because a command failed: expected
+    } finally {
+      signal?.removeEventListener('abort', onAbort);
+    }
+    const streamedAt = Date.now();
+    await queue;
+    if (signal?.aborted) throw new Error('stopped');
+    emit({ type: 'timing', step, llmMs: streamedAt - started, firstActionMs: firstActionAt ? firstActionAt - started : null, usage });
+
+    messages.push({ role: 'assistant', content: text.replace(STOP, '').trim() || '(empty)' });
+    if (answer != null && !failed) {
+      emit({ type: 'answer', text: answer, steps: step, ms: Date.now() - t0 });
+      return { answer, steps: step, ms: Date.now() - t0 };
+    }
+    const page = await observe();
+    messages.push({ role: 'user', content: `${results.length ? results.join('\n') : '(no commands ran)'}\n\nCurrent page:\n${page}` });
+  }
+  throw new Error(`gave up after ${maxSteps} steps`);
+}

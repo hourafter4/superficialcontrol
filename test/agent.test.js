@@ -1,0 +1,94 @@
+// Unit tests for the command language and the streaming agent loop (no browser).
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { parseLine, lineSplitter, runAgent } from '../extension/agent.js';
+
+test('parses each command', () => {
+  assert.deepEqual(parseLine('N example.com').args, { url: 'example.com' });
+  assert.deepEqual(parseLine('C ref_3').args, { action: 'left_click', ref: 'ref_3' });
+  assert.deepEqual(parseLine('C 120 340').args, { action: 'left_click', coordinate: [120, 340] });
+  assert.deepEqual(parseLine('T ref_5 Ada Lovelace').args, { action: 'type', ref: 'ref_5', text: 'Ada Lovelace', clear: true });
+  assert.deepEqual(parseLine('T ref_5 "quoted text"').args.text, 'quoted text');
+  assert.deepEqual(parseLine('S ref_6 Pro').args, { ref: 'ref_6', value: 'Pro' });
+  assert.deepEqual(parseLine('S ref_7 true').args, { ref: 'ref_7', value: true });
+  assert.deepEqual(parseLine('K ctrl+a Backspace').args, { action: 'key', text: 'ctrl+a Backspace' });
+  assert.equal(parseLine('D').args.scroll_direction, 'down');
+  assert.equal(parseLine('R').read, true);
+  assert.equal(parseLine('A price is $35.00\\nin stock').answer, 'price is $35.00\nin stock');
+  assert.equal(parseLine('- C ref_1').args.ref, 'ref_1');        // tolerates list bullets
+  assert.equal(parseLine('```'), null);
+  assert.equal(parseLine('<<END>>'), null);
+  assert.match(parseLine('Z ref_1').error, /unknown command/);
+});
+
+test('splitter emits complete lines across chunk boundaries', () => {
+  const got = [];
+  const s = lineSplitter(l => got.push(l));
+  for (const c of ['N exa', 'mple.com\nC re', 'f_1\nT ref_2 hi']) s.push(c);
+  assert.deepEqual(got, ['N example.com', 'C ref_1']);
+  s.end();
+  assert.deepEqual(got, ['N example.com', 'C ref_1', 'T ref_2 hi']);
+});
+
+// A fake model that streams scripted replies slowly, one char at a time.
+function fakeModel(replies, msPerChunk = 5) {
+  let i = 0;
+  return async function* (cfg, system, messages, signal) {
+    const text = replies[i++];
+    for (const ch of text) {
+      if (signal.aborted) throw new Error('aborted');
+      await new Promise(r => setTimeout(r, msPerChunk));
+      yield ch;
+    }
+  };
+}
+
+test('commands run while the model is still streaming', async () => {
+  const log = [];
+  const t0 = Date.now();
+  const reply = 'C ref_1\nT ref_2 hello\nC ref_3\n' + 'x'.repeat(0) + 'R\n<<END>>';
+  const res = await runAgent({
+    task: 't', cfg: {},
+    stream: fakeModel([reply, 'A done\n<<END>>'], 10),
+    exec: async (tool, args) => { log.push({ at: Date.now() - t0, tool, args }); return 'ok'; },
+    observe: async () => 'page',
+  });
+  assert.equal(res.answer, 'done');
+  assert.equal(log.length, 3);
+  const streamMs = reply.length * 10;
+  assert.ok(log[0].at < streamMs * 0.4, `first action at ${log[0].at}ms; stream takes ~${streamMs}ms`);
+});
+
+test('a failing command skips the rest, aborts the stream and reports the error', async () => {
+  const ran = [];
+  let seen;
+  const res = await runAgent({
+    task: 't', cfg: {},
+    stream: fakeModel(['C ref_1\nC ref_bad\nC ref_3\nC ref_4\n<<END>>', 'A recovered\n<<END>>'], 2),
+    exec: async (tool, args) => {
+      if (args.ref === 'ref_bad') throw new Error('ref_bad is stale or not found');
+      ran.push(args.ref); return 'ok';
+    },
+    observe: async () => 'page',
+    emit: e => { if (e.type === 'step' && e.step === 2) seen = true; },
+  });
+  assert.deepEqual(ran, ['ref_1']);
+  assert.ok(seen);
+  assert.equal(res.answer, 'recovered');
+});
+
+test('observation after a batch includes each result and the fresh page', async () => {
+  let second;
+  await runAgent({
+    task: 't', cfg: {},
+    stream: async function* (cfg, sys, messages) {
+      if (messages.length === 1) { yield 'C ref_1\nK Enter\n<<END>>'; return; }
+      second = messages.at(-1).content; yield 'A ok\n<<END>>';
+    },
+    exec: async (tool, args) => `did ${args.action}`,
+    observe: async () => 'PAGE-LISTING',
+  });
+  assert.match(second, /C ref_1 -> did left_click/);
+  assert.match(second, /K Enter -> did key/);
+  assert.match(second, /Current page:\nPAGE-LISTING/);
+});
