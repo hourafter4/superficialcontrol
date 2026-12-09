@@ -57,7 +57,7 @@ async function settle(tabId, startWait = 120, cap = 10000) {
 }
 
 // Run a function from content.js in the tab's isolated world, injecting it first if needed.
-async function call(tabId, path, args = []) {
+export async function call(tabId, path, args = []) {
   const run = async () => {
     const [res] = await chrome.scripting.executeScript({
       target: { tabId },
@@ -83,7 +83,7 @@ async function call(tabId, path, args = []) {
 }
 
 // Overlay calls are decoration: they never fail an action and never block it for long.
-async function ov(tabId, path, args = [], ms = 700) {
+export async function ov(tabId, path, args = [], ms = 700) {
   if (!animate && path !== 'overlay.visible') return;
   try { return await withTimeout(call(tabId, 'overlay.' + path, args), ms); } catch { /* chrome:// page, mid-navigation, etc. */ }
 }

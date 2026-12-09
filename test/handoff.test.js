@@ -1,0 +1,62 @@
+// request_user: the agent hands the tab to the user and gets control back after the user answers.
+import os from 'node:os';
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+
+const SC_HOME = `${os.tmpdir()}/sc-handoff`;
+fs.rmSync(SC_HOME, { recursive: true, force: true });
+process.env.SC_HOME = SC_HOME;
+const { launch } = await import('./launch.js');
+const { serve } = await import('./server.js');
+const { BrowserClient } = await import('../bridge/client.js');
+
+let ctx, sw, srv, base, A;
+const text = c => c.filter(x => x.type === 'text').map(x => x.text).join('\n');
+before(async () => {
+  ({ srv, base } = await serve());
+  ({ ctx, sw } = await launch({ scHome: SC_HOME, profile: '.profiles/handoff' }));
+  for (let i = 0; i < 50 && !(fs.existsSync(`${SC_HOME}/run`) && fs.readdirSync(`${SC_HOME}/run`).length); i++) await new Promise(r => setTimeout(r, 100));
+  A = new BrowserClient('agent');
+});
+after(async () => { A?.close(); await ctx?.close(); srv?.close(); });
+
+// The "user": a real (trusted) mouse click on the card's button, at the position the card reports.
+async function userClicks(which) {
+  const page = ctx.pages().find(p => p.url().includes('127.0.0.1'));
+  const tabId = await sw.evaluate(async u => (await chrome.tabs.query({ url: u + '*' }))[0].id, page.url().split('?')[0]);
+  const [{ result }] = await sw.evaluate(([id, w]) => chrome.scripting.executeScript({ target: { tabId: id }, func: x => window.__sc.overlay.askRect(x), args: [w] }), [tabId, which]);
+  await page.mouse.click(result.x, result.y);
+}
+
+test('password pages tell the agent to hand over instead of guessing', async () => {
+  const nav = text(await A.call('navigate', { url: `${base}/login.html` }));
+  assert.match(nav, /asks for a password[\s\S]*request_user/);
+});
+
+test('request_user blocks the agent until the user signs in, then returns the new page', async () => {
+  const pending = A.call('request_user', { reason: 'Sign in to the test site', kind: 'login', timeout_s: 20 });
+  await new Promise(r => setTimeout(r, 800));
+  await assert.rejects(A.call('computer', { action: 'left_click', coordinate: [10, 10] }), /user is handling this tab/);
+  // The user signs in (navigates), the card comes back on the new page, then they press Done.
+  const page = ctx.pages().find(p => p.url().includes('login.html'));
+  await page.fill('input[name=e]', 'me@example.com');
+  await page.fill('input[name=p]', 'hunter2');
+  await page.click('button');
+  await page.waitForURL(/item\.html/);
+  await new Promise(r => setTimeout(r, 600));
+  await userClicks('go');
+  const out = text(await pending);
+  assert.match(out, /The user is done \("Sign in to the test site"\)\. Page now: Account — .*item\.html/);
+  await A.call('read_page', {});                                         // agent can act again
+  assert.match(text(await A.call('computer', { action: 'scroll', scroll_direction: 'down' })), /Scrolled/);
+});
+
+test('still-waiting after timeout, then declined', async () => {
+  await A.call('navigate', { url: `${base}/login.html` });
+  assert.match(text(await A.call('request_user', { reason: 'Solve the CAPTCHA', timeout_s: 1 })), /Still waiting for the user/);
+  const pending = A.call('request_user', { reason: 'Solve the CAPTCHA', timeout_s: 20 });
+  await new Promise(r => setTimeout(r, 500));
+  await userClicks('no');
+  assert.match(text(await pending), /The user declined/);
+});

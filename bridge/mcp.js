@@ -61,6 +61,10 @@ const TOOLS = {
       })).min(1),
     },
   },
+  request_user: {
+    description: 'Hand the tab to the user and wait: for signing in, 2FA, CAPTCHA, payment details, or a decision you should not make. The browser focuses the tab, notifies the user and shows a card with "Done, continue" / "I won\'t". Returns when they answer (with the page they ended on) or after timeout_s (max 50) with "still waiting": then call again. Never type passwords the user did not give you.',
+    inputSchema: { reason: z.string().describe('What the user should do, e.g. "Sign in to GitHub"'), kind: z.enum(['login', 'captcha', 'confirm', 'other']).optional(), timeout_s: z.number().optional(), tabId },
+  },
   tabs_context: {
     description: 'List the tabs this session owns (* marks the current one). Pass tabId to any tool to switch tabs. Links that open a new tab join this session automatically. Sessions cannot see or touch other sessions\' tabs or the user\'s other tabs.',
     inputSchema: {},

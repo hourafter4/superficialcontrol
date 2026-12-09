@@ -178,6 +178,9 @@
     };
     walk(document.body || document.documentElement, 0);
     if (truncated) out.push(`… truncated at ${maxChars} chars; use get_page_text or scroll`);
+    if (document.querySelector('input[type=password]')) {
+      out.push('(This page asks for a password. Only use credentials the user gave you; otherwise call request_user with kind "login" so the user signs in.)');
+    }
     if (near && document.documentElement.scrollHeight > innerHeight * 1.5) {
       const pct = Math.round(100 * (scrollY + innerHeight) / document.documentElement.scrollHeight);
       out.push(`(showing elements near the viewport, ${Math.min(100, pct)}% of page scrolled; read_page lists everything)`);
@@ -296,13 +299,34 @@
       .on .pill{opacity:1;transform:translateX(-50%)}
       .dot{width:7px;height:7px;border-radius:50%;background:var(--c);animation:blink 1s infinite;flex:none}
       @keyframes blink{50%{opacity:.3}}
+      .ask{position:fixed;bottom:56px;right:16px;width:min(360px,calc(100vw - 32px));pointer-events:auto;
+        background:#161514;color:#fff;border-radius:14px;padding:14px 16px;font:14px/1.4 system-ui,sans-serif;
+        box-shadow:0 0 0 2px var(--c),0 12px 40px rgba(0,0,0,.35);display:none}
+      .ask.on{display:block;animation:pop .25s ease-out}
+      @keyframes pop{from{transform:translateY(8px);opacity:0}}
+      .ask .who{font-size:11px;font-weight:650;text-transform:uppercase;letter-spacing:.06em;color:var(--c)}
+      .ask .why{margin:4px 0 12px}
+      .ask .row{display:flex;gap:8px;justify-content:flex-end}
+      .ask button{font:600 13px system-ui,sans-serif;border-radius:8px;padding:7px 12px;cursor:pointer;border:1px solid #444;background:#262422;color:#fff}
+      .ask button.go{background:var(--c);border-color:var(--c)}
     </style>
     <div class="root"><div class="glow"></div><div class="hl"></div>
       <div class="cur"><svg width="22" height="24" viewBox="0 0 22 24"><path d="M2 2l7.5 19 2.6-7.9L20 10.6z" fill="var(--c)" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/></svg><div class="tag"></div></div>
-      <div class="pill"><span class="dot"></span><span class="txt"></span></div></div>`;
+      <div class="pill"><span class="dot"></span><span class="txt"></span></div>
+      <div class="ask" role="dialog"><div class="who"></div><div class="why"></div>
+        <div class="row"><button class="no">I won't</button><button class="go">Done, continue</button></div></div></div>`;
     document.documentElement.appendChild(overlayHost);
     const q = s => sh.querySelector(s);
-    ui = { sh, root: q('.root'), cur: q('.cur'), tag: q('.tag'), hl: q('.hl'), pill: q('.txt') };
+    ui = { sh, root: q('.root'), cur: q('.cur'), tag: q('.tag'), hl: q('.hl'), pill: q('.txt'), ask: q('.ask') };
+    // Only real clicks by the user count: page scripts can't reach this closed shadow root, and synthetic
+    // events (isTrusted=false) are ignored so a page can't answer on the user's behalf.
+    for (const [cls, choice] of [['.go', 'done'], ['.no', 'declined']]) {
+      q(cls).addEventListener('click', e => {
+        if (!e.isTrusted) return;
+        ui.ask.classList.remove('on');
+        chrome.runtime.sendMessage({ sc: 'user', choice });
+      });
+    }
     ui.cur.style.transform = `translate(${pos.x}px,${pos.y}px)`;
     return ui;
   }
@@ -344,6 +368,23 @@
       setTimeout(() => r.remove(), 500);
     },
     pos: () => ({ ...pos }),
+    // Hand control to the user. The agent can't answer it: read_page never lists overlay elements, so no
+    // ref points at the card's buttons.
+    ask(who, why, color) {
+      const u = ensureOverlay();
+      if (!overlayHost.isConnected) document.documentElement.appendChild(overlayHost);
+      if (color) overlayHost.style.setProperty('--c', color);
+      u.ask.querySelector('.who').textContent = `${who} needs you`;
+      u.ask.querySelector('.why').textContent = why;
+      u.ask.classList.add('on');
+      u.root.classList.add('on');
+      this.status(`Waiting for you: ${why}`);
+    },
+    clearAsk() { if (ui) ui.ask.classList.remove('on'); },
+    askRect(which = 'go') {      // test hook: where the user would click
+      const b = ensureOverlay().ask.querySelector('.' + which).getBoundingClientRect();
+      return { x: b.left + b.width / 2, y: b.top + b.height / 2 };
+    },
   };
 
   // Ref numbers keep increasing across navigations in a tab, so a ref from an old page can never

@@ -1,6 +1,6 @@
 // Service worker: sessions, tab ownership, and the two ways in —
 // the native bridge (external harnesses via MCP/CLI) and the side panel (built-in agent).
-import { tools, notes, note } from './tools.js';
+import { tools, notes, note, call, ov } from './tools.js';
 
 const HOST = 'com.superficialcontrol.bridge';
 const COLORS = [['#ff7a3d', 'orange'], ['#3d8bff', 'blue'], ['#22b573', 'green'], ['#b04dff', 'purple'], ['#e0457b', 'pink']];
@@ -31,6 +31,8 @@ chrome.tabs.onCreated.addListener(async tab => {
 });
 
 chrome.tabs.onRemoved.addListener(tabId => {
+  const a = asks.get(tabId);
+  if (a) { a.result = 'declined'; for (const w of a.waiters) w(); asks.delete(tabId); }
   for (const s of sessions.values()) {
     s.tabs.delete(tabId);
     if (s.tabId === tabId) s.tabId = [...s.tabs].pop() ?? null;
@@ -64,6 +66,52 @@ async function resolveTab(s, args) {
   return newTab(s);
 }
 
+// ---------- handing control to the user (login, 2FA, CAPTCHA, decisions) ----------
+const asks = new Map();   // tabId -> { why, session, result, waiters: Set<fn> }
+const READ_ONLY = new Set(['tabs_context', 'read_page', 'get_page_text', 'request_user']);
+
+async function showAsk(tabId, a) {
+  await ov(tabId, 'show', [a.session.label, a.session.color]);
+  await ov(tabId, 'ask', [a.session.label, a.why, a.session.color], 1500);
+}
+
+chrome.runtime.onMessage.addListener((msg, sender) => {
+  const a = msg?.sc === 'user' && asks.get(sender.tab?.id);
+  if (!a) return;
+  a.result = msg.choice;
+  for (const w of a.waiters) w();
+});
+// Sign-in flows navigate (SSO redirects): put the card back on every page until the user answers.
+chrome.tabs.onUpdated.addListener((tabId, info) => {
+  const a = asks.get(tabId);
+  if (a && !a.result && info.status === 'complete') showAsk(tabId, a);
+});
+
+async function requestUser(s, tabId, args) {
+  let a = asks.get(tabId);
+  if (!a) {
+    a = { why: args.reason || 'Please take over in this tab.', session: s, result: null, waiters: new Set() };
+    asks.set(tabId, a);
+    const tab = await chrome.tabs.update(tabId, { active: true });
+    chrome.windows.update(tab.windowId, { focused: true, drawAttention: true }).catch(() => {});
+    chrome.notifications?.create(`ask-${tabId}`, { type: 'basic', iconUrl: 'icon128.png', priority: 2, requireInteraction: true,
+      title: `${s.label} needs you`, message: a.why }, () => void chrome.runtime.lastError);
+    await showAsk(tabId, a);
+  }
+  // Wait in chunks: some harnesses (e.g. Codex) time out MCP calls at 60 s. The request stays open between calls.
+  const wait = Math.min(Math.max(1, args.timeout_s ?? 50), 50) * 1000;
+  if (!a.result) {
+    await new Promise(res => { const t = setTimeout(done, wait); function done() { clearTimeout(t); a.waiters.delete(done); res(); } a.waiters.add(done); });
+  }
+  if (!a.result) return `Still waiting for the user ("${a.why}"). Call request_user again to keep waiting; don't act in this tab meanwhile.`;
+  asks.delete(tabId);
+  chrome.notifications?.clear(`ask-${tabId}`);
+  ov(tabId, 'clearAsk');
+  const t = await chrome.tabs.get(tabId);
+  if (a.result === 'declined') return `The user declined ("${a.why}"). Don't retry this; tell the user what you couldn't do.`;
+  return `The user is done ("${a.why}"). Page now: ${t.title} — ${t.url}\n${await dispatch(s, 'read_page', { tabId }).catch(() => '')}`;
+}
+
 async function dispatch(s, name, args = {}) {
   if (name === 'tabs_context') {
     const list = await Promise.all([...s.tabs].map(id => chrome.tabs.get(id).then(t =>
@@ -95,9 +143,11 @@ async function dispatch(s, name, args = {}) {
     }
     return lines.join('\n');
   }
+  if (name === 'request_user') return requestUser(s, await resolveTab(s, args), args);
   const fn = tools[name];
   if (!fn) throw new Error(`unknown tool "${name}"`);
   const tabId = await resolveTab(s, args);
+  if (asks.has(tabId) && !READ_ONLY.has(name)) throw new Error('The user is handling this tab (request_user is pending). Call request_user again to wait for them.');
   const r = await fn(tabId, args, s);
   await new Promise(res => setTimeout(res, 50));            // let tabs.onCreated land for popups
   const extra = [...(notes.get(tabId) || []), ...(s.tabId !== tabId ? notes.get(s.tabId) || [] : [])];
