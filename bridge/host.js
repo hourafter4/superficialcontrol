@@ -75,7 +75,10 @@ const server = net.createServer(sock => {
   });
   sock.on('error', () => {});
 });
-server.listen(SOCK, () => log(`host ${process.pid} listening on ${SOCK}`));
+server.listen(SOCK, () => {
+  log(`host ${process.pid} listening on ${SOCK}`);
+  toChrome({ type: 'hello' });                        // lets the extension show "bridge connected"
+});
 
 function shutdown() {
   fs.rmSync(SOCK, { force: true });

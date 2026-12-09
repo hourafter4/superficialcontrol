@@ -47,8 +47,17 @@
 
 <main id="log" aria-live="polite">
   <div class="empty" id="empty">
-    <p>Tell the agent what to do on the current tab.</p>
-    <p class="sub">It works with any model. External agents (Claude Code, Codex, OpenCode…) can drive this browser too, through the MCP bridge, and you'll see them here as coloured tab groups.</p>
+    <p class="bridge" id="bridge"><span class="dot"></span><span id="bridgeText">Checking for coding agents…</span></p>
+    <div class="connect" id="connect" hidden>
+      <p class="lead">Connect your coding agents</p>
+      <p class="sub">One command lets Claude Code, Codex, Cursor and others use this browser. Run it in a terminal:</p>
+      <div class="cmd"><code id="cmd"></code><button id="copy">Copy</button></div>
+      <p class="sub"><a href="#" id="guide">Setup guide</a> · <a id="repo" target="_blank" rel="noopener">GitHub</a></p>
+    </div>
+    <div class="here">
+      <p class="lead" id="hereLead">Or use the agent here</p>
+      <p class="sub" id="hereSub">Works with any model. <button type="button" class="link" id="addModel">Add a model key</button></p>
+    </div>
   </div>
 </main>
 

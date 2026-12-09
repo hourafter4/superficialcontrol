@@ -99,7 +99,8 @@
     if (r === 'combobox' && el.tagName === 'SELECT') s.push('value=' + JSON.stringify(clip(el.selectedOptions[0]?.text || '', 40)));
     else if (['textbox', 'searchbox', 'spinbutton', 'slider'].includes(r)) {
       const v = el.isContentEditable ? el.innerText : el.value;
-      if (v) s.push('value=' + JSON.stringify(clip(v, 60)));
+      if (v && el.type === 'password') s.push('filled');       // never send a password to the agent
+      else if (v) s.push('value=' + JSON.stringify(clip(v, 60)));
     }
     if (el.disabled || el.getAttribute('aria-disabled') === 'true') s.push('disabled');
     if (el.getAttribute('aria-expanded')) s.push('expanded=' + el.getAttribute('aria-expanded'));

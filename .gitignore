@@ -8,3 +8,4 @@ test-results/
 bridge/host.sh
 .playwright-mcp/
 .claude/
+dist/

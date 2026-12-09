@@ -26,6 +26,9 @@ test('panel agent fills and submits the form from a streamed command batch', asy
 
   const panel = await ctx.newPage();
   await panel.goto(`chrome-extension://${EXT_ID}/sidepanel.html?tab=${tabId}`);
+  assert.equal(await panel.locator('#settings').isVisible(), false, 'first run shows setup help, not key fields');
+  assert.match(await panel.locator('#cmd').innerText(), /npm run setup/);
+  await panel.click('#addModel');
   await panel.fill('#baseUrl', llm.base);
   await panel.fill('#model', 'mock-agent');
   await panel.click('#save');

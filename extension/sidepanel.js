@@ -1,4 +1,5 @@
 import { runAgent, observePage } from './agent.js';
+import { REPO, SETUP, copyOnClick, watchBridge } from './onboard.js';
 
 const $ = id => document.getElementById(id);
 const FIELDS = ['provider', 'baseUrl', 'apiKey', 'model'];
@@ -15,8 +16,30 @@ async function loadSettings() {
   renderSites(s.sites || {});
   syncProvider();
   $('modelTag').textContent = cfg.model ? `${cfg.model}` : 'No model set';
-  if (!cfg.model) $('settings').hidden = false;
+  renderHere();
 }
+
+// ---------- first run: connect coding agents, or add a model for the agent here ----------
+let bridgeState = { connected: false, agents: [] };
+function renderHere() {
+  if (!$('empty')) return;
+  $('hereLead').textContent = cfg.model ? 'Tell the agent what to do on the current tab.' : bridgeState.connected ? 'Use the agent here too' : 'Or use the agent here';
+  $('hereSub').hidden = !!cfg.model;
+}
+$('cmd').textContent = SETUP;
+$('repo').href = REPO;
+copyOnClick($('copy'), SETUP);
+$('guide').onclick = e => { e.preventDefault(); chrome.tabs.create({ url: 'welcome.html' }); };
+$('addModel').onclick = () => { $('settings').hidden = false; $('baseUrl').focus(); };
+watchBridge(s => {
+  bridgeState = s;
+  if (!$('empty')) return;
+  $('bridge').classList.toggle('on', s.connected);
+  $('bridgeText').textContent = !s.connected ? 'Coding agents: not connected'
+    : s.agents.length ? `Connected · in use by ${s.agents.join(', ')}` : 'Coding agents connected';
+  $('connect').hidden = s.connected;
+  renderHere();
+});
 function renderSites(sites) {
   const ul = $('sites');
   ul.replaceChildren();

@@ -34,6 +34,15 @@ test('password pages tell the agent to hand over instead of guessing', async () 
   assert.match(nav, /asks for a password[\s\S]*request_user/);
 });
 
+test('a filled password field is reported as filled, never with its value', async () => {
+  await A.call('navigate', { url: `${base}/login.html` });
+  const page = ctx.pages().find(p => p.url().includes('login.html'));
+  await page.fill('input[name=p]', 'hunter2');
+  const tree = text(await A.call('read_page', {}));
+  assert.doesNotMatch(tree, /hunter2/);
+  assert.match(tree, /\bfilled\b/);
+});
+
 test('request_user blocks the agent until the user signs in, then returns the new page', async () => {
   const pending = A.call('request_user', { reason: 'Sign in to the test site', kind: 'login', timeout_s: 20 });
   await new Promise(r => setTimeout(r, 800));

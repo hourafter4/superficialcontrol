@@ -63,7 +63,6 @@ code { font: 400 10.5px var(--mono); background: var(--code); padding: 1px 5px; 
 
 main { flex: 1; overflow-y: auto; padding: 14px; display: flex; flex-direction: column; gap: 10px; scrollbar-width: thin; scrollbar-color: var(--line-hover) transparent; }
 .empty { color: var(--muted); margin: auto 0; text-align: center; padding: 0 12px; }
-.empty p:first-child { color: var(--fg); font-weight: 500; font-size: 14px; letter-spacing: -.01em; }
 .empty .sub { font-size: 11.5px; color: var(--faint); line-height: 1.6; }
 
 .msg.user { align-self: flex-end; background: var(--accent-ink); color: #fff; padding: 8px 12px; border-radius: 12px 12px 4px 12px; max-width: 90%;
@@ -100,3 +99,21 @@ textarea { resize: none; padding: 9px 11px; border-radius: var(--r); background:
 .sites li.none { color: var(--faint); font-family: var(--sans); }
 .sites button.link { border: 0; background: none; padding: 0 2px; color: var(--muted); font-size: 11px; cursor: pointer; }
 .sites button.link:hover { color: var(--bad); }
+
+/* First run: bridge status, setup command, model option */
+.empty { display: grid; gap: 18px; text-align: left; padding: 0 4px; }
+.empty p { margin: 0; }
+.empty .lead { color: var(--fg); font-weight: 500; font-size: 14px; letter-spacing: -.01em; }
+.empty .connect, .empty .here { display: grid; gap: 8px; }
+.empty .connect { padding: 14px; background: var(--card); border: 1px solid var(--line); border-radius: var(--r); }
+.bridge { display: flex; gap: 8px; align-items: center; font: 400 10.5px/1.2 var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--faint); }
+.bridge .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--faint); flex: none; }
+.bridge.on { color: var(--fg); }
+.bridge.on .dot { background: var(--ok); box-shadow: 0 0 0 3px rgba(34, 197, 94, .15); }
+.cmd { display: flex; gap: 6px; align-items: stretch; }
+.cmd code { flex: 1; min-width: 0; padding: 8px 10px; background: var(--code); border: 1px solid var(--line); border-radius: var(--r-sm);
+  font: 400 11px/1.55 var(--mono); color: var(--fg); word-break: break-all; user-select: all; }
+.empty a { color: var(--accent); text-decoration: none; }
+.empty a:hover { text-decoration: underline; }
+button.link { border: 0; background: none; padding: 0; color: var(--accent); font: inherit; cursor: pointer; }
+button.link:hover { text-decoration: underline; }

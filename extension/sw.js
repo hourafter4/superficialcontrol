@@ -13,7 +13,8 @@ function session(id, label) {
   let s = sessions.get(id);
   if (!s) {
     const [color, groupColor] = COLORS[colorIdx++ % COLORS.length];
-    s = { id, label: label || id, color, groupColor, tabs: new Set(), tabId: null };
+    s = { id, label: label || id, color, groupColor, tabs: new Set(), tabId: null,
+      busy: 0, actions: 0, activity: '', activityAt: 0, error: null, stopped: false, since: Date.now() };
     sessions.set(id, s);
   }
   return s;
@@ -177,6 +178,23 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
 });
 
 async function dispatch(s, name, args = {}) {
+  if (s.stopped && name !== 'tabs_context') throw new Error(`The user paused ${s.label} in the browser's side panel. Stop and tell the user; they can resume it there.`);
+  s.busy++;
+  try {
+    const r = await dispatchTool(s, name, args);
+    s.error = null;
+    return r;
+  } catch (e) {
+    s.error = e.message;
+    throw e;
+  } finally {
+    s.busy--;
+    s.actions++;
+    s.activityAt = Date.now();
+  }
+}
+
+async function dispatchTool(s, name, args) {
   if (name === 'tabs_context') {
     const list = await Promise.all([...s.tabs].map(id => chrome.tabs.get(id).then(t =>
       `${t.id === s.tabId ? '* ' : '  '}tabId=${t.id} ${t.title || '(untitled)'} — ${t.url}`)));
@@ -241,10 +259,12 @@ const toContent = r => typeof r === 'string'
 
 // ---------- native bridge ----------
 let port = null;
+const bridge = { connected: false, error: null };    // shown on the welcome page and in the side panel
 function connect() {
   if (port) return;
   port = chrome.runtime.connectNative(HOST);
   port.onMessage.addListener(async msg => {
+    if (msg.type === 'hello') { bridge.connected = true; bridge.error = null; return; }
     if (msg.type === 'session_end') { sessions.delete(msg.session); return; }
     const s = session(msg.session, msg.name);
     try {
@@ -256,12 +276,38 @@ function connect() {
   });
   port.onDisconnect.addListener(() => {
     console.log('bridge disconnected:', chrome.runtime.lastError?.message);
+    bridge.connected = false;
+    bridge.error = chrome.runtime.lastError?.message || null;
     port = null;
     setTimeout(connect, 2000);
   });
 }
 connect();
 chrome.runtime.onStartup.addListener(connect);
+// Status for the welcome page and the side panel's agent list. Only extension pages may ask (content scripts
+// share the extension id, so the sender URL is checked too).
+async function sessionInfo(s) {
+  const ask = [...asks.values()].find(a => a.session === s && !a.result);
+  const perm = [...prompts.values()].find(p => p.s === s && !p.choice);
+  const tabs = (await Promise.all([...s.tabs].map(id => chrome.tabs.get(id).catch(() => null)))).filter(Boolean)
+    .map(t => ({ id: t.id, windowId: t.windowId, title: t.title, url: t.url, icon: t.favIconUrl, current: t.id === s.tabId, loading: t.status === 'loading' }));
+  const state = ask || perm ? 'waiting' : s.stopped ? 'paused' : s.busy ? 'working' : 'idle';
+  const activity = ask ? `Waiting for you: ${ask.why}` : perm ? `Waiting for you to allow ${perm.host}` : s.activity;
+  return { id: s.id, label: s.label, color: s.color, panel: s.id === 'panel', state, activity, activityAt: s.activityAt,
+    actions: s.actions, error: s.error, since: s.since, tabs, waitTab: ask ? [...asks].find(([, a]) => a === ask)[0] : null, permWindow: perm?.windowId ?? null };
+}
+chrome.runtime.onMessage.addListener((msg, sender, reply) => {
+  if (!['bridge', 'session-pause'].includes(msg?.sc) || sender.id !== chrome.runtime.id || !sender.url?.startsWith(`chrome-extension://${chrome.runtime.id}/`)) return;
+  if (msg.sc === 'session-pause') { const s = sessions.get(msg.id); if (s) s.stopped = !!msg.pause; reply(true); return; }
+  (async () => {
+    const live = [...sessions.values()].filter(s => s.tabs.size || s.busy);
+    const list = (await Promise.all(live.map(sessionInfo))).filter(x => x.tabs.length || x.state !== 'idle');
+    reply({ ...bridge, agents: list.filter(x => !x.panel).map(x => x.label), sessions: list });
+  })();
+  return true;
+});
+// First install: show how to connect coding agents (the side panel's own agent is optional).
+chrome.runtime.onInstalled.addListener(d => { if (d.reason === 'install') chrome.tabs.create({ url: 'welcome.html' }); });
 
 // Keep the bridge up. Chrome stops an idle service worker (which closes the native port and the host);
 // a periodic message resets the idle timer, and an alarm wakes a stopped worker so it reconnects.

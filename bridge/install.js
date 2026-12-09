@@ -2,13 +2,17 @@
 // Registers the native messaging host so the extension can reach the bridge.
 //   node bridge/install.js                 -> every Chromium browser found on this machine
 //   node bridge/install.js --profile DIR   -> only a custom --user-data-dir (used by tests)
+//   node bridge/install.js --extension-id ID   (or SC_EXTENSION_ID=ID) -> also allow another extension ID
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const HOST = 'com.superficialcontrol.bridge';
-const EXT_ID = 'gpphbacnojlglabncfbmmcinlnhghbfb';   // pinned by "key" in extension/manifest.json
+const DEV_ID = 'gpphbacnojlglabncfbmmcinlnhghbfb';   // Load unpacked: pinned by "key" in extension/manifest.json
+// Chrome Web Store item ID. Empty until the item is created in the developer dashboard; then paste it here
+// (see store/SUBMIT.md). The store build has no "key", so the store assigns this ID instead of DEV_ID.
+const STORE_ID = '';
 const here = path.dirname(fileURLToPath(import.meta.url));
 
 const H = os.homedir();
@@ -29,6 +33,11 @@ const BROWSERS = process.platform === 'darwin' ? [
 const args = process.argv.slice(2);
 const profiles = args.flatMap((a, i) => a === '--profile' ? [path.resolve(args[i + 1])] : []);
 const targets = profiles.length ? profiles : BROWSERS.filter(d => fs.existsSync(d));
+const extra = [...args.flatMap((a, i) => a === '--extension-id' ? [args[i + 1]] : []), process.env.SC_EXTENSION_ID]
+  .flatMap(v => v ? v.split(',') : []).map(v => v.trim());
+const ids = [...new Set([DEV_ID, STORE_ID, ...extra].filter(Boolean))];
+const badId = ids.find(id => !/^[a-p]{32}$/.test(id));
+if (badId) { console.error(`not a Chrome extension ID: ${badId} (32 letters a-p)`); process.exit(1); }
 
 // Chrome starts hosts with a minimal PATH, so the wrapper pins the absolute node binary.
 const wrapper = path.join(here, 'host.sh');
@@ -39,7 +48,7 @@ const manifest = JSON.stringify({
   description: 'Superficial Control bridge',
   path: wrapper,
   type: 'stdio',
-  allowed_origins: [`chrome-extension://${EXT_ID}/`],
+  allowed_origins: ids.map(id => `chrome-extension://${id}/`),
 }, null, 2);
 
 for (const dir of targets) {

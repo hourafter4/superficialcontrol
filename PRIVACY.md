@@ -1,0 +1,48 @@
+# Privacy policy
+
+**Superficial Control** (the Chrome extension and its local bridge) · by [LYSIU](https://lysiu.com)
+Effective 9 December 2026.
+
+## Short version
+
+LYSIU runs no servers for Superficial Control and collects nothing. There is no analytics, no telemetry, no crash reporting and no account. What the extension reads from your pages goes only to the AI agent you chose to connect: a program on your own computer, or the model provider you configured yourself.
+
+## What the extension handles
+
+To do its job, the extension reads and acts on web pages in your browser when an agent asks it to:
+
+- **Page content.** The text of the page, its links, buttons and form fields, and the values in those fields (including ones you or your browser filled in), in the tabs the agent works in.
+- **Tab details.** The address and title of those tabs.
+- **Screenshots.** Taken only when an agent asks for one, of the tab it is working in. The on-screen overlay is removed from them.
+- **Your settings.** The model provider, address, model name and API key you enter in the side panel, the animation setting, and the sites you have allowed agents on.
+
+## Where it goes
+
+Page content, tab details and screenshots go to exactly one place: the agent that asked for them.
+
+1. **An agent program on your computer** (for example Claude Code, Codex, OpenCode or Cursor). The extension talks to the Superficial Control bridge through Chrome's native messaging. The bridge runs on your computer and passes messages to your agent through a Unix socket in a folder only your user account can open (permissions 0700). No network port is opened. What your agent program then does with the data, including sending it to its own model provider, is governed by that program's and that provider's own terms and privacy policies.
+2. **The model provider you set in the side panel.** When you run a task in the side panel, the page content and your task are sent straight from your browser to the address you entered (for example OpenAI, OpenRouter, Anthropic, Google, or a local server such as Ollama), using your own API key. That provider's privacy policy applies to what it receives. Nothing is sent until you set a provider and run a task.
+
+The extension sends nothing to LYSIU or to anyone else.
+
+## What is stored, and where
+
+- **Side panel settings, including your API key**, are stored in `chrome.storage.local`, in this browser profile on this computer. They are not synced to your Google account. Removing the extension deletes them.
+- **The bridge** keeps a small log of its own start-up and errors in `~/.superficialcontrol/bridge.log` on your computer. It does not record page content.
+- Screenshots that an agent saves to a file (for example with `bridge/cli.js screenshot`) are saved where that agent puts them, on your computer.
+
+## What the extension does not do
+
+- It does not load or run code from the internet. All of its code ships in the extension package.
+- It does not read your browsing history, cookies, saved passwords or bookmarks, and it does not watch tabs that no agent is working in.
+- It does not sell data, share it with advertisers, or use it for anything other than letting the agent you chose operate your browser.
+
+## Your control
+
+- Agents act only in the tabs they open or are handed, and you see every action on screen.
+- You can stop the side panel agent at any time, remove your API key in its settings, and uninstall the extension to delete everything it stored.
+- Run `npm run setup -- --remove` to take the bridge out of your agent programs.
+
+## Changes and contact
+
+Changes to this policy are published in this file, and its history is public in the [GitHub repository](https://github.com/hourafter4/superficialcontrol/commits/main/PRIVACY.md). Questions: open an issue at [github.com/hourafter4/superficialcontrol/issues](https://github.com/hourafter4/superficialcontrol/issues).

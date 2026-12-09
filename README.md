@@ -51,6 +51,8 @@ Claude in Chrome feels fast and smooth because of how it's built, not only becau
 
 You need Chrome, or another Chromium browser such as Edge, Brave, Arc or Vivaldi, and Node.js 22 or later.
 
+**Chrome Web Store:** a store listing is in preparation. Until it is live, load the extension unpacked as below. The submission steps are in [`store/SUBMIT.md`](store/SUBMIT.md).
+
 ```sh
 git clone https://github.com/hourafter4/superficialcontrol
 cd superficialcontrol
@@ -237,12 +239,14 @@ Superficial Control lets software act in your signed-in browser. Treat it accord
 | `scripts/demo-video.js` | Records `docs/demo.gif` |
 | `bench/` | Harness benchmark, panel benchmark, evaluation runners |
 | `docs/brand/` | Icon, banner and brand sheet |
+| `store/` | Chrome Web Store listing, review answers, images and submission steps |
 | `reports/`, `research_notes/` | The research this started from |
 
 ```sh
 npm test                               # 35 tests, about 3 minutes, headless
 node scripts/chrome-demo.js            # watch it in real Chrome (separate profile)
 node scripts/capability-check.js       # real-site check, against that browser
+npm run package                        # Chrome Web Store zip in dist/
 ```
 
 ## Brand
