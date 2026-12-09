@@ -27,7 +27,13 @@
   <label id="baseRow">Base URL <input id="baseUrl" placeholder="https://openrouter.ai/api/v1" spellcheck="false"></label>
   <label>API key <input id="apiKey" type="password" placeholder="sk-…" autocomplete="off" spellcheck="false"></label>
   <label>Model <input id="model" placeholder="e.g. google/gemini-3.6-flash" spellcheck="false"></label>
-  <label class="check"><input id="animate" type="checkbox" checked> Animate actions (cursor, highlight)</label>
+  <label>Animation
+    <select id="animate">
+      <option value="fast">Fast: cursor and highlights, no slow-down</option>
+      <option value="smooth">Smooth: slower glide and visible typing, for demos</option>
+      <option value="off">Off</option>
+    </select>
+  </label>
   <p class="hint">Keys are stored in this browser profile only (prototype). Ollama/LM Studio: base URL <code>http://localhost:11434/v1</code>, no key.</p>
   <button id="save" class="primary">Save</button>
 </section>

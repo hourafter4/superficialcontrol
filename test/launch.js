@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 export const EXT_ID = 'gpphbacnojlglabncfbmmcinlnhghbfb';
 
-export async function launch({ profile = '.profiles/test', scHome, video, headless = true, ext: extDir, animate = true } = {}) {
+export async function launch({ profile = '.profiles/test', scHome, video, headless = true, ext: extDir, animate = 'fast' } = {}) {
   const dir = path.resolve(root, profile);
   fs.rmSync(dir, { recursive: true, force: true });
   fs.mkdirSync(dir, { recursive: true });
@@ -25,6 +25,7 @@ export async function launch({ profile = '.profiles/test', scHome, video, headle
   });
   let [sw] = ctx.serviceWorkers();
   if (!sw) sw = await ctx.waitForEvent('serviceworker');
-  if (!animate) await sw.evaluate(() => chrome.storage.local.set({ animate: false }));
+  // animate: 'fast' (the default), 'smooth' (demo recordings) or false
+  if (animate !== 'fast') await sw.evaluate(v => chrome.storage.local.set({ animate: v }), animate === true ? 'smooth' : animate);
   return { ctx, sw };
 }

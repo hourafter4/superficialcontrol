@@ -10,7 +10,7 @@ export async function startBrowser() {
   process.env.SC_HOME = path.join(tmp, 'sc-home');
   const { launch } = await import(path.join(ROOT, 'test/launch.js'));
   const r = await launch({ profile: path.join(tmp, 'sc-profile'), scHome: process.env.SC_HOME,
-    ext: process.env.SC_EXT, animate: process.env.SC_ANIMATE !== '0' });
+    ext: process.env.SC_EXT, animate: process.env.SC_ANIMATE === '0' ? false : process.env.SC_ANIMATE || 'fast' });
   for (let i = 0; i < 50 && !(fs.existsSync(`${process.env.SC_HOME}/run`) && fs.readdirSync(`${process.env.SC_HOME}/run`).length); i++) await new Promise(res => setTimeout(res, 100));
   return r;
 }

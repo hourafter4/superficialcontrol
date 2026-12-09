@@ -331,6 +331,16 @@
         chrome.runtime.sendMessage({ sc: 'user', choice });
       });
     }
+    // While the card is up, tell the extension someone is at the tab (real input only, at most once a
+    // second), so request_user can tell "the user is working on it" from "nobody is there".
+    let lastActive = 0;
+    for (const type of ['pointermove', 'pointerdown', 'keydown', 'wheel', 'touchstart']) {
+      addEventListener(type, e => {
+        if (!e.isTrusted || !ui.ask.classList.contains('on') || Date.now() - lastActive < 1000) return;
+        lastActive = Date.now();
+        chrome.runtime.sendMessage({ sc: 'user-active' }).catch(() => {});
+      }, { capture: true, passive: true });
+    }
     ui.cur.style.transform = `translate(${pos.x}px,${pos.y}px)`;
     return ui;
   }
@@ -352,11 +362,12 @@
       if (!rect) { u.hl.style.opacity = 0; return; }
       Object.assign(u.hl.style, { left: rect.x - 3 + 'px', top: rect.y - 3 + 'px', width: rect.w + 6 + 'px', height: rect.h + 6 + 'px', opacity: 1 });
     },
-    // Glide the cursor to (x,y). Duration scales with distance so short hops feel snappy.
-    async move(x, y) {
+    // Glide the cursor to (x,y). Duration scales with distance so short hops feel snappy; fast mode
+    // keeps the glide under ~120 ms so it doesn't hold up the action.
+    async move(x, y, fast) {
       const u = ensureOverlay();
       const d = Math.hypot(x - pos.x, y - pos.y);
-      const ms = Math.round(Math.min(480, Math.max(140, d * 0.6)));
+      const ms = Math.round(fast ? Math.min(120, Math.max(50, d * 0.2)) : Math.min(480, Math.max(140, d * 0.6)));
       const from = `translate(${pos.x}px,${pos.y}px)`, to = `translate(${x}px,${y}px)`;
       pos.x = x; pos.y = y;
       u.cur.style.transform = to;

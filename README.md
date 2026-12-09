@@ -38,11 +38,13 @@ Claude in Chrome feels fast and smooth because of how it's built, not only becau
 - **Handing over to you.** When a page needs your login, 2FA, a CAPTCHA, or a decision, the agent calls `request_user`:
   - the tab comes to the front, macOS shows a notification, and a card asks you to finish and press **Done, continue**;
   - the card stays up through sign-in redirects;
-  - only your real clicks count, and the agent can't act in that tab until you answer.
+  - only your real clicks count, and the agent can't act in that tab until you answer;
+  - if nobody touches the tab within 15 s, the agent is told you're probably away, so it can stop and ask you in its own chat. Tell it you're done there and it picks up again (`user_done: true`).
 - **Fewer model calls.**
   - Harnesses get `browser_batch`, which runs several actions in one call.
   - Clicks and key presses return the updated page, so the agent doesn't spend a turn re-reading it.
   - The side panel agent writes one-line commands, and each runs as soon as it has streamed in.
+- **Visible but not slow.** The cursor, highlights and status pill run alongside each action instead of before it, so the default **Fast** animation costs about as much as none (66 ms against 55 ms to type into a field). **Smooth** slows the cursor and typing down for demos and recordings; **Off** hides the overlay. Set it in the side panel.
 - **Any model in the side panel.** Use any OpenAI-compatible endpoint (OpenAI, OpenRouter, Groq, DeepSeek, Gemini, Ollama, LM Studio) or Anthropic. The command language needs no tool-calling support, so small and local models can drive it too.
 
 ## Quick start

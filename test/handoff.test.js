@@ -60,3 +60,28 @@ test('still-waiting after timeout, then declined', async () => {
   await userClicks('no');
   assert.match(text(await pending), /The user declined/);
 });
+
+test('nobody at the tab: request_user returns after 15 s instead of waiting, user_done closes it', async () => {
+  await A.call('navigate', { url: `${base}/login.html` });
+  const t0 = Date.now();
+  const out = text(await A.call('request_user', { reason: 'Sign in', kind: 'login', timeout_s: 50 }));
+  const s = (Date.now() - t0) / 1000;
+  assert.match(out, /Nobody has come to the tab[\s\S]*user_done: true/);
+  assert.ok(s >= 14 && s < 20, `returned after ${s} s`);
+  assert.match(text(await A.call('request_user', { user_done: true })), /The user is done \("Sign in"\)\. Page now:/);
+  assert.match(text(await A.call('computer', { action: 'scroll', scroll_direction: 'down' })), /Scrolled/);
+});
+
+test('a user working in the tab keeps request_user waiting past 15 s', async () => {
+  await A.call('navigate', { url: `${base}/login.html` });
+  const page = ctx.pages().find(p => p.url().includes('login.html'));
+  const t0 = Date.now();
+  const pending = A.call('request_user', { reason: 'Sign in again', kind: 'login', timeout_s: 30 });
+  for (let i = 0; i < 9; i++) {                                         // the user moves around for ~18 s
+    await new Promise(r => setTimeout(r, 2000));
+    await page.mouse.move(100 + i * 20, 200);
+  }
+  await userClicks('go');
+  assert.match(text(await pending), /The user is done \("Sign in again"\)/);
+  assert.ok(Date.now() - t0 > 17000);
+});

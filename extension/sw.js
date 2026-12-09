@@ -76,8 +76,9 @@ async function showAsk(tabId, a) {
 }
 
 chrome.runtime.onMessage.addListener((msg, sender) => {
-  const a = msg?.sc === 'user' && asks.get(sender.tab?.id);
-  if (!a) return;
+  const a = asks.get(sender.tab?.id);
+  if (a && msg?.sc === 'user-active') a.seen = Date.now();
+  if (!a || msg?.sc !== 'user') return;
   a.result = msg.choice;
   for (const w of a.waiters) w();
 });
@@ -87,10 +88,17 @@ chrome.tabs.onUpdated.addListener((tabId, info) => {
   if (a && !a.result && info.status === 'complete') showAsk(tabId, a);
 });
 
+const NOBODY_MS = 15000;   // no input in the tab for this long after asking: assume the user is away
+
 async function requestUser(s, tabId, args) {
   let a = asks.get(tabId);
+  if (args.user_done) {                  // the user said so in the agent's own chat
+    if (!a) return 'Nothing was pending in this tab; carry on.';
+    a.result = 'done';
+    for (const w of a.waiters) w();
+  }
   if (!a) {
-    a = { why: args.reason || 'Please take over in this tab.', session: s, result: null, waiters: new Set() };
+    a = { why: args.reason || 'Please take over in this tab.', session: s, result: null, waiters: new Set(), start: Date.now(), seen: 0 };
     asks.set(tabId, a);
     const tab = await chrome.tabs.update(tabId, { active: true });
     chrome.windows.update(tab.windowId, { focused: true, drawAttention: true }).catch(() => {});
@@ -99,9 +107,16 @@ async function requestUser(s, tabId, args) {
     await showAsk(tabId, a);
   }
   // Wait in chunks: some harnesses (e.g. Codex) time out MCP calls at 60 s. The request stays open between calls.
-  const wait = Math.min(Math.max(1, args.timeout_s ?? 50), 50) * 1000;
-  if (!a.result) {
-    await new Promise(res => { const t = setTimeout(done, wait); function done() { clearTimeout(t); a.waiters.delete(done); res(); } a.waiters.add(done); });
+  // If nobody touches the tab, stop after NOBODY_MS so the agent can ask in its own chat instead of waiting.
+  const start = Date.now(), wait = Math.min(Math.max(1, args.timeout_s ?? 50), 50) * 1000;
+  const present = () => Date.now() - a.seen < 60000;
+  while (!a.result && Date.now() - start < wait && (present() || Date.now() - start < NOBODY_MS)) {
+    await new Promise(res => { const t = setTimeout(done, 1000); function done() { clearTimeout(t); a.waiters.delete(done); res(); } a.waiters.add(done); });
+  }
+  if (!a.result && !present() && Date.now() - start >= NOBODY_MS) {
+    return `Nobody has come to the tab (asked ${Math.round((Date.now() - a.start) / 1000)} s ago); the user is probably away. `
+      + `Stop here and tell them in your reply what you need ("${a.why}"); the card stays up in the tab. `
+      + 'When they say they are done, call request_user with user_done: true. Call it without that only if they are expected at the browser now.';
   }
   if (!a.result) return `Still waiting for the user ("${a.why}"). Call request_user again to keep waiting; don't act in this tab meanwhile.`;
   asks.delete(tabId);
@@ -149,7 +164,7 @@ async function dispatch(s, name, args = {}) {
   const fn = tools[name];
   if (!fn) throw new Error(`unknown tool "${name}"`);
   const tabId = await resolveTab(s, args);
-  if (asks.has(tabId) && !READ_ONLY.has(name)) throw new Error('The user is handling this tab (request_user is pending). Call request_user again to wait for them.');
+  if (asks.has(tabId) && !READ_ONLY.has(name)) throw new Error('The user is handling this tab (request_user is pending). Call request_user again to wait for them, or with user_done: true if they told you they are finished.');
   const r = await fn(tabId, args, s);
   await new Promise(res => setTimeout(res, 50));            // let tabs.onCreated land for popups
   const extra = [...(notes.get(tabId) || []), ...(s.tabId !== tabId ? notes.get(s.tabId) || [] : [])];

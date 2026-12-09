@@ -10,7 +10,7 @@ async function loadSettings() {
   const s = await chrome.storage.local.get([...FIELDS, 'animate']);
   cfg = { provider: s.provider || 'openai', baseUrl: s.baseUrl || '', apiKey: s.apiKey || '', model: s.model || '' };
   for (const f of FIELDS) $(f).value = cfg[f];
-  $('animate').checked = s.animate !== false;
+  $('animate').value = s.animate === false ? 'off' : s.animate === 'smooth' ? 'smooth' : 'fast';
   syncProvider();
   $('modelTag').textContent = cfg.model ? `${cfg.model}` : 'No model set';
   if (!cfg.model) $('settings').hidden = false;
@@ -22,7 +22,8 @@ $('provider').onchange = syncProvider;
 $('gear').onclick = () => { $('settings').hidden = !$('settings').hidden; };
 $('save').onclick = async () => {
   const v = Object.fromEntries(FIELDS.map(f => [f, $(f).value.trim()]));
-  await chrome.storage.local.set({ ...v, animate: $('animate').checked });
+  const pace = $('animate').value;
+  await chrome.storage.local.set({ ...v, animate: pace === 'off' ? false : pace });
   $('settings').hidden = true;
   await loadSettings();
 };

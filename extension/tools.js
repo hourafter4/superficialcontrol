@@ -6,9 +6,12 @@ const attached = new Map();   // tabId -> { mainFrame, loading, waiters: [] }
 const lastPos = new Map();    // tabId -> {x, y}   cursor position survives navigations
 const refFloor = new Map();   // tabId -> next unused ref number
 const hideTimers = new Map();
-let animate = true;
-chrome.storage.local.get('animate').then(v => { if (v.animate === false) animate = false; });
-chrome.storage.onChanged.addListener(c => { if (c.animate) animate = c.animate.newValue !== false; });
+// Animation pace, set in the side panel: 'fast' (default: short glide, visuals don't hold up the action),
+// 'smooth' (slower glide and visible typing, for demos and recordings) or 'off' (stored as animate: false).
+let pace = 'fast';
+const toPace = v => v === false ? 'off' : v === 'smooth' ? 'smooth' : 'fast';
+chrome.storage.local.get('animate').then(v => { pace = toPace(v.animate); });
+chrome.storage.onChanged.addListener(c => { if (c.animate) pace = toPace(c.animate.newValue); });
 
 const cdp = (tabId, method, params = {}) => chrome.debugger.sendCommand({ tabId }, method, params);
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -84,14 +87,14 @@ export async function call(tabId, path, args = []) {
 
 // Overlay calls are decoration: they never fail an action and never block it for long.
 export async function ov(tabId, path, args = [], ms = 700) {
-  if (!animate && path !== 'overlay.visible') return;
+  if (pace === 'off' && path !== 'overlay.visible') return;
   try { return await withTimeout(call(tabId, 'overlay.' + path, args), ms); } catch { /* chrome:// page, mid-navigation, etc. */ }
 }
 
 async function begin(tabId, session, status) {
   clearTimeout(hideTimers.get(tabId));
-  await ov(tabId, 'show', [session.label, session.color, lastPos.get(tabId)]);
-  await ov(tabId, 'status', [status]);
+  const shown = Promise.all([ov(tabId, 'show', [session.label, session.color, lastPos.get(tabId)]), ov(tabId, 'status', [status])]);
+  if (pace === 'smooth') await shown;               // fast: the overlay catches up while the action runs
 }
 function end(tabId) {
   hideTimers.set(tabId, setTimeout(() => ov(tabId, 'hide'), 4000));
@@ -109,8 +112,9 @@ async function target(tabId, args) {
 }
 
 async function moveTo(tabId, loc) {
-  if (loc.rect) await ov(tabId, 'highlight', [loc.rect]);
-  await ov(tabId, 'move', [loc.x, loc.y], 800);
+  // Smooth waits for the cursor to land; fast lets the short glide finish while the action runs.
+  const shown = Promise.all([loc.rect && ov(tabId, 'highlight', [loc.rect]), ov(tabId, 'move', [loc.x, loc.y, pace === 'fast'], 800)]);
+  if (pace === 'smooth') await shown;
   lastPos.set(tabId, { x: loc.x, y: loc.y });
   await cdp(tabId, 'Input.dispatchMouseEvent', { type: 'mouseMoved', x: loc.x, y: loc.y });
 }
@@ -154,7 +158,7 @@ async function pressKey(tabId, combo) {
 
 async function typeText(tabId, text) {
   // Short strings are inserted in small chunks so the typing is visible; long ones go in at once.
-  if (!animate || text.length > 80) return cdp(tabId, 'Input.insertText', { text });
+  if (pace !== 'smooth' || text.length > 80) return cdp(tabId, 'Input.insertText', { text });
   for (let i = 0; i < text.length; i += 3) {
     await cdp(tabId, 'Input.insertText', { text: text.slice(i, i + 3) });
     await sleep(12);

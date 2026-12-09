@@ -12,7 +12,7 @@ const { BrowserClient } = await import('../bridge/client.js');
 const vid = `${os.tmpdir()}/sc-demo-video`;
 fs.rmSync(vid, { recursive: true, force: true });
 const { srv, base } = await serve();
-const { ctx } = await launch({ scHome: SC_HOME, profile: '.profiles/demo', video: vid });
+const { ctx } = await launch({ scHome: SC_HOME, profile: '.profiles/demo', video: vid, animate: 'smooth' });
 await new Promise(r => setTimeout(r, 1500));
 const c = new BrowserClient('claude-code');
 const t = x => x.filter(y => y.type === 'text').map(y => y.text).join('\n');
