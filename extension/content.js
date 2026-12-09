@@ -178,6 +178,10 @@
     };
     walk(document.body || document.documentElement, 0);
     if (truncated) out.push(`… truncated at ${maxChars} chars; use get_page_text or scroll`);
+    const head = `${document.title} ${(document.body?.innerText || '').slice(0, 600)}`;
+    if (/just a moment|checking your browser|verify (that )?you are (a )?human|are you a robot|attention required|captcha/i.test(head)) {
+      out.push('(This looks like a bot-check / CAPTCHA page. Waiting rarely clears it: tell the user the site is blocking automated access, or call request_user with kind "captcha" so they can solve it.)');
+    }
     if (document.querySelector('input[type=password]')) {
       out.push('(This page asks for a password. Only use credentials the user gave you; otherwise call request_user with kind "login" so the user signs in.)');
     }

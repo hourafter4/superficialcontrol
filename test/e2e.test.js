@@ -173,3 +173,18 @@ test('file_upload attaches local files to a file input', async () => {
   assert.match(text(await A.call('file_upload', { ref: ref(tree, /button "Choose file"/), paths: [file] })), /Attached item\.html/);
   assert.match(text(await A.call('get_page_text', {})), new RegExp(`item\\.html:${fs.statSync(file).size}`));
 });
+
+test('browser_batch accepts flat items as well as {tool, args}', async () => {
+  await A.call('navigate', { url: `${base}/form.html` });
+  const tree = text(await A.call('read_page', {}));
+  const out = text(await A.call('browser_batch', { actions: [
+    { tool: 'computer', action: 'type', ref: ref(tree, /textbox "Name"/), text: 'Flat' },
+    { tool: 'form_input', args: { ref: ref(tree, /combobox "Plan"/), value: 'Team' } },
+  ] }));
+  assert.match(out, /1\. computer type: Typed 4 chars/);
+  assert.match(text(await A.call('read_page', {})), /textbox "Name" \[ref_\d+\] value="Flat"[\s\S]*value="Team"/);
+});
+
+test('bot-check pages are flagged instead of waited on', async () => {
+  assert.match(text(await A.call('navigate', { url: `${base}/challenge.html` })), /bot-check \/ CAPTCHA page[\s\S]*request_user/);
+});

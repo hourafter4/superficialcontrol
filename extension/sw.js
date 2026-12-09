@@ -131,7 +131,9 @@ async function dispatch(s, name, args = {}) {
     const lines = [];
     const actions = args.actions || [];
     for (let i = 0; i < actions.length; i++) {
-      const { tool, args: a = {} } = actions[i];
+      // Accept {tool, args:{...}} and the flat {tool, action, ref, ...} that models often write.
+      const { tool, args, ...flat } = actions[i];
+      const a = { ...flat, ...(args || {}) };
       try {
         const r = await dispatch(s, tool, a);
         lines.push(`${i + 1}. ${tool}${a.action ? ' ' + a.action : ''}: ${typeof r === 'string' ? r : r.text}`);

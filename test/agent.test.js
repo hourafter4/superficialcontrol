@@ -47,17 +47,22 @@ function fakeModel(replies, msPerChunk = 5) {
 test('commands run while the model is still streaming', async () => {
   const log = [];
   const t0 = Date.now();
+  let streamEnd = 0;
   const reply = 'C ref_1\nT ref_2 hello\nC ref_3\n' + 'x'.repeat(0) + 'R\n<<END>>';
   const res = await runAgent({
     task: 't', cfg: {},
-    stream: fakeModel([reply, 'A done\n<<END>>'], 10),
+    stream: async function* (...a) {
+      const first = !streamEnd;
+      for await (const c of fakeModel([first ? reply : 'A done\n<<END>>'], 10)(...a)) yield c;
+      if (first) streamEnd = Date.now() - t0;
+    },
     exec: async (tool, args) => { log.push({ at: Date.now() - t0, tool, args }); return 'ok'; },
     observe: async () => 'page',
   });
   assert.equal(res.answer, 'done');
   assert.equal(log.length, 3);
-  const streamMs = reply.length * 10;
-  assert.ok(log[0].at < streamMs * 0.4, `first action at ${log[0].at}ms; stream takes ~${streamMs}ms`);
+  // Measured against the real end of the first reply, so a slow machine stretches both sides equally.
+  assert.ok(log[0].at < streamEnd * 0.5, `first action at ${log[0].at}ms; first reply finished at ${streamEnd}ms`);
 });
 
 test('a failing command skips the rest, aborts the stream and reports the error', async () => {

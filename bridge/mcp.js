@@ -53,12 +53,12 @@ const TOOLS = {
     inputSchema: { ref: z.string(), value: z.union([z.string(), z.boolean(), z.number()]), tabId },
   },
   browser_batch: {
-    description: 'Run several actions in order in ONE call. Use it whenever you already know the next steps (e.g. fill several fields then click submit), which saves a model round trip per action. Stops at the first failure and reports which actions ran. Each item: {tool: "navigate"|"read_page"|"get_page_text"|"computer"|"form_input", args: {...}}. The updated page listing is returned after the last action.',
+    description: 'Run several actions in order in ONE call. Use it whenever you already know the next steps (e.g. fill several fields then click submit), which saves a model round trip per action. Stops at the first failure and reports which actions ran. Each item: {tool: "computer", args: {action: "left_click", ref: "ref_3"}} (the args may also be written inline: {tool: "computer", action: "left_click", ref: "ref_3"}). The updated page listing is returned after the last action.',
     inputSchema: {
       actions: z.array(z.object({
         tool: z.enum(['navigate', 'read_page', 'get_page_text', 'computer', 'form_input', 'file_upload']),
-        args: z.record(z.string(), z.any()),
-      })).min(1),
+        args: z.record(z.string(), z.any()).optional(),
+      }).passthrough()).min(1),
     },
   },
   request_user: {

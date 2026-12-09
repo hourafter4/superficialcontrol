@@ -24,6 +24,7 @@ let answer = '', error;
 try {
   for (let step = 0; ; step++) {
     const offer = step < maxSteps;
+    const m0 = Date.now();
     const res = await fetch(`${base}/chat/completions`, {
       method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer proxy' },
       body: JSON.stringify({ model, messages, ...(offer ? { tools } : {}) }),
@@ -31,12 +32,15 @@ try {
     const data = await res.json();
     if (!res.ok) throw new Error(`model: ${res.status} ${JSON.stringify(data).slice(0, 200)}`);
     const msg = data.choices[0].message;
+    console.error(`  model ${Date.now() - m0}ms`);
     messages.push({ role: 'assistant', content: msg.content ?? '', ...(msg.reasoning_content != null ? { reasoning_content: msg.reasoning_content } : {}), ...(msg.tool_calls ? { tool_calls: msg.tool_calls } : {}) });
     if (!msg.tool_calls?.length) { answer = msg.content ?? ''; break; }
     for (const c of msg.tool_calls) {
       console.error(`step ${step}: ${c.function.name} ${c.function.arguments.slice(0, 120)}`);
       let out;
+      const t0 = Date.now();
       try { out = await call(c.function.name, JSON.parse(c.function.arguments || '{}')); } catch (e) { out = `error: ${e.message}`; }
+      console.error(`  tool ${c.function.name} ${Date.now() - t0}ms`);
       messages.push({ role: 'tool', tool_call_id: c.id, content: out });
     }
   }
