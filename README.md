@@ -238,7 +238,7 @@ Superficial Control lets software act in your signed-in browser. Treat it accord
 | `reports/`, `research_notes/` | The research this started from |
 
 ```sh
-npm test                               # 33 tests, about 3 minutes, headless
+npm test                               # 35 tests, about 3 minutes, headless
 node scripts/chrome-demo.js            # watch it in real Chrome (separate profile)
 node scripts/capability-check.js       # real-site check, against that browser
 ```
@@ -246,3 +246,7 @@ node scripts/capability-check.js       # real-site check, against that browser
 ## Brand
 
 Superficial Control is a [LYSIU](https://lysiu.com) project. The icon, palette, type and banner sources are in [`docs/brand/`](docs/brand/README.md).
+
+## License
+
+[Apache-2.0](LICENSE). The licence covers the code, not the Superficial Control or LYSIU names and logos.
