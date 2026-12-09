@@ -1,0 +1,20 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Widgets</title>
+<style>body{font:16px system-ui;margin:40px}.box{display:inline-block;width:120px;height:80px;border:2px solid #333;margin:8px;text-align:center;line-height:80px}
+ul{list-style:none;padding:0}li{position:relative;padding:6px 30px}li input{position:absolute;left:0;opacity:0;width:24px;height:24px}iframe{width:400px;height:80px}</style></head>
+<body><h1>Widgets</h1>
+<div id="a" class="box" draggable="true">A</div><div id="b" class="box" draggable="true">B</div>
+<ul><li><input type="checkbox" id="t1"><label>buy milk</label></li><li><input type="checkbox" id="t2"><label>write tests</label></li></ul>
+<p id="left">2 items left</p>
+<iframe srcdoc="<label>Inner name <input id=inner></label><button onclick=&quot;parent.document.getElementById('framed').textContent='inner says '+document.getElementById('inner').value&quot;>Send</button>"></iframe>
+<p id="framed"></p>
+<input type="file" id="f"><p id="files"></p>
+<script>
+let dragged;
+for (const el of document.querySelectorAll('.box')) {
+  el.addEventListener('dragstart', e => { dragged = el; e.dataTransfer.setData('text/plain', el.id); });
+  el.addEventListener('dragover', e => e.preventDefault());
+  el.addEventListener('drop', e => { e.preventDefault(); if (dragged !== el) { const t = el.textContent; el.textContent = dragged.textContent; dragged.textContent = t; } });
+}
+for (const c of document.querySelectorAll('li input')) c.addEventListener('change', () => { left.textContent = document.querySelectorAll('li input:not(:checked)').length + ' items left'; });
+f.addEventListener('change', () => { files.textContent = [...f.files].map(x => x.name + ':' + x.size).join(','); });
+</script></body></html>

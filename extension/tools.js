@@ -31,6 +31,7 @@ chrome.debugger.onEvent.addListener((src, method, params) => {
     cdp(src.tabId, 'Page.handleJavaScriptDialog', { accept }).catch(() => {});
     note(src.tabId, `A ${params.type} dialog appeared: "${params.message}" — ${accept ? 'accepted' : 'dismissed'}.`);
   }
+  if (method === 'Input.dragIntercepted') st.drag?.(params.data);
   if (method === 'Page.frameStartedLoading' && params.frameId === st.mainFrame) st.loading = true;
   if (method === 'Page.frameStoppedLoading' && params.frameId === st.mainFrame) {
     st.loading = false;
@@ -160,6 +161,41 @@ async function typeText(tabId, text) {
   }
 }
 
+// Press at one point, glide to another, release. HTML5 drag-and-drop is intercepted through CDP and
+// replayed as drag events, because a synthetic mouse can't drive the OS drag loop.
+async function drag(tabId, from, to) {
+  const st = attached.get(tabId);
+  await moveTo(tabId, from);
+  await cdp(tabId, 'Input.setInterceptDrags', { enabled: true });
+  let dragData = null;
+  st.drag = d => { dragData = d; };
+  try {
+    await cdp(tabId, 'Input.dispatchMouseEvent', { type: 'mousePressed', x: from.x, y: from.y, button: 'left', clickCount: 1 });
+    const steps = 12;
+    const anim = ov(tabId, 'move', [to.x, to.y], 900);
+    for (let i = 1; i <= steps; i++) {
+      const x = from.x + (to.x - from.x) * i / steps, y = from.y + (to.y - from.y) * i / steps;
+      await cdp(tabId, 'Input.dispatchMouseEvent', { type: 'mouseMoved', x, y, button: 'left', buttons: 1 });
+      if (dragData) break;
+      await sleep(16);
+    }
+    await anim;
+    lastPos.set(tabId, { x: to.x, y: to.y });
+    if (dragData) {                                   // HTML5 drag: replay as drag events at the target
+      for (const type of ['dragEnter', 'dragOver', 'drop']) {
+        await cdp(tabId, 'Input.dispatchDragEvent', { type, x: to.x, y: to.y, data: dragData });
+      }
+    } else {
+      await cdp(tabId, 'Input.dispatchMouseEvent', { type: 'mouseMoved', x: to.x, y: to.y, button: 'left', buttons: 1 });
+    }
+    await cdp(tabId, 'Input.dispatchMouseEvent', { type: 'mouseReleased', x: to.x, y: to.y, button: 'left', clickCount: 1 });
+    return dragData ? 'html5' : 'mouse';
+  } finally {
+    st.drag = null;
+    await cdp(tabId, 'Input.setInterceptDrags', { enabled: false }).catch(() => {});
+  }
+}
+
 async function screenshot(tabId) {
   await ov(tabId, 'visible', [false]);
   try {
@@ -226,6 +262,26 @@ export const tools = {
     return `${loc.desc}: ${r}`;
   },
 
+  // Put local files into a file input (the ref may be the input, its label, or a wrapper around it).
+  async file_upload(tabId, a, s) {
+    await attach(tabId);
+    if (!a.paths?.length) throw new Error('paths is required');
+    const loc = await call(tabId, 'locate', [a.ref]);
+    await begin(tabId, s, `Attaching ${a.paths.length} file(s)`);
+    await moveTo(tabId, loc);
+    const token = await call(tabId, 'markFileInput', [a.ref]);
+    try {
+      const { root } = await cdp(tabId, 'DOM.getDocument', { depth: 0 });
+      const { nodeId } = await cdp(tabId, 'DOM.querySelector', { nodeId: root.nodeId, selector: `[data-sc-file="${token}"]` });
+      await cdp(tabId, 'DOM.setFileInputFiles', { nodeId, files: a.paths });
+    } finally {
+      await call(tabId, 'unmark', [token]).catch(() => {});
+    }
+    ov(tabId, 'ripple', [loc.x, loc.y]);
+    end(tabId);
+    return `Attached ${a.paths.map(p => p.split('/').pop()).join(', ')} to ${loc.desc}.`;
+  },
+
   async computer(tabId, a, s) {
     await attach(tabId);
     const act = a.action;
@@ -240,6 +296,16 @@ export const tools = {
         await settle(tabId);
         const t = await chrome.tabs.get(tabId);
         out = `Clicked ${loc.desc}.` + (t.url !== urlBefore ? ` Page changed: ${t.title} — ${t.url}` : '');
+        break;
+      }
+      case 'left_click_drag': {
+        const from = a.start_ref ? await call(tabId, 'locate', [a.start_ref])
+          : { x: a.start_coordinate[0], y: a.start_coordinate[1], desc: `(${a.start_coordinate.join(', ')})` };
+        const to = await target(tabId, a);
+        await begin(tabId, s, `Dragging ${from.desc} to ${to.desc}`);
+        const kind = await drag(tabId, from, to);
+        await settle(tabId);
+        out = `Dragged ${from.desc} to ${to.desc} (${kind} drag).`;
         break;
       }
       case 'hover': {

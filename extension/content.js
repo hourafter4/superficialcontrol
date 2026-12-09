@@ -9,13 +9,14 @@
   const byRef = new Map();          // "ref_N" -> WeakRef(element)
   let nextRef = 1;
 
-  const INTERACTIVE = new Set(['link', 'button', 'textbox', 'searchbox', 'checkbox', 'radio', 'combobox',
+  const INTERACTIVE = new Set(['draggable', 'link', 'button', 'textbox', 'searchbox', 'checkbox', 'radio', 'combobox',
     'slider', 'switch', 'tab', 'menuitem', 'option', 'spinbutton', 'listbox']);
   const CONTROLS = 'a[href],button,input,select,textarea,[role=button],[role=link],[tabindex]';
   const LANDMARK = new Set(['heading', 'navigation', 'main', 'form', 'dialog', 'list', 'listitem',
     'table', 'row', 'cell', 'img', 'banner', 'contentinfo', 'region', 'article']);
 
   function role(el) {
+    if (el.tagName === 'IFRAME' || el.tagName === 'FRAME') return null;   // read through, never a leaf
     const r = el.getAttribute('role');
     if (r) return r.split(' ')[0];
     const tag = el.tagName.toLowerCase();
@@ -44,10 +45,12 @@
         if (t === 'range') return 'slider';
         if (t === 'number') return 'spinbutton';
         if (t === 'search') return 'searchbox';
+        if (t === 'file') return 'button';
         return 'textbox';
       }
     }
     if (/^h[1-6]$/.test(tag)) return 'heading';
+    if (el.getAttribute('draggable') === 'true') return 'draggable';
     if (el.isContentEditable && el.getAttribute('contenteditable') !== null) return 'textbox';
     // Focusable/clickable generic elements count as buttons only when they hold no real controls;
     // otherwise they are containers (e.g. a tabindex'd page section) and we must read inside them.
@@ -71,9 +74,18 @@
     if (el.labels && el.labels.length) return clip(el.labels[0].innerText);
     if (el.tagName === 'INPUT' && ['button', 'submit', 'reset'].includes(el.type)) return clip(el.value);
     if (el.placeholder) return clip(el.placeholder);
+    if (el.type === 'file') return 'Choose file' + (el.multiple ? 's' : '');
     if (el.alt) return clip(el.alt);
     if (el.title) return clip(el.title);
     if (['textbox', 'searchbox', 'combobox', 'listbox', 'spinbutton', 'slider'].includes(r)) return '';
+    // Unlabelled checkboxes/radios (custom-styled lists, e.g. a todo row): use the row's text.
+    if (r === 'checkbox' || r === 'radio') {
+      const p = el.parentElement;
+      if (p && p.querySelectorAll('input,button,select,textarea').length === 1) return clip(p.innerText);
+      let n = el.nextSibling;                          // "<input> checkbox 1<br>" style
+      while (n && n.nodeType === 3 && !n.textContent.trim()) n = n.nextSibling;
+      return clip(n?.nodeType === 3 ? n.textContent : n?.innerText || '');
+    }
     return clip(el.innerText || el.textContent);
   }
 
@@ -101,12 +113,14 @@
   }
 
   function onScreen(el) {          // in the viewport, or within half a screen of it
-    const b = el.getBoundingClientRect(), m = innerHeight / 2;
-    return b.bottom > -m && b.top < innerHeight + m && b.right > 0 && b.left < innerWidth;
+    const b = frameOffset(el), m = innerHeight / 2;
+    return b.y + b.h > -m && b.y < innerHeight + m && b.x + b.w > 0 && b.x < innerWidth;
   }
 
+  // Native checkboxes/radios/file inputs are often styled away with opacity:0 but still take clicks.
+  const OPACITY_OK = el => el.tagName === 'INPUT' && ['checkbox', 'radio', 'file'].includes(el.type);
   function visible(el) {
-    if (el.checkVisibility && !el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) return false;
+    if (el.checkVisibility && !el.checkVisibility({ checkOpacity: !OPACITY_OK(el), checkVisibilityCSS: true })) return false;
     const b = el.getBoundingClientRect();
     return b.width > 0 && b.height > 0;
   }
@@ -132,7 +146,7 @@
       for (const el of root.children) {
         if (truncated) return;
         if (el === overlayHost) continue;
-        if (['SCRIPT', 'STYLE', 'NOSCRIPT', 'TEMPLATE', 'svg'].includes(el.tagName)) continue;
+        if (['SCRIPT', 'STYLE', 'NOSCRIPT', 'TEMPLATE', 'svg', 'HEAD'].includes(el.tagName)) continue;
         if (el.getAttribute('aria-hidden') === 'true') continue;
         const r = role(el);
         let shown = false;
@@ -150,6 +164,16 @@
         if (r && INTERACTIVE.has(r) && r !== 'listbox') continue;
         walk(el, depth + (shown ? 1 : 0));
         if (el.shadowRoot) walk(el.shadowRoot, depth + (shown ? 1 : 0));
+        if (el.tagName === 'IFRAME' && visible(el)) {
+          let doc = null;
+          try { doc = el.contentDocument; } catch { /* cross-origin */ }
+          if (doc?.body) walk(doc.documentElement, depth + 1);   // from <html> so an editable <body> is listed too
+          else {
+            const b = frameOffset(el);
+            const line = `iframe (cross-origin, not readable: use a screenshot and coordinates) at x=${Math.round(b.x)} y=${Math.round(b.y)} w=${Math.round(el.offsetWidth)} h=${Math.round(el.offsetHeight)}`;
+            size += line.length + 1; out.push(line);
+          }
+        }
       }
     };
     walk(document.body || document.documentElement, 0);
@@ -168,13 +192,28 @@
   }
 
   // Scroll the element into view if needed and return its centre in viewport CSS px.
+  // Position of an element's box in the TOP viewport, adding up the offsets of any same-origin iframes it is in.
+  function frameOffset(e) {
+    const b = e.getBoundingClientRect();
+    let x = b.left, y = b.top;
+    for (let w = e.ownerDocument.defaultView; w && w !== window; w = w.parent) {
+      const f = w.frameElement;
+      if (!f) break;
+      const fb = f.getBoundingClientRect();
+      x += fb.left + f.clientLeft; y += fb.top + f.clientTop;
+    }
+    return { x, y, w: b.width, h: b.height };
+  }
+
   function locate(ref) {
     const e = el(ref);
-    let b = e.getBoundingClientRect();
-    if (b.top < 0 || b.bottom > innerHeight || b.left < 0 || b.right > innerWidth) {
+    let b = frameOffset(e);
+    if (b.y < 0 || b.y + b.h > innerHeight || b.x < 0 || b.x + b.w > innerWidth) {
+      for (let w = e.ownerDocument.defaultView; w && w !== window; w = w.parent) w.frameElement?.scrollIntoView({ block: 'center', behavior: 'instant' });
       e.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
-      b = e.getBoundingClientRect();
+      b = frameOffset(e);
     }
+    b = { left: b.x, top: b.y, width: b.w, height: b.h };
     const r = role(e);
     return { x: b.left + b.width / 2, y: b.top + b.height / 2,
       rect: { x: b.left, y: b.top, w: b.width, h: b.height }, desc: `${r || e.tagName.toLowerCase()} ${JSON.stringify(name(e, r))}` };
@@ -194,7 +233,8 @@
     } else if (e.isContentEditable) {
       e.innerText = String(value);
     } else {
-      const proto = e.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+      const W = e.ownerDocument.defaultView;   // the element may live in an iframe's window
+      const proto = e.tagName === 'TEXTAREA' ? W.HTMLTextAreaElement.prototype : W.HTMLInputElement.prototype;
       Object.getOwnPropertyDescriptor(proto, 'value').set.call(e, String(value));
     }
     e.dispatchEvent(new Event('input', { bubbles: true }));
@@ -202,9 +242,26 @@
     return 'value set';
   }
 
+  // Tag a file input (the ref itself, the control of a label, or one inside it) so CDP can find it by selector.
+  function markFileInput(ref) {
+    const e = el(ref);
+    const input = (e.tagName === 'INPUT' && e.type === 'file') ? e
+      : e.control?.type === 'file' ? e.control
+      : e.querySelector?.('input[type=file]') || e.closest?.('label')?.control;
+    if (!input || input.type !== 'file') throw new Error(`${ref} is not a file input`);
+    if (input.ownerDocument !== document) throw new Error('file inputs inside iframes are not supported yet');
+    const token = Math.random().toString(36).slice(2);
+    input.setAttribute('data-sc-file', token);
+    return token;
+  }
+  function unmark(token) { document.querySelector(`[data-sc-file="${token}"]`)?.removeAttribute('data-sc-file'); }
+
   function pageText(maxChars = 30000) {
-    const root = document.querySelector('main, article, [role=main]') || document.body;
-    const t = (root?.innerText || '').replace(/\n{3,}/g, '\n\n').trim();
+    // Prefer <main>/<article> only when it holds most of the text (it drops nav/ads); otherwise footers
+    // and status lines outside it (e.g. "2 items left") would be lost.
+    const body = document.body?.innerText || '';
+    const main = document.querySelector('main, article, [role=main]')?.innerText || '';
+    const t = (main.length >= body.length * 0.6 ? main : body).replace(/\n{3,}/g, '\n\n').trim();
     return t.length > maxChars ? t.slice(0, maxChars) + '\n… truncated' : t;
   }
 
@@ -292,5 +349,5 @@
   // Ref numbers keep increasing across navigations in a tab, so a ref from an old page can never
   // silently match an element on the new one. The service worker seeds the counter on injection.
   const seed = n => { if (nextRef === 1 && n > 1) nextRef = n; };
-  window.__sc = { readPage, locate, setValue, pageText, overlay, seed };
+  window.__sc = { readPage, locate, setValue, pageText, overlay, seed, markFileInput, unmark };
 })();

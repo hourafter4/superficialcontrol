@@ -142,3 +142,34 @@ test('links that open a new tab join the session and become current; tabs_close 
   assert.match(text(await A.call('tabs_close', { tabId: newId })), new RegExp(`Closed tabId=${newId}`));
   assert.doesNotMatch(text(await A.call('tabs_context', {})), new RegExp(`tabId=${newId}`));
 });
+
+test('opacity-0 checkboxes are listed and named from their row; get_page_text keeps text outside main', async () => {
+  await A.call('navigate', { url: `${base}/widgets.html` });
+  const tree = text(await A.call('read_page', {}));
+  await A.call('computer', { action: 'left_click', ref: ref(tree, /checkbox "buy milk"/) });
+  assert.match(text(await A.call('get_page_text', {})), /1 items left/);
+});
+
+test('html5 drag and drop between refs', async () => {
+  await A.call('navigate', { url: `${base}/widgets.html` });
+  const tree = text(await A.call('read_page', {}));
+  const r = text(await A.call('computer', { action: 'left_click_drag', start_ref: ref(tree, /draggable "A"/), ref: ref(tree, /draggable "B"/) }));
+  assert.match(r, /html5 drag/);
+  assert.match(text(await A.call('read_page', {})), /draggable "B"[\s\S]*draggable "A"/);
+});
+
+test('same-origin iframe content is readable and clickable', async () => {
+  await A.call('navigate', { url: `${base}/widgets.html` });
+  const tree = text(await A.call('read_page', {}));
+  await A.call('computer', { action: 'type', ref: ref(tree, /textbox "Inner name"/), text: 'Ada' });
+  await A.call('computer', { action: 'left_click', ref: ref(tree, /button "Send"/) });
+  assert.match(text(await A.call('get_page_text', {})), /inner says Ada/);
+});
+
+test('file_upload attaches local files to a file input', async () => {
+  await A.call('navigate', { url: `${base}/widgets.html` });
+  const tree = text(await A.call('read_page', {}));
+  const file = new URL('./fixtures/item.html', import.meta.url).pathname;
+  assert.match(text(await A.call('file_upload', { ref: ref(tree, /button "Choose file"/), paths: [file] })), /Attached item\.html/);
+  assert.match(text(await A.call('get_page_text', {})), new RegExp(`item\\.html:${fs.statSync(file).size}`));
+});

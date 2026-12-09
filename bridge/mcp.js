@@ -13,7 +13,7 @@ let client;
 const browser = () => client ??= new BrowserClient(process.env.SC_NAME || server.server.getClientVersion()?.name || 'mcp');
 
 const tabId = z.number().int().optional().describe('Tab to act on (from tabs_context). Defaults to this session\'s current tab.');
-const ACTIONS = ['left_click', 'double_click', 'triple_click', 'right_click', 'hover', 'type', 'key', 'scroll', 'wait', 'screenshot'];
+const ACTIONS = ['left_click', 'double_click', 'triple_click', 'right_click', 'hover', 'left_click_drag', 'type', 'key', 'scroll', 'wait', 'screenshot'];
 
 const TOOLS = {
   navigate: {
@@ -29,11 +29,13 @@ const TOOLS = {
     inputSchema: { tabId },
   },
   computer: {
-    description: 'Mouse and keyboard with real (trusted) input. Target with ref (preferred, from read_page) or coordinate [x,y] in screenshot pixels. Actions: left_click, double_click, triple_click, right_click, hover, type (text; with ref it clicks first, clear:true replaces existing value), key (text like "Enter", "Tab", "ctrl+a"; space-separated for a sequence), scroll (scroll_direction up/down/left/right, scroll_amount in notches), wait (duration seconds), screenshot. Clicks, keys and scrolls return the elements now near the viewport, so you rarely need read_page after them.',
+    description: 'Mouse and keyboard with real (trusted) input. Target with ref (preferred, from read_page) or coordinate [x,y] in screenshot pixels. Actions: left_click, double_click, triple_click, right_click, hover, left_click_drag (from start_ref or start_coordinate to ref or coordinate), type (text; with ref it clicks first, clear:true replaces existing value), key (text like "Enter", "Tab", "ctrl+a"; space-separated for a sequence), scroll (scroll_direction up/down/left/right, scroll_amount in notches), wait (duration seconds), screenshot. Clicks, keys and scrolls return the elements now near the viewport, so you rarely need read_page after them.',
     inputSchema: {
       action: z.enum(ACTIONS),
       ref: z.string().optional(),
       coordinate: z.array(z.number()).length(2).optional(),
+      start_ref: z.string().optional(),
+      start_coordinate: z.array(z.number()).length(2).optional(),
       text: z.string().optional(),
       clear: z.boolean().optional(),
       scroll_direction: z.enum(['up', 'down', 'left', 'right']).optional(),
@@ -41,6 +43,10 @@ const TOOLS = {
       duration: z.number().optional(),
       tabId,
     },
+  },
+  file_upload: {
+    description: 'Attach local files to a file input. ref can be the input ("Choose file" button), its label, or a wrapper around it. paths are absolute paths on this machine.',
+    inputSchema: { ref: z.string(), paths: z.array(z.string()).min(1), tabId },
   },
   form_input: {
     description: 'Set a form control directly by ref: select option (value or visible text), checkbox/radio (true/false), or text value. Faster than typing for selects and checkboxes.',
@@ -50,7 +56,7 @@ const TOOLS = {
     description: 'Run several actions in order in ONE call. Use it whenever you already know the next steps (e.g. fill several fields then click submit), which saves a model round trip per action. Stops at the first failure and reports which actions ran. Each item: {tool: "navigate"|"read_page"|"get_page_text"|"computer"|"form_input", args: {...}}. The updated page listing is returned after the last action.',
     inputSchema: {
       actions: z.array(z.object({
-        tool: z.enum(['navigate', 'read_page', 'get_page_text', 'computer', 'form_input']),
+        tool: z.enum(['navigate', 'read_page', 'get_page_text', 'computer', 'form_input', 'file_upload']),
         args: z.record(z.string(), z.any()),
       })).min(1),
     },

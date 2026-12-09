@@ -25,7 +25,7 @@ after(async () => { await client?.close(); await ctx?.close(); srv?.close(); });
 test('lists the tool contract', async () => {
   const { tools } = await client.listTools();
   assert.deepEqual(tools.map(t => t.name).sort(),
-    ['browser_batch', 'computer', 'form_input', 'get_page_text', 'navigate', 'read_page', 'tabs_close', 'tabs_context', 'tabs_create']);
+    ['browser_batch', 'computer', 'file_upload', 'form_input', 'get_page_text', 'navigate', 'read_page', 'tabs_close', 'tabs_context', 'tabs_create']);
 });
 
 test('calls through to the browser; errors come back as isError', async () => {
