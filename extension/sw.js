@@ -137,11 +137,17 @@ function connect() {
   port.onDisconnect.addListener(() => {
     console.log('bridge disconnected:', chrome.runtime.lastError?.message);
     port = null;
-    setTimeout(connect, 5000);
+    setTimeout(connect, 2000);
   });
 }
 connect();
 chrome.runtime.onStartup.addListener(connect);
+
+// Keep the bridge up. Chrome stops an idle service worker (which closes the native port and the host);
+// a periodic message resets the idle timer, and an alarm wakes a stopped worker so it reconnects.
+setInterval(() => { try { port?.postMessage({ type: 'ping' }); } catch { /* reconnect handles it */ } }, 20000);
+chrome.alarms.create('bridge-heartbeat', { periodInMinutes: 0.5 });
+chrome.alarms.onAlarm.addListener(a => { if (a.name === 'bridge-heartbeat') connect(); });
 
 // ---------- side panel ----------
 chrome.runtime.onConnect.addListener(p => {

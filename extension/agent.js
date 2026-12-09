@@ -13,6 +13,7 @@ T <ref> <text>       replace the text in a field with <text>
 S <ref> <value>      choose a select option / set checkbox (true/false)
 K <keys>             press keys, e.g. K Enter   K Tab   K ctrl+a
 U | D                scroll up | down
+G                    read the page's visible text (results, messages, prices) — the listing only shows controls
 R                    stop here and read the page again
 A <answer>           finished: final answer for the user (one line; use \\n for line breaks)
 
@@ -44,6 +45,7 @@ export function parseLine(raw) {
     case 'K': return rest ? { line, tool: 'computer', args: { action: 'key', text: rest } } : bad(line, 'K needs keys');
     case 'U': case 'D': return { line, tool: 'computer', args: { action: 'scroll', scroll_direction: op === 'U' ? 'up' : 'down' } };
     case 'R': return { line, read: true };
+    case 'G': return { line, tool: 'get_page_text', args: {} };
     case 'A': return { line, answer: rest.replace(/\\n/g, '\n') };
     default: return bad(line, `unknown command "${op}"`);
   }
@@ -123,6 +125,19 @@ export async function* streamText(cfg, system, messages, signal, usage = {}) {
     if (t) yield t;
     if (ev.usage) { usage.input = ev.usage.prompt_tokens; usage.output = ev.usage.completion_tokens; }
   }
+}
+
+// What the model sees after each batch: the control listing, plus the page's text when the page has few
+// controls (a confirmation or result page), because answers usually live in text, not in controls.
+export async function observePage(call) {
+  let listing;
+  try { listing = await call('read_page', {}); } catch (e) { return `(could not read page: ${e.message})`; }
+  const controls = listing.split('\n').filter(l => /\[ref_\d+\]/.test(l)).length;
+  if (controls >= 15) return listing;
+  try {
+    const text = (await call('get_page_text', {})).split('\n').slice(1).join('\n').trim();
+    return `${listing}\n\nPage text:\n${text.slice(0, 3000)}`;
+  } catch { return listing; }
 }
 
 // ---------- the loop ----------

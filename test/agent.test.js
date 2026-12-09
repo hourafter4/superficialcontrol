@@ -14,6 +14,7 @@ test('parses each command', () => {
   assert.deepEqual(parseLine('K ctrl+a Backspace').args, { action: 'key', text: 'ctrl+a Backspace' });
   assert.equal(parseLine('D').args.scroll_direction, 'down');
   assert.equal(parseLine('R').read, true);
+  assert.equal(parseLine('G').tool, 'get_page_text');
   assert.equal(parseLine('A price is $35.00\\nin stock').answer, 'price is $35.00\nin stock');
   assert.equal(parseLine('- C ref_1').args.ref, 'ref_1');        // tolerates list bullets
   assert.equal(parseLine('```'), null);

@@ -1,4 +1,4 @@
-import { runAgent } from './agent.js';
+import { runAgent, observePage } from './agent.js';
 
 const $ = id => document.getElementById(id);
 const FIELDS = ['provider', 'baseUrl', 'apiKey', 'model'];
@@ -123,7 +123,7 @@ $('ask').onsubmit = async e => {
     await runAgent({
       task, cfg, signal: running.signal,
       exec: (name, args) => tool(name, args, tabId),
-      observe: () => tool('read_page', {}, tabId).catch(err => `(could not read page: ${err.message})`),
+      observe: () => observePage((name, args) => tool(name, args, tabId)),
       emit: ev => render(ev, state),
     });
   } catch (err) {
