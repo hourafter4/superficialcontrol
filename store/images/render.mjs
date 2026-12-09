@@ -20,7 +20,6 @@ fs.rmSync(SC_HOME, { recursive: true, force: true });
 process.env.SC_HOME = SC_HOME;
 const { launch, EXT_ID } = await import('../../test/launch.js');
 const { serve } = await import('../../test/server.js');
-const { mockLLM } = await import('../../test/mockllm.js');
 const { BrowserClient } = await import('../../bridge/client.js');
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const text = c => c.filter(x => x.type === 'text').map(x => x.text).join('\n');
@@ -38,7 +37,6 @@ async function snap(page, name) {
 
 // ---------------------------------------------------------------- captures
 const { srv, base } = await serve();
-const llm = await mockLLM({ msPerChunk: 60 });
 const WIKI = 'https://en.wikipedia.org/wiki';
 let listing = '';                                   // read_page output shown on slide 5
 
@@ -110,34 +108,45 @@ async function open(C, ctx, url, width, height) {
 }
 
 {
-  // 4. The side panel agent (its session is the first in this browser, so purple) running against a local
-  // OpenAI-compatible endpoint (test/mockllm.js), next to the page it is filling in.
-  const { ctx, sw } = await browser();
+  // 4. The side panel's Agents view next to the page one agent is working in: Claude Code pointing at a link
+  // while Codex waits for the user to sign in. The panel opens first, so it is in no agent's session.
+  const { ctx } = await browser();
+  const claude = new BrowserClient('Claude Code');   // first session: LYSIU purple
+  const codex = new BrowserClient('Codex');          // second session: cyan
   try {
-    const page = await ctx.newPage();
-    await page.setViewportSize({ width: 716, height: 580 });
-    await page.goto(`${base}/form.html`);
-    const tabId = await sw.evaluate(async u => (await chrome.tabs.query({ url: u }))[0].id, `${base}/form.html`);
     const panel = await ctx.newPage();
     await panel.setViewportSize({ width: 380, height: 580 });
     await panel.emulateMedia({ colorScheme: 'dark' });
-    await panel.goto(`chrome-extension://${EXT_ID}/sidepanel.html?tab=${tabId}`);
+    await panel.goto(`chrome-extension://${EXT_ID}/sidepanel.html`);
     await panel.evaluate(() => document.fonts.ready);
-    await panel.fill('#baseUrl', llm.base);
-    await panel.fill('#model', 'your-model');
-    await panel.click('#save');
-    await panel.fill('#task', 'Sign up as Ada on the Team plan with news');
-    await panel.click('#go');
-    await panel.locator('.act').nth(2).waitFor({ timeout: 30000 });
-    await sleep(250);
-    await snap(page, 'panel-page');
-    await snap(panel, 'panel');
-    await panel.locator('.answer').waitFor({ timeout: 30000 });
+    const { page } = await open(claude, ctx, `${WIKI}/Analytical_engine`, 716, 580);
+    await codex.call('navigate', { url: `${WIKI}/Difference_engine` });
+    await codex.call('tabs_create', { url: `${WIKI}/Special:UserLogin` });
+    const ask = codex.call('request_user', { reason: 'Sign in to Wikipedia, then press Done.', kind: 'login', timeout_s: 30 });
+    await panel.locator('.sess.waiting').waitFor({ timeout: 10000 });
+    await panel.locator('.ico.spin').waitFor({ state: 'detached', timeout: 10000 }).catch(() => {});
+    // The panel polls once a second: hover links in view (so nothing scrolls) until a poll lands mid-glide
+    // and shows Claude Code working.
+    const inView = text(await claude.call('read_page', { filter: 'viewport' })).split('\n');
+    const links = inView.slice(Math.max(0, inView.findIndex(x => /level=1/.test(x)))).filter(x => /^\s*link "[^"[]{6,}" \[ref_\d+\]/.test(x));   // article links, not "View history [ctrl-…]"
+    for (const line of links.slice(0, 8)) {
+      const hover = claude.call('computer', { action: 'hover', ref: line.match(/\[(ref_\d+)\]/)[1] });
+      let done = false;
+      hover.finally(() => { done = true; }).catch(() => {});
+      while (!done && !(await panel.locator('.sess.working').count())) await sleep(40);
+      if (!done) await snap(panel, 'panel');
+      await hover.catch(() => {});
+      if (shots.panel) { await snap(page, 'panel-page'); break; }   // the page once the cursor has landed
+    }
+    if (!shots.panel) throw new Error('the Agents view never showed Claude Code working');
+    await codex.call('request_user', { user_done: true }).catch(() => {});
+    await ask.catch(() => {});
   } finally {
+    claude.close(); codex.close();
     await ctx.close();
   }
 }
-srv.close(); llm.srv.close();
+srv.close();
 fs.rmSync(path.join(root, '.profiles/store-images'), { recursive: true, force: true });
 
 // ---------------------------------------------------------------- composition
@@ -200,8 +209,8 @@ const SLIDES = {
   '3-sign-in-stays-with-you': () => slide('Sign-ins <em>stay with you.</em>',
     'At a login, 2FA, CAPTCHA or a decision, the agent hands you the tab and waits for your answer.',
     `<img class="shot" src="${img('handoff')}" width="1120" height="580">`),
-  '4-any-model-side-panel': () => slide('Bring <em>any model.</em>',
-    'The side panel agent works with any OpenAI-compatible or Anthropic API key, including local models.',
+  '4-any-model-side-panel': () => slide('See which agent <em>has which tab.</em>',
+    'Each agent, its tabs and what it is doing, with a Pause button. Its Ask view runs any model you bring.',
     `<img class="shot" src="${img('panel-page')}" width="716" height="580"><img class="shot" src="${img('panel')}" width="380" height="580">`),
   '5-compact-page-reads': () => slide('Fast because pages are <em>read compactly.</em>',
     'The model gets one line per element with a stable ref, not the raw page.',

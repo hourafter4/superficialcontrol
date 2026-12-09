@@ -96,7 +96,9 @@ Then ask your agent something like *"use the sc browser tools to find …"*. Eac
 
 ### Use the side panel
 
-Click the toolbar icon, then the gear, and choose a model:
+Click the toolbar icon. The panel opens on **Agents**: every agent using the browser, its tabs, and what it is doing now. An agent waiting for you stands out, with a button that takes you to its tab. Click a tab to go to it, or press **Pause** to stop an agent until you resume it.
+
+To use the built-in agent, open **Ask**, click the gear, and choose a model:
 
 | Provider | Base URL |
 |---|---|

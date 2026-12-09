@@ -1,5 +1,5 @@
 import { runAgent, observePage } from './agent.js';
-import { REPO, SETUP, copyOnClick, watchBridge } from './onboard.js';
+import { REPO, SETUP, bridgeStatus, copyOnClick, watchBridge } from './onboard.js';
 
 const $ = id => document.getElementById(id);
 const FIELDS = ['provider', 'baseUrl', 'apiKey', 'model'];
@@ -19,11 +19,21 @@ async function loadSettings() {
   renderHere();
 }
 
-// ---------- first run: connect coding agents, or add a model for the agent here ----------
-let bridgeState = { connected: false, agents: [] };
+// ---------- views: Agents (who controls which tabs) and Ask (the agent here) ----------
+function showView(view) {
+  const ask = view === 'ask';
+  $('agents').hidden = ask; $('log').hidden = !ask; $('ask').hidden = !ask;
+  $('viewAgents').setAttribute('aria-selected', String(!ask));
+  $('viewAsk').setAttribute('aria-selected', String(ask));
+  try { localStorage.setItem('view', view); } catch { /* storage blocked: the choice just isn't remembered */ }
+}
+$('viewAgents').onclick = () => showView('agents');
+$('viewAsk').onclick = () => showView('ask');
+try { showView(localStorage.getItem('view') === 'ask' ? 'ask' : 'agents'); } catch { showView('agents'); }
+
 function renderHere() {
   if (!$('empty')) return;
-  $('hereLead').textContent = cfg.model ? 'Tell the agent what to do on the current tab.' : bridgeState.connected ? 'Use the agent here too' : 'Or use the agent here';
+  $('hereLead').textContent = cfg.model ? 'Tell the agent what to do on the current tab.' : 'Use the agent here';
   $('hereSub').hidden = !!cfg.model;
 }
 $('cmd').textContent = SETUP;
@@ -31,15 +41,70 @@ $('repo').href = REPO;
 copyOnClick($('copy'), SETUP);
 $('guide').onclick = e => { e.preventDefault(); chrome.tabs.create({ url: 'welcome.html' }); };
 $('addModel').onclick = () => { $('settings').hidden = false; $('baseUrl').focus(); };
-watchBridge(s => {
-  bridgeState = s;
-  if (!$('empty')) return;
+
+// ---------- Agents view ----------
+// Titles, URLs, labels and activity come from pages and agents: every node is built with textContent.
+const STATE = { working: 'Working', waiting: 'Waiting for you', paused: 'Paused', idle: 'Idle' };
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+const ago = t => { const s = Math.max(0, Math.round((Date.now() - t) / 1000)); return s < 60 ? `${s} s ago` : s < 3600 ? `${Math.floor(s / 60)} min ago` : `${Math.floor(s / 3600)} h ago`; };
+const hostOf = url => { try { return new URL(url).host || url; } catch { return url || ''; } };
+const focusTab = (id, windowId) => { chrome.tabs.update(id, { active: true }); chrome.windows.update(windowId, { focused: true }); };
+
+function sessionCard(s) {
+  const c = el('article', `sess ${s.state}`);
+  c.style.setProperty('--c', s.color);
+  const head = el('div', 'head');
+  head.append(el('span', 'dot'), el('span', 'name', s.panel ? `Built-in agent · ${s.label}` : s.label), el('span', 'badge', STATE[s.state] || s.state));
+  c.append(head);
+  if (s.activity) c.append(el('p', 'activity', s.activity));
+  if (s.error) c.append(el('p', 'err', s.error));
+  const row = el('div', 'row');
+  const meta = el('span', 'meta');
+  if (s.activityAt) { const t = el('span', null, ago(s.activityAt)); t.dataset.at = s.activityAt; meta.append(t, ' · '); }
+  meta.append(`${s.actions} action${s.actions === 1 ? '' : 's'}`);
+  row.append(meta);
+  if (s.waitTab != null || s.permWindow != null) {
+    const go = el('button', 'primary', s.waitTab != null ? 'Go to tab' : 'Answer the prompt');
+    go.onclick = () => s.waitTab != null
+      ? chrome.tabs.get(s.waitTab).then(t => focusTab(t.id, t.windowId))
+      : chrome.windows.update(s.permWindow, { focused: true });
+    row.append(go);
+  }
+  const pause = el('button', 'pause', s.paused ? 'Resume' : 'Pause');
+  pause.onclick = async () => {
+    await chrome.runtime.sendMessage({ sc: 'session-pause', id: s.id, pause: !s.paused });
+    renderAgents(await bridgeStatus());
+  };
+  row.append(pause);
+  c.append(row);
+  const tabs = el('ul', 'tabs');
+  for (const t of s.tabs) {
+    const li = el('li'), b = el('button', `tab${t.current ? ' current' : ''}`);
+    b.title = t.current ? `Current tab: ${t.url}` : t.url;
+    const fav = !t.loading && /^(https?|data):/.test(t.icon || '');
+    const ico = el(fav ? 'img' : 'span', t.loading ? 'ico spin' : fav ? 'ico' : 'ico none');
+    if (fav) { ico.alt = ''; ico.src = t.icon; }
+    b.append(ico, el('span', 'title', t.title || t.url || 'New tab'), el('span', 'host', hostOf(t.url)));
+    b.onclick = () => focusTab(t.id, t.windowId);
+    li.append(b); tabs.append(li);
+  }
+  c.append(tabs);
+  return c;
+}
+
+function renderAgents(s) {
+  const list = s.sessions || [];
   $('bridge').classList.toggle('on', s.connected);
   $('bridgeText').textContent = !s.connected ? 'Coding agents: not connected'
     : s.agents.length ? `Connected · in use by ${s.agents.join(', ')}` : 'Coding agents connected';
   $('connect').hidden = s.connected;
-  renderHere();
-});
+  $('count').textContent = list.length || '';
+  $('sessions').replaceChildren(...list.map(sessionCard));
+  $('noSessions').hidden = !s.connected || list.length > 0;
+}
+watchBridge(renderAgents, 1000);
+setInterval(() => { for (const t of document.querySelectorAll('[data-at]')) t.textContent = ago(Number(t.dataset.at)); }, 1000);
+
 function renderSites(sites) {
   const ul = $('sites');
   ul.replaceChildren();

@@ -17,6 +17,11 @@
   </button>
 </header>
 
+<nav class="views" role="tablist" aria-label="Views">
+  <button type="button" role="tab" id="viewAgents" aria-selected="true">Agents<span class="count" id="count"></span></button>
+  <button type="button" role="tab" id="viewAsk" aria-selected="false">Ask</button>
+</nav>
+
 <section id="settings" hidden>
   <label>Provider
     <select id="provider">
@@ -45,15 +50,20 @@
   <button id="save" class="primary">Save</button>
 </section>
 
-<main id="log" aria-live="polite">
+<main id="agents">
+  <p class="bridge" id="bridge"><span class="dot"></span><span id="bridgeText">Checking for coding agents…</span></p>
+  <div class="connect" id="connect" hidden>
+    <p class="lead">Connect your coding agents</p>
+    <p class="sub">One command lets Claude Code, Codex, Cursor and others use this browser. Run it in a terminal:</p>
+    <div class="cmd"><code id="cmd"></code><button id="copy">Copy</button></div>
+    <p class="sub"><a href="#" id="guide">Setup guide</a> · <a id="repo" target="_blank" rel="noopener">GitHub</a></p>
+  </div>
+  <div id="sessions"></div>
+  <p class="quiet" id="noSessions" hidden>No agent is using the browser yet. Ask yours something like <code>Use the sc browser tools to find …</code></p>
+</main>
+
+<main id="log" aria-live="polite" hidden>
   <div class="empty" id="empty">
-    <p class="bridge" id="bridge"><span class="dot"></span><span id="bridgeText">Checking for coding agents…</span></p>
-    <div class="connect" id="connect" hidden>
-      <p class="lead">Connect your coding agents</p>
-      <p class="sub">One command lets Claude Code, Codex, Cursor and others use this browser. Run it in a terminal:</p>
-      <div class="cmd"><code id="cmd"></code><button id="copy">Copy</button></div>
-      <p class="sub"><a href="#" id="guide">Setup guide</a> · <a id="repo" target="_blank" rel="noopener">GitHub</a></p>
-    </div>
     <div class="here">
       <p class="lead" id="hereLead">Or use the agent here</p>
       <p class="sub" id="hereSub">Works with any model. <button type="button" class="link" id="addModel">Add a model key</button></p>
@@ -61,7 +71,7 @@
   </div>
 </main>
 
-<form id="ask">
+<form id="ask" hidden>
   <textarea id="task" rows="2" placeholder="e.g. Find the cheapest lathe and tell me its price" required></textarea>
   <div class="row">
     <span id="modelTag" class="tag"></span>

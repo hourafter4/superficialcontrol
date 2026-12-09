@@ -294,7 +294,7 @@ async function sessionInfo(s) {
   const state = ask || perm ? 'waiting' : s.stopped ? 'paused' : s.busy ? 'working' : 'idle';
   const activity = ask ? `Waiting for you: ${ask.why}` : perm ? `Waiting for you to allow ${perm.host}` : s.activity;
   return { id: s.id, label: s.label, color: s.color, panel: s.id === 'panel', state, activity, activityAt: s.activityAt,
-    actions: s.actions, error: s.error, since: s.since, tabs, waitTab: ask ? [...asks].find(([, a]) => a === ask)[0] : null, permWindow: perm?.windowId ?? null };
+    actions: s.actions, error: s.error, since: s.since, paused: s.stopped, tabs, waitTab: ask ? [...asks].find(([, a]) => a === ask)[0] : null, permWindow: perm?.windowId ?? null };
 }
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   if (!['bridge', 'session-pause'].includes(msg?.sc) || sender.id !== chrome.runtime.id || !sender.url?.startsWith(`chrome-extension://${chrome.runtime.id}/`)) return;

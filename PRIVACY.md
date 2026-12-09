@@ -11,10 +11,10 @@ LYSIU runs no servers for Superficial Control and collects nothing. There is no 
 
 To do its job, the extension reads and acts on web pages in your browser when an agent asks it to:
 
-- **Page content.** The text of the page, its links, buttons and form fields, and the values in those fields (including ones you or your browser filled in), in the tabs the agent works in.
+- **Page content.** The text of the page, its links, buttons and form fields, and the values in those fields (including ones you or your browser filled in), in the tabs the agent works in. Password fields are masked: the extension tells the agent that one is filled, never its value. If you give an agent a credential to use, it types it for you, and the agent then knows it.
 - **Tab details.** The address and title of those tabs.
 - **Screenshots.** Taken only when an agent asks for one, of the tab it is working in. The on-screen overlay is removed from them.
-- **Your settings.** The model provider, address, model name and API key you enter in the side panel, the animation setting, and the sites you have allowed agents on.
+- **Your settings.** The model provider, address, model name and API key you enter in the side panel, the animation setting, and the sites you have allowed agents on (a list of host names).
 
 ## Where it goes
 
@@ -34,12 +34,14 @@ The extension sends nothing to LYSIU or to anyone else.
 ## What the extension does not do
 
 - It does not load or run code from the internet. All of its code ships in the extension package.
-- It does not read your browsing history, cookies, saved passwords or bookmarks, and it does not watch tabs that no agent is working in.
+- It does not read your browsing history, cookies, saved passwords, the values of password fields, or bookmarks, and it does not watch tabs that no agent is working in.
 - It does not sell data, share it with advertisers, or use it for anything other than letting the agent you chose operate your browser.
 
 ## Your control
 
 - Agents act only in the tabs they open or are handed, and you see every action on screen.
+- The first time an agent reads or acts on a site, the extension asks in its own window: "Always allow on this site", "Allow for this session" or "Don't allow". Nothing is read or sent from that site until you answer. You can remove allowed sites, or choose to be asked about every new site, in the side panel settings.
+- The side panel lists each agent that controls tabs, with its status, and lets you pause or resume it.
 - You can stop the side panel agent at any time, remove your API key in its settings, and uninstall the extension to delete everything it stored.
 - Run `npm run setup -- --remove` to take the bridge out of your agent programs.
 

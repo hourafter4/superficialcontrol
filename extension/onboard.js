@@ -15,8 +15,8 @@ export function copyOnClick(button, text) {
   });
 }
 
-// Keep a status element in sync with the bridge, every 2 s while the page is open.
-export function watchBridge(onChange) {
+// Keep a status element in sync with the bridge, every `ms` (2 s by default) while the page is open.
+export function watchBridge(onChange, ms = 2000) {
   let last = '';
   const tick = async () => {
     const s = await bridgeStatus();
@@ -24,5 +24,5 @@ export function watchBridge(onChange) {
     if (key !== last) { last = key; onChange(s); }
   };
   tick();
-  return setInterval(tick, 2000);
+  return setInterval(tick, ms);
 }

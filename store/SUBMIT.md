@@ -74,3 +74,15 @@ npx chrome-webstore-upload-cli upload --source dist/superficial-control-<version
 ```
 
 It reads the extension ID and Google API credentials from environment variables. Its README explains how to create them in Google Cloud. Keep the credentials out of the repository (for example in a GitHub Actions secret).
+
+## Open owner decisions
+
+Still to settle before pressing Submit:
+
+- [ ] Manifest `description` wording: keep the current one or use the replacement in `listing.md` (then repackage).
+- [ ] Trader declaration and the public contact email (and phone) that the store will show.
+- [ ] Reviewer test key and model for the **Test instructions** (low limit, revocable).
+- [ ] Confirm the screenshots in `images/` match the current UI (Agents dashboard, Ask view, permission prompt) and re-render if not.
+- [ ] Paste the store item ID into `STORE_ID` in `bridge/install.js`, then commit and push.
+- [ ] Push `PRIVACY.md` to `main` so the privacy policy link works.
+- [ ] Data usage ticks that are the owner's call in `review.md` (authentication information, personally identifiable information, personal communications).
