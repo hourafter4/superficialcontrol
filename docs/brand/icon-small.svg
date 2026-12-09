@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" role="img" aria-labelledby="t">
+  <title id="t">Superficial Control (16 and 32 px toolbar mark)</title>
+  <!-- Small-size composition: the tile edge is the focus ring; the cursor is flat warm white. -->
+  <rect x=".75" y=".75" width="14.5" height="14.5" rx="3.75" fill="#0a0a0a" stroke="#8958FE" stroke-width="1.5"/>
+  <path fill="#f4f4f6" stroke="#f4f4f6" stroke-width=".6" stroke-linejoin="round" d="M4.6 3.9 L7.5 11.9 L8.6 8.6 L11.9 7.5 Z"/>
+</svg>

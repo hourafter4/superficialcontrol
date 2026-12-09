@@ -14,8 +14,9 @@ const { BrowserClient } = await import('../bridge/client.js');
 let ctx, srv, base, C, scratch;
 const text = c => c.filter(x => x.type === 'text').map(x => x.text).join('\n');
 
-// Count "agent orange" pixels in an image, measured inside the browser (no image libs needed).
-async function orange(b64, mime) {
+// Count pixels of the default session colour (LYSIU purple #8958FE, possibly blended into the glow) in an image,
+// measured inside the browser (no image libs needed).
+async function accent(b64, mime) {
   return scratch.evaluate(async ({ b64, mime }) => {
     const img = new Image();
     img.src = `data:${mime};base64,${b64}`;
@@ -24,7 +25,7 @@ async function orange(b64, mime) {
     const g = c.getContext('2d');
     g.drawImage(img, 0, 0);
     const d = g.getImageData(0, 0, img.width, img.height).data;
-    const isO = i => d[i] > 200 && d[i + 1] > 80 && d[i + 1] < 170 && d[i + 2] < 120;
+    const isO = i => d[i] > 100 && d[i] < 215 && d[i + 1] < 150 && d[i + 2] > 200 && d[i] - d[i + 1] > 25;
     let total = 0;
     for (let i = 0; i < d.length; i += 4) if (isO(i)) total++;
     const edge = isO(((img.height >> 1) * img.width + 1) * 4);   // pixel 1px in from the left edge
@@ -52,7 +53,7 @@ test('glow, cursor and highlight are on screen while acting', async () => {
   await pending;
   fs.mkdirSync('test-results', { recursive: true });
   fs.writeFileSync('test-results/overlay-mid-action.png', shot);
-  const o = await orange(shot.toString('base64'), 'image/png');
+  const o = await accent(shot.toString('base64'), 'image/png');
   assert.ok(o.edge, 'glow border should be visible at the viewport edge');
   assert.ok(o.total > 2000, `expected glow+cursor+highlight pixels, got ${o.total}`);
 });
@@ -60,7 +61,7 @@ test('glow, cursor and highlight are on screen while acting', async () => {
 test('model screenshots exclude the overlay', async () => {
   const c = await C.call('computer', { action: 'screenshot' });
   const img = c.find(x => x.type === 'image');
-  const o = await orange(img.data, img.mimeType);
+  const o = await accent(img.data, img.mimeType);
   assert.equal(o.edge, false, 'glow leaked into model screenshot');
   assert.ok(o.total < 200, `overlay pixels leaked: ${o.total}`);
 });

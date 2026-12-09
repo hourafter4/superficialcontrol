@@ -278,7 +278,7 @@
     overlayHost.style.cssText = 'all:initial;position:fixed;inset:0;pointer-events:none;z-index:2147483647;';
     const sh = overlayHost.attachShadow({ mode: 'closed' });
     sh.innerHTML = `<style>
-      :host{--c:#ff7a3d}
+      :host{--c:#8958FE}
       .glow{position:fixed;inset:0;box-shadow:inset 0 0 0 2px var(--c),inset 0 0 28px 2px color-mix(in srgb,var(--c) 45%,transparent);
         opacity:0;transition:opacity .25s;animation:breathe 2.4s ease-in-out infinite}
       .on .glow{opacity:1}
@@ -286,7 +286,7 @@
       .cur{position:fixed;left:0;top:0;opacity:0;transition:opacity .2s;will-change:transform}
       .on .cur{opacity:1}
       .cur svg{display:block;filter:drop-shadow(0 2px 3px rgba(0,0,0,.35))}
-      .tag{position:absolute;left:18px;top:20px;background:var(--c);color:#fff;font:600 11px/1 system-ui,sans-serif;
+      .tag{position:absolute;left:18px;top:20px;background:color-mix(in srgb,var(--c) 82%,#000);color:#fff;font:600 11px/1 system-ui,-apple-system,"Segoe UI",sans-serif;letter-spacing:.01em;
         padding:4px 7px;border-radius:9px;white-space:nowrap;max-width:260px;overflow:hidden;text-overflow:ellipsis}
       .hl{position:fixed;border:2px solid var(--c);border-radius:6px;background:color-mix(in srgb,var(--c) 12%,transparent);
         opacity:0;transition:all .18s ease-out}
@@ -294,21 +294,21 @@
         animation:rip .45s ease-out forwards}
       @keyframes rip{from{transform:scale(.4);opacity:1}to{transform:scale(3.2);opacity:0}}
       .pill{position:fixed;left:50%;bottom:16px;transform:translateX(-50%) translateY(8px);opacity:0;
-        background:rgba(20,20,22,.88);color:#fff;font:500 12px/1.2 system-ui,sans-serif;padding:7px 12px;border-radius:999px;
+        background:rgba(10,10,10,.88);color:#f4f4f6;font:500 12px/1.2 system-ui,-apple-system,"Segoe UI",sans-serif;padding:7px 12px;border-radius:999px;box-shadow:0 0 0 1px rgba(255,255,255,.08),0 8px 30px rgba(0,0,0,.2);
         max-width:70vw;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;transition:all .2s;display:flex;gap:8px;align-items:center}
       .on .pill{opacity:1;transform:translateX(-50%)}
       .dot{width:7px;height:7px;border-radius:50%;background:var(--c);animation:blink 1s infinite;flex:none}
       @keyframes blink{50%{opacity:.3}}
       .ask{position:fixed;bottom:56px;right:16px;width:min(360px,calc(100vw - 32px));pointer-events:auto;
-        background:#161514;color:#fff;border-radius:14px;padding:14px 16px;font:14px/1.4 system-ui,sans-serif;
-        box-shadow:0 0 0 2px var(--c),0 12px 40px rgba(0,0,0,.35);display:none}
-      .ask.on{display:block;animation:pop .25s ease-out}
+        background:#0a0a0a;color:#f4f4f6;border-radius:16px;padding:14px 16px;font:14px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif;
+        box-shadow:0 0 0 2px var(--c),0 0 30px color-mix(in srgb,var(--c) 25%,transparent),0 12px 40px rgba(0,0,0,.35);display:none}
+      .ask.on{display:block;animation:pop .3s cubic-bezier(.16,1,.3,1)}
       @keyframes pop{from{transform:translateY(8px);opacity:0}}
-      .ask .who{font-size:11px;font-weight:650;text-transform:uppercase;letter-spacing:.06em;color:var(--c)}
+      .ask .who{font:500 10.5px/1.3 ui-monospace,SFMono-Regular,Menlo,monospace;text-transform:uppercase;letter-spacing:.14em;color:color-mix(in srgb,var(--c) 70%,#fff)}
       .ask .why{margin:4px 0 12px}
       .ask .row{display:flex;gap:8px;justify-content:flex-end}
-      .ask button{font:600 13px system-ui,sans-serif;border-radius:8px;padding:7px 12px;cursor:pointer;border:1px solid #444;background:#262422;color:#fff}
-      .ask button.go{background:var(--c);border-color:var(--c)}
+      .ask button{font:600 13px system-ui,-apple-system,"Segoe UI",sans-serif;border-radius:8px;padding:7px 12px;cursor:pointer;border:1px solid #333;background:#141418;color:#f4f4f6}
+      .ask button.go{background:color-mix(in srgb,var(--c) 82%,#000);border-color:color-mix(in srgb,var(--c) 82%,#000);color:#fff}
     </style>
     <div class="root"><div class="glow"></div><div class="hl"></div>
       <div class="cur"><svg width="22" height="24" viewBox="0 0 22 24"><path d="M2 2l7.5 19 2.6-7.9L20 10.6z" fill="var(--c)" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/></svg><div class="tag"></div></div>

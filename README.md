@@ -1,4 +1,10 @@
+<p align="center">
+  <img src="docs/brand/banner.png" alt="Superficial Control by LYSIU: any agent harness and any model can drive your real browser, with every action shown on screen." width="100%">
+</p>
+
 # Superficial Control
+
+**Any agent, any model, your real browser. Every action on screen.** · by [LYSIU](https://lysiu.com)
 
 A Chrome extension that lets **any agent harness** (Claude Code, Codex CLI, OpenCode, Gemini CLI, Cursor, scripts) and **any LLM** drive your real browser, with every action shown on screen as it happens: a glowing border, a cursor that glides to the target, the element highlighted, a click ripple and a status pill.
 
@@ -196,3 +202,7 @@ Playwright MCP 0.0.86 no longer puts the snapshot inline on navigate; it writes 
 That separates the effect of the design from the effect of the model. It needs an OpenAI-compatible endpoint (`SC_LLM_BASE`, `SC_LLM_KEY`, `SC_LLM_MODEL`). So far the streaming path is verified only against a mock streaming model: the first action came at 0.1 s of a 0.5 s stream, and one call produced five form actions.
 
 The older run, before page listings were returned after actions, is in `bench/results/harness-haiku-2026-12-09-v1.json`.
+
+## Brand
+
+Superficial Control is a LYSIU project. The icon, palette, type and banner sources live in [`docs/brand/`](docs/brand/README.md).

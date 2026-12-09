@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128" role="img" aria-labelledby="t">
+  <title id="t">Superficial Control: a cursor inside the agent focus ring</title>
+  <defs>
+    <!-- Tile: LYSIU near-black surface with a restrained upper-left lift -->
+    <linearGradient id="tile" x1="8" y1="8" x2="120" y2="120" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#1c1c26"/><stop offset="1" stop-color="#050507"/>
+    </linearGradient>
+    <!-- Cursor: the LYSIU "Folded silver" gradient (lysiu.com favicon.svg) -->
+    <linearGradient id="silver" x1="44" y1="38" x2="92" y2="100" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#f5f6f7"/><stop offset=".55" stop-color="#d7dce1"/><stop offset="1" stop-color="#8c97a3"/>
+    </linearGradient>
+    <filter id="glow" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="4.5"/></filter>
+    <filter id="lift" x="-30%" y="-30%" width="160%" height="170%" color-interpolation-filters="sRGB">
+      <feDropShadow dx="0" dy="3" stdDeviation="3" flood-color="#2a1660" flood-opacity=".55"/>
+    </filter>
+  </defs>
+  <rect x="8" y="8" width="112" height="112" rx="26" fill="url(#tile)"/>
+  <rect x="8.5" y="8.5" width="111" height="111" rx="25.5" fill="none" stroke="#ffffff" stroke-opacity=".08"/>
+  <!-- Focus ring: the on-page glow border, in the LYSIU accent -->
+  <rect x="25" y="25" width="78" height="78" rx="17" fill="none" stroke="#8958FE" stroke-width="7" filter="url(#glow)" opacity=".85"/>
+  <rect x="25" y="25" width="78" height="78" rx="17" fill="none" stroke="#8958FE" stroke-width="5"/>
+  <!-- Cursor: the same arrow the overlay draws on the page -->
+  <path filter="url(#lift)" fill="url(#silver)" stroke="#f4f4f6" stroke-width="2.5" stroke-linejoin="round"
+        d="M47 43 L67.6 95.3 L74.8 73.5 L96.5 66.7 Z"/>
+</svg>
