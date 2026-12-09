@@ -15,10 +15,22 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 const withTimeout = (p, ms) => Promise.race([p, sleep(ms)]);
 
 chrome.debugger.onDetach.addListener(src => attached.delete(src.tabId));
-chrome.tabs.onRemoved.addListener(id => { attached.delete(id); lastPos.delete(id); refFloor.delete(id); });
+chrome.tabs.onRemoved.addListener(id => { attached.delete(id); lastPos.delete(id); refFloor.delete(id); notes.delete(id); });
+// Notes for the next tool result in a tab (dialogs handled, popups opened, ...).
+export const notes = new Map();   // tabId -> string[]
+export function note(tabId, msg) { (notes.get(tabId) || notes.set(tabId, []).get(tabId)).push(msg); }
+
 chrome.debugger.onEvent.addListener((src, method, params) => {
   const st = attached.get(src.tabId);
   if (!st) return;
+  // A JS dialog blocks the page (and any pending input) until answered, so answer it immediately
+  // and tell the model. alert/confirm/beforeunload are accepted; prompt is dismissed (no text to give).
+  // A permission layer should gate confirm() before this ships.
+  if (method === 'Page.javascriptDialogOpening') {
+    const accept = params.type !== 'prompt';
+    cdp(src.tabId, 'Page.handleJavaScriptDialog', { accept }).catch(() => {});
+    note(src.tabId, `A ${params.type} dialog appeared: "${params.message}" — ${accept ? 'accepted' : 'dismissed'}.`);
+  }
   if (method === 'Page.frameStartedLoading' && params.frameId === st.mainFrame) st.loading = true;
   if (method === 'Page.frameStoppedLoading' && params.frameId === st.mainFrame) {
     st.loading = false;

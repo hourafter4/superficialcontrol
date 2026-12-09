@@ -56,8 +56,12 @@ const TOOLS = {
     },
   },
   tabs_context: {
-    description: 'List the tabs this session owns (* marks the current one). Sessions cannot see or touch other sessions\' tabs or the user\'s other tabs.',
+    description: 'List the tabs this session owns (* marks the current one). Pass tabId to any tool to switch tabs. Links that open a new tab join this session automatically. Sessions cannot see or touch other sessions\' tabs or the user\'s other tabs.',
     inputSchema: {},
+  },
+  tabs_close: {
+    description: 'Close one of this session\'s tabs.',
+    inputSchema: { tabId: z.number().int() },
   },
   tabs_create: {
     description: 'Open a new tab in this session\'s tab group and make it current.',

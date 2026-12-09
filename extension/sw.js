@@ -1,6 +1,6 @@
 // Service worker: sessions, tab ownership, and the two ways in —
 // the native bridge (external harnesses via MCP/CLI) and the side panel (built-in agent).
-import { tools } from './tools.js';
+import { tools, notes, note } from './tools.js';
 
 const HOST = 'com.superficialcontrol.bridge';
 const COLORS = [['#ff7a3d', 'orange'], ['#3d8bff', 'blue'], ['#22b573', 'green'], ['#b04dff', 'purple'], ['#e0457b', 'pink']];
@@ -18,6 +18,17 @@ function session(id, label) {
   }
   return s;
 }
+
+// Links with target=_blank and window.open() land in the opener's session and become its current tab.
+chrome.tabs.onCreated.addListener(async tab => {
+  if (tab.openerTabId == null) return;
+  for (const s of sessions.values()) {
+    if (!s.tabs.has(tab.openerTabId)) continue;
+    await adopt(s, tab.id);
+    note(tab.openerTabId, `The page opened a new tab (tabId=${tab.id}); it is now this session's current tab.`);
+    return;
+  }
+});
 
 chrome.tabs.onRemoved.addListener(tabId => {
   for (const s of sessions.values()) {
@@ -63,6 +74,11 @@ async function dispatch(s, name, args = {}) {
     const id = await newTab(s, args.url);
     return `Created tabId=${id}`;
   }
+  if (name === 'tabs_close') {
+    if (!s.tabs.has(args.tabId)) throw new Error(`tab ${args.tabId} is not in this session`);
+    await chrome.tabs.remove(args.tabId);
+    return `Closed tabId=${args.tabId}. Current tab: ${s.tabId ?? 'none'}`;
+  }
   if (name === 'browser_batch') {
     const lines = [];
     const actions = args.actions || [];
@@ -81,7 +97,13 @@ async function dispatch(s, name, args = {}) {
   }
   const fn = tools[name];
   if (!fn) throw new Error(`unknown tool "${name}"`);
-  return fn(await resolveTab(s, args), args, s);
+  const tabId = await resolveTab(s, args);
+  const r = await fn(tabId, args, s);
+  await new Promise(res => setTimeout(res, 50));            // let tabs.onCreated land for popups
+  const extra = [...(notes.get(tabId) || []), ...(s.tabId !== tabId ? notes.get(s.tabId) || [] : [])];
+  notes.delete(tabId);
+  if (!extra.length) return r;
+  return typeof r === 'string' ? `${r}\n${extra.join('\n')}` : { ...r, text: `${r.text}\n${extra.join('\n')}` };
 }
 
 // For harness calls, actions that can change the page return the fresh listing too,

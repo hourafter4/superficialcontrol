@@ -119,3 +119,26 @@ test('page-changing actions return a viewport listing; read_page has everything'
   const clicked = text(await A.call('computer', { action: 'key', text: 'Tab' }));
   assert.match(clicked, /Page now:/);
 });
+
+test('JS dialogs are answered and reported instead of freezing the tab', async () => {
+  await A.call('navigate', { url: `${base}/extras.html` });
+  const tree = text(await A.call('read_page', {}));
+  const c = text(await A.call('computer', { action: 'left_click', ref: ref(tree, /button "Delete"/) }));
+  assert.match(c, /confirm dialog appeared: "Delete everything\?" — accepted/);
+  const a = text(await A.call('computer', { action: 'left_click', ref: ref(tree, /button "Say hi"/) }));
+  assert.match(a, /alert dialog appeared: "hello"/);
+  assert.match(text(await A.call('get_page_text', {})), /alerted/);
+});
+
+test('links that open a new tab join the session and become current; tabs_close works', async () => {
+  await A.call('navigate', { url: `${base}/extras.html` });
+  const tree = text(await A.call('read_page', {}));
+  const c = text(await A.call('computer', { action: 'left_click', ref: ref(tree, /link "Open Anvil in new tab"/) }));
+  assert.match(c, /opened a new tab \(tabId=(\d+)\)/);
+  const newId = Number(c.match(/tabId=(\d+)/)[1]);
+  assert.match(text(await A.call('get_page_text', {})), /Anvil[\s\S]*\$35\.00|\$35\.00/);
+  const ctxA = text(await A.call('tabs_context', {}));
+  assert.match(ctxA, new RegExp(`\\* tabId=${newId}`));
+  assert.match(text(await A.call('tabs_close', { tabId: newId })), new RegExp(`Closed tabId=${newId}`));
+  assert.doesNotMatch(text(await A.call('tabs_context', {})), new RegExp(`tabId=${newId}`));
+});
