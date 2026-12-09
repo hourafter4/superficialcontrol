@@ -1,0 +1,12 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Signup form</title>
+<style>body{font:16px system-ui;margin:40px;max-width:560px}label{display:block;margin:14px 0 4px}input,select{font:inherit;padding:6px;width:100%}button{margin-top:18px;padding:8px 16px;font:inherit}</style></head>
+<body><h1>Sign up</h1>
+<form action="/result.html" method="get">
+  <label for="name">Name</label><input id="name" name="name">
+  <label for="email">Email</label><input id="email" name="email" type="email" placeholder="you@example.com">
+  <label for="plan">Plan</label><select id="plan" name="plan"><option value="free">Free</option><option value="pro">Pro</option><option value="team">Team</option></select>
+  <label><input type="checkbox" name="news" value="yes"> Send me news</label>
+  <button type="submit">Create account</button>
+</form>
+<p style="margin-top:900px"><a href="/list.html">Browse the catalogue</a></p>
+</body></html>

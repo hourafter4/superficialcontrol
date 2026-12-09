@@ -1,0 +1,100 @@
+// End-to-end: real Chromium + extension + native host + socket client, against local fixture pages.
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+
+const SC_HOME = '/private/tmp/claude-501/sc-e2e';
+fs.rmSync(SC_HOME, { recursive: true, force: true });
+process.env.SC_HOME = SC_HOME;
+const { launch } = await import('./launch.js');
+const { serve } = await import('./server.js');
+const { BrowserClient } = await import('../bridge/client.js');
+
+let ctx, srv, base, A, B;
+const text = c => c.filter(x => x.type === 'text').map(x => x.text).join('\n');
+const ref = (tree, re) => {
+  const line = tree.split('\n').find(l => re.test(l));
+  assert.ok(line, `no line matching ${re} in:\n${tree}`);
+  return line.match(/\[(ref_\d+)\]/)[1];
+};
+
+before(async () => {
+  ({ srv, base } = await serve());
+  ({ ctx } = await launch({ scHome: SC_HOME, profile: '.profiles/e2e' }));
+  for (let i = 0; i < 50 && !(fs.existsSync(`${SC_HOME}/run`) && fs.readdirSync(`${SC_HOME}/run`).length); i++) await new Promise(r => setTimeout(r, 100));
+  A = new BrowserClient('harness-A');
+  B = new BrowserClient('harness-B');
+});
+after(async () => { A?.close(); B?.close(); await ctx?.close(); srv?.close(); });
+
+test('navigate + read_page returns refs with labels and state', async () => {
+  assert.match(text(await A.call('navigate', { url: `${base}/form.html` })), /Signup form/);
+  const tree = text(await A.call('read_page', {}));
+  assert.match(tree, /heading "Sign up" \[ref_\d+\] level=1/);
+  assert.match(tree, /textbox "Email" \[ref_\d+\]/);
+  assert.match(tree, /combobox "Plan" \[ref_\d+\] value="Free"/);
+  assert.match(tree, /button "Create account" \[ref_\d+\]/);
+});
+
+test('browser_batch fills and submits a form with trusted input', async () => {
+  const tree = text(await A.call('read_page', {}));
+  const out = text(await A.call('browser_batch', { actions: [
+    { tool: 'computer', args: { action: 'type', ref: ref(tree, /textbox "Name"/), text: 'Ada Lovelace' } },
+    { tool: 'computer', args: { action: 'type', ref: ref(tree, /textbox "Email"/), text: 'ada@example.com' } },
+    { tool: 'form_input', args: { ref: ref(tree, /combobox "Plan"/), value: 'Pro' } },
+    { tool: 'form_input', args: { ref: ref(tree, /checkbox/), value: true } },
+    { tool: 'computer', args: { action: 'left_click', ref: ref(tree, /button "Create account"/) } },
+  ] }));
+  assert.match(out, /5\. computer left_click: Clicked .*Page changed: Account created/);
+  const page = text(await A.call('get_page_text', {}));
+  assert.match(page, /name=Ada Lovelace/);
+  assert.match(page, /email=ada@example.com/);
+  assert.match(page, /plan=pro/);
+  assert.match(page, /news=yes/);
+});
+
+test('refs go stale after navigation, with a clear error', async () => {
+  await A.call('navigate', { url: `${base}/form.html` });
+  const r = ref(text(await A.call('read_page', {})), /textbox "Name"/);
+  await A.call('navigate', { url: `${base}/list.html` });
+  await assert.rejects(A.call('computer', { action: 'left_click', ref: r }), /stale or not found/);
+});
+
+test('batch stops at the first failure and says what did not run', async () => {
+  const out = text(await A.call('browser_batch', { actions: [
+    { tool: 'computer', args: { action: 'scroll', scroll_direction: 'down' } },
+    { tool: 'computer', args: { action: 'left_click', ref: 'ref_9999' } },
+    { tool: 'navigate', args: { url: `${base}/form.html` } },
+  ] }));
+  assert.match(out, /1\. computer scroll: Scrolled down/);
+  assert.match(out, /2\. computer left_click: FAILED/);
+  assert.match(out, /Stopped; 1 later action\(s\) not run/);
+});
+
+test('keyboard: type into search and press Enter', async () => {
+  await A.call('navigate', { url: `${base}/list.html` });
+  const tree = text(await A.call('read_page', {}));
+  assert.doesNotMatch(tree, /Lathe/);
+  await A.call('computer', { action: 'type', ref: ref(tree, /searchbox "Search products"/), text: 'la' });
+  await A.call('computer', { action: 'key', text: 'Enter' });
+  assert.match(text(await A.call('read_page', {})), /link "Lathe"/);
+});
+
+test('screenshot is a viewport-sized JPEG in CSS pixels', async () => {
+  const c = await A.call('computer', { action: 'screenshot' });
+  const img = c.find(x => x.type === 'image');
+  assert.equal(img.mimeType, 'image/jpeg');
+  const buf = Buffer.from(img.data, 'base64');
+  let i = 2;                                   // find SOF0/SOF2 marker for real pixel size
+  while (i < buf.length && !(buf[i] === 0xff && (buf[i + 1] === 0xc0 || buf[i + 1] === 0xc2))) i++;
+  const h = buf.readUInt16BE(i + 5), w = buf.readUInt16BE(i + 7);
+  assert.match(text(c), new RegExp(`Screenshot ${w}x${h}`));
+  assert.ok(w >= 1200 && w <= 1300, `width ${w}`);
+});
+
+test('sessions cannot touch each other\'s tabs', async () => {
+  const ctxA = text(await A.call('tabs_context', {}));
+  const tabId = Number(ctxA.match(/tabId=(\d+)/)[1]);
+  await assert.rejects(B.call('read_page', { tabId }), /not in this session/);
+  assert.match(text(await B.call('tabs_context', {})), /No tabs yet/);
+});
