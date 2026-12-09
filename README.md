@@ -148,14 +148,13 @@ Each line runs as soon as it arrives. A failed command stops the rest of the bat
 
 ## How it compares
 
-| | Superficial Control | Claude in Chrome | Playwright MCP | [fastbrowse](https://lysiu.com) |
-|---|---|---|---|---|
-| Browser | your Chrome profile | your Chrome profile | its own browser | its own browser (or CDP) |
-| Who decides each step | the harness's own model, or any model in the panel | Claude | the harness's model | its planner, with Jev checking each step |
-| Works with | any MCP harness, CLI, any model | Claude only | any MCP harness | its app, CLI or MCP; needs Jev and planner keys |
-| Shows actions on screen | yes, coloured per agent | yes | no | yes, in its own app |
-| Hands over for sign-in and CAPTCHA | yes (`request_user`) | yes | no | yes |
-| Saves reusable workflows | no | shortcuts | no | yes (teach mode) |
+| | Superficial Control | Claude in Chrome | Playwright MCP |
+|---|---|---|---|
+| Browser | your Chrome profile | your Chrome profile | its own browser |
+| Who decides each step | the harness's own model, or any model in the panel | Claude | the harness's model |
+| Works with | any MCP harness, CLI, any model | Claude only | any MCP harness |
+| Shows actions on screen | yes, coloured per agent | yes | no |
+| Hands over for sign-in and CAPTCHA | yes (`request_user`) | yes | no |
 
 ## Evaluation
 
@@ -188,7 +187,7 @@ Everything below was measured on 2026-12-09, unless noted.
 
   When a harness drives, its own loop sets the pace.
 
-A larger, server-verified comparison is in `bench/eval/`. It runs on fastbrowse's evaluation tasks: fastbrowse, Playwright MCP and Superficial Control on the same model, plus a matrix of harnesses × models. Its results will be linked here.
+A larger comparison, scored by each task site's own server rather than the agent's word, is in progress. It covers Playwright MCP and Superficial Control on the same model, plus a matrix of harnesses × models (runners in `bench/eval/`). Its results will be linked here.
 
 ## Security and limits
 
@@ -221,7 +220,7 @@ Superficial Control lets software act in your signed-in browser. Treat it accord
 | `scripts/chrome-demo.js` | Opens a visible Google Chrome in a separate profile with the extension loaded |
 | `scripts/capability-check.js` | The real-site check |
 | `scripts/demo-video.js` | Records `docs/demo.gif` |
-| `bench/` | Harness benchmark, panel benchmark, runners for the fastbrowse evaluation |
+| `bench/` | Harness benchmark, panel benchmark, evaluation runners |
 | `docs/brand/` | Icon, banner and brand sheet |
 | `reports/`, `research_notes/` | The research this started from |
 
