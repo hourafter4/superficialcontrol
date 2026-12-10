@@ -1,6 +1,6 @@
 # Chrome Web Store review answers
 
-Paste these into the item's **Privacy practices** tab (and **Test instructions**). They match `extension/manifest.json` as of version 0.1.1 (permissions: alarms, notifications, debugger, tabs, tabGroups, scripting, sidePanel, nativeMessaging, storage; host permission <all_urls>). If a permission is added or removed, update this file before submitting.
+Paste these into the item's **Privacy practices** tab (and **Test instructions**). They match `extension/manifest.json` as of version 0.1.2 (permissions: alarms, notifications, debugger, tabs, tabGroups, scripting, sidePanel, nativeMessaging, storage; host permission <all_urls>). If a permission is added or removed, update this file before submitting.
 
 ## Single purpose
 
@@ -37,7 +37,7 @@ Each agent works in its own tabs. The extension creates tabs for agents (chrome.
 ### tabGroups
 
 ```
-Every agent gets its own coloured tab group, titled with the agent's name (chrome.tabGroups.update), so the user can see at a glance which tabs which agent is using. The group colour matches the glow and cursor drawn on the page.
+Every agent gets its own coloured tab group, titled with the agent's name and task (chrome.tabGroups.update), so the user can see at a glance which tabs which agent is using. A new group is placed at the left of the tab strip (chrome.tabGroups.move), and tabs opened by the user or another program are kept out of it. The group colour matches the glow and cursor drawn on the page.
 ```
 
 ### sidePanel

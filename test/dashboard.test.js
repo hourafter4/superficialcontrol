@@ -60,3 +60,28 @@ test('a pending request_user shows as Waiting for you, with a button to the tab'
   await pending;
   await panel.locator('.sess.idle', { hasText: 'Claude Code' }).waitFor({ timeout: 5000 });
 });
+
+test('cards show harness, model, task, project and how the agent connects, numbered like the tab groups', async () => {
+  const open = [];
+  const add = async (name, who, args) => { const c = new BrowserClient(name, undefined, who); open.push(c); await c.call('navigate', { url: `${base}/form.html`, ...args }); };
+  try {
+    await A.call('navigate', { url: `${base}/form.html`, task: 'Compare <b>desks</b>', model: 'claude-opus-5-5' });
+    assert.equal(await card().locator('.task').innerText(), 'Compare <b>desks</b>');
+    await add('Cursor', { via: 'mcp', project: 'shop', model: 'from-env' }, { task: 'Compare desks', model: 'gpt-6' });
+    await add('Cursor', { via: 'cli', project: 'shop' }, { task: 'Compare desks' });
+    await add('OpenCode', { via: 'mcp', project: 'shop' });
+    await add('Codex');
+    await panel.locator('.sess', { hasText: 'Codex' }).waitFor({ timeout: 5000 });
+    const lines = await panel.locator('.sess').evaluateAll(l => l.slice(1).map(c => ['name', 'task', 'model', 'from'].map(k => c.querySelector(`.${k}`)?.innerText ?? null)));
+    assert.deepEqual(lines, [
+      ['Cursor', 'Compare desks', 'gpt-6', 'shop · MCP'],
+      ['Cursor', 'Compare desks 2', null, 'model not reported · shop · CLI'],
+      ['OpenCode', null, null, 'model not reported · shop · MCP'],
+      ['Codex', null, null, 'model not reported'],
+    ]);
+    const titles = await sw.evaluate(async () => (await chrome.tabGroups.query({})).map(g => g.title));
+    for (const t of ['Cursor · Compare desks', 'Cursor · Compare desks 2', 'OpenCode · shop', 'Codex']) assert.ok(titles.includes(t), `${t} in ${titles}`);
+    await panel.setViewportSize({ width: 320, height: 720 });
+    assert.equal(await panel.evaluate(() => Math.max(...[document.documentElement, document.getElementById('agents')].map(e => e.scrollWidth - e.clientWidth))), 0);
+  } finally { for (const c of open) c.close(); }
+});

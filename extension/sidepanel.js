@@ -45,6 +45,7 @@ $('addModel').onclick = () => { $('settings').hidden = false; $('baseUrl').focus
 // ---------- Agents view ----------
 // Titles, URLs, labels and activity come from pages and agents: every node is built with textContent.
 const STATE = { working: 'Working', waiting: 'Waiting for you', paused: 'Paused', idle: 'Idle' };
+const VIA = { mcp: 'MCP', cli: 'CLI' };
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 const ago = t => { const s = Math.max(0, Math.round((Date.now() - t) / 1000)); return s < 60 ? `${s} s ago` : s < 3600 ? `${Math.floor(s / 60)} min ago` : `${Math.floor(s / 3600)} h ago`; };
 const hostOf = url => { try { return new URL(url).host || url; } catch { return url || ''; } };
@@ -53,9 +54,18 @@ const focusTab = (id, windowId) => { chrome.tabs.update(id, { active: true }); c
 function sessionCard(s) {
   const c = el('article', `sess ${s.state}`);
   c.style.setProperty('--c', s.color);
+  // The title is the tab group's: "harness · task" (or project), numbered when two agents would look the same.
+  const what = s.title.startsWith(`${s.label} · `) ? s.title.slice(s.label.length + 3) : '';
   const head = el('div', 'head');
-  head.append(el('span', 'dot'), el('span', 'name', s.panel ? `Built-in agent · ${s.label}` : s.label), el('span', 'badge', STATE[s.state] || s.state));
+  head.append(el('span', 'dot'), el('span', 'name', s.panel ? `Built-in agent · ${s.label}` : what ? s.label : s.title), el('span', 'badge', STATE[s.state] || s.state));
   c.append(head);
+  if (!s.panel) {                              // the built-in agent's model is in its name
+    if (s.task) head.append(el('span', 'task', what));
+    const who = el('span', 'who');
+    if (s.model) who.append(el('span', 'model', s.model));
+    who.append(el('span', 'from', [!s.model && 'model not reported', s.task ? s.project : what, VIA[s.via]].filter(Boolean).join(' · ')));
+    head.append(who);
+  }
   if (s.activity) c.append(el('p', 'activity', s.activity));
   if (s.error) c.append(el('p', 'err', s.error));
   const row = el('div', 'row');

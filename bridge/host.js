@@ -51,7 +51,7 @@ function fromChrome(msg) {
 const server = net.createServer(sock => {
   // A connection is its own session unless the client names one (the CLI does, so one-shot calls share tabs).
   let session = `c${++cid}`, named = false;
-  let name = session, buf = '';
+  let name = session, who, buf = '';
   sock.on('data', d => {
     buf += d;
     let i;
@@ -61,12 +61,13 @@ const server = net.createServer(sock => {
       const m = JSON.parse(line);
       if (m.hello) {
         name = m.hello.name || name;
+        who = m.hello.who;                              // absent from older clients
         if (m.hello.session) { session = `n:${m.hello.session}`; named = true; }
         continue;
       }
       const id = ++gid;
       pending.set(id, { sock, id: m.id });
-      toChrome({ id, session, name, tool: m.tool, args: m.args || {} });
+      toChrome({ id, session, name, who, tool: m.tool, args: m.args || {} });
     }
   });
   sock.on('close', () => {

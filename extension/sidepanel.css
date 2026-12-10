@@ -134,9 +134,13 @@ button.link:hover { text-decoration: underline; }
 .quiet code { word-break: break-word; }
 .sess { --c: var(--accent); min-width: 0; display: grid; gap: 7px; padding: 11px 12px 10px; background: var(--card); border: 1px solid var(--line); border-radius: var(--r); }
 .sess.waiting { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-bg); }
-.sess .head { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.sess .head { display: flex; flex-wrap: wrap; align-items: center; gap: 3px 8px; min-width: 0; }
 .sess .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--c); flex: none; }
 .sess .name { flex: 1; min-width: 0; font-weight: 600; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sess .task, .sess .who { flex: 1 0 100%; min-width: 0; padding-left: 17px; overflow-wrap: anywhere; }
+.sess .task { font-size: 12.5px; line-height: 1.4; }
+.sess .who { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; color: var(--faint); font: 400 10px/1.4 var(--mono); }
+.sess .model { max-width: 100%; padding: 0 5px; border-radius: 5px; background: var(--code); color: var(--fg); }
 .sess .badge { flex: none; padding: 2px 7px; border-radius: 999px; border: 1px solid var(--line); color: var(--faint); font: 400 9.5px/1.4 var(--mono); letter-spacing: .08em; text-transform: uppercase; }
 .sess.working .badge { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 40%, transparent); }
 .sess.waiting .badge { color: #fff; background: var(--accent-ink); border-color: var(--accent-ink); }

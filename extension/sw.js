@@ -4,7 +4,7 @@ import { tools, notes, note, call, ov, pageOpenedTab } from './tools.js';
 
 const HOST = 'com.superficialcontrol.bridge';
 const COLORS = [['#8958FE', 'purple'], ['#0E9AC8', 'cyan'], ['#E11D48', 'red'], ['#16A34A', 'green'], ['#F25C2A', 'orange']];
-const sessions = new Map();   // id -> { id, label, color, groupColor, tabs:Set, tabId }
+const sessions = new Map();   // id -> { id, label, title, color, groupColor, tabs:Set, tabId, groupId }
 let colorIdx = 0;
 
 chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true }).catch(() => {});
@@ -13,24 +13,59 @@ function session(id, label) {
   let s = sessions.get(id);
   if (!s) {
     const [color, groupColor] = COLORS[colorIdx++ % COLORS.length];
-    s = { id, label: label || id, color, groupColor, tabs: new Set(), tabId: null,
+    s = { id, label: clean(label, 40) || id, color, groupColor, tabs: new Set(), tabId: null, who: {}, said: {}, title: '',
       busy: 0, actions: 0, activity: '', activityAt: 0, error: null, stopped: false, since: Date.now() };
     sessions.set(id, s);
   }
   return s;
 }
 
+// What an agent says about itself: `who` comes from the bridge, `said` from its own tool arguments (which win).
+// Untrusted text: one line, capped, and only ever shown with textContent or as a group title.
+const clean = (v, max) => typeof v === 'string' ? [...v.replace(/[\s\p{C}]+/gu, ' ').trim()].slice(0, max).join('').trim() : '';
+function learn(into, v) {
+  for (const [k, max] of [['task', 40], ['model', 60], ['project', 40]]) into[k] = clean(v[k], max) || into[k];
+}
+const known = (s, k) => s.said[k] || s.who[k] || '';
+const live = s => s.tabs.size > 0 || s.busy > 0;
+
+// Title of the session's tab group and panel card: "Claude Code · Compare desks", numbered when two would look the same.
+function retitle(s) {
+  const what = known(s, 'task') || known(s, 'project');
+  const base = what ? `${s.label} · ${what}` : s.label;
+  const taken = new Set([...sessions.values()].filter(o => o !== s && live(o)).map(o => o.title));
+  if (s.base === base && !taken.has(s.title)) return;
+  s.base = s.title = base;
+  for (let n = 2; taken.has(s.title); n++) s.title = `${base} ${n}`;
+  if (s.groupId) chrome.tabGroups.update(s.groupId, { title: s.title }).catch(() => {});
+}
+
+const outsiders = new Set();   // tabIds created in the last second that aren't an agent's
+
 // Links with target=_blank and window.open() land in the opener's session and become its current tab.
+// Any other tab that appears inside an agent's group is moved out of it.
 chrome.tabs.onCreated.addListener(async tab => {
-  if (tab.openerTabId == null) return;
-  for (const s of sessions.values()) {
-    if (!s.tabs.has(tab.openerTabId)) continue;
-    if (!await pageOpenedTab(tab.openerTabId)) return;   // opened by the user or another program: not ours
+  const s = [...sessions.values()].find(x => x.tabs.has(tab.openerTabId));
+  if (s && await pageOpenedTab(tab.openerTabId)) {       // else opened by the user or another program: not ours
     await adopt(s, tab.id);
     note(tab.openerTabId, `The page opened a new tab (tabId=${tab.id}); it is now this session's current tab.`);
     return;
   }
+  outsiders.add(tab.id);
+  setTimeout(() => outsiders.delete(tab.id), 1000);
+  eject(tab.id);
 });
+// Chrome can assign the group just after creation. Later changes are the user dragging a tab in: those stay.
+chrome.tabs.onUpdated.addListener((tabId, info) => { if (info.groupId != null && outsiders.has(tabId)) eject(tabId); });
+
+// An agent's own new tab can't be lost here: ungroup() is only sent before adopt() has claimed the tab, and adopt() groups it after.
+async function eject(tabId) {
+  try {
+    const { groupId } = await chrome.tabs.get(tabId);
+    const all = [...sessions.values()];
+    if (all.some(s => s.groupId === groupId) && !all.some(s => s.tabs.has(tabId))) await chrome.tabs.ungroup(tabId);
+  } catch { /* closed meanwhile, or the user is dragging tabs */ }
+}
 
 chrome.tabs.onRemoved.addListener(tabId => {
   const a = asks.get(tabId);
@@ -41,14 +76,25 @@ chrome.tabs.onRemoved.addListener(tabId => {
   }
 });
 
-async function adopt(s, tabId) {
+function adopt(s, tabId) {
   s.tabs.add(tabId);
   s.tabId = tabId;
+  return s.grouping = (s.grouping || Promise.resolve()).then(() => group(s, tabId));   // one at a time: parallel calls share one group
+}
+
+async function group(s, tabId) {
   try {
-    const groupId = await chrome.tabs.group({ tabIds: [tabId], ...(s.groupId ? { groupId: s.groupId } : {}) });
-    s.groupId = groupId;
-    await chrome.tabGroups.update(groupId, { title: s.label, color: s.groupColor });
-  } catch { s.groupId = undefined; }
+    if (s.groupId && await chrome.tabGroups.get(s.groupId).catch(() => null)) {
+      await chrome.tabs.group({ tabIds: [tabId], groupId: s.groupId });
+      return;
+    }
+    const { windowId } = await chrome.tabs.get(tabId);   // without it Chrome uses the focused window, even a popup
+    s.groupId = await chrome.tabs.group({ tabIds: [tabId], createProperties: { windowId } });
+    await chrome.tabGroups.update(s.groupId, { title: s.title, color: s.groupColor });
+    // A new group starts at the far left, after pinned tabs. After that its place is the user's to choose.
+    const pinned = await chrome.tabs.query({ windowId, pinned: true });
+    await chrome.tabGroups.move(s.groupId, { index: pinned.length });
+  } catch { /* popup windows have no groups, and Chrome refuses while the user drags tabs: work on without */ }
 }
 
 async function newTab(s, url = 'about:blank') {
@@ -181,6 +227,8 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
 async function dispatch(s, name, args = {}) {
   if (s.stopped && name !== 'tabs_context') throw new Error(`The user paused ${s.label} in the browser's side panel. Stop and tell the user; they can resume it there.`);
   s.busy++;
+  if (name === 'navigate' || name === 'tabs_create') learn(s.said, { task: args.task, model: args.model });
+  retitle(s);
   try {
     const r = await dispatchTool(s, name, args);
     s.error = null;
@@ -268,6 +316,7 @@ function connect() {
     if (msg.type === 'hello') { bridge.connected = true; bridge.error = null; return; }
     if (msg.type === 'session_end') { sessions.delete(msg.session); return; }
     const s = session(msg.session, msg.name);
+    if (msg.who) { learn(s.who, msg.who); s.who.via = msg.who.via || s.who.via; }
     try {
       const r = await dispatch(s, msg.tool, msg.args);
       port?.postMessage({ id: msg.id, content: toContent(await withPage(s, msg.tool, msg.args || {}, r)) });
@@ -294,16 +343,16 @@ async function sessionInfo(s) {
     .map(t => ({ id: t.id, windowId: t.windowId, title: t.title, url: t.url, icon: t.favIconUrl, current: t.id === s.tabId, loading: t.status === 'loading' }));
   const state = ask || perm ? 'waiting' : s.stopped ? 'paused' : s.busy ? 'working' : 'idle';
   const activity = ask ? `Waiting for you: ${ask.why}` : perm ? `Waiting for you to allow ${perm.host}` : s.activity;
-  return { id: s.id, label: s.label, color: s.color, panel: s.id === 'panel', state, activity, activityAt: s.activityAt,
+  return { id: s.id, label: s.label, title: s.title, task: known(s, 'task'), project: known(s, 'project'),
+    model: s.id === 'panel' ? s.label : known(s, 'model'), via: s.who.via, color: s.color, panel: s.id === 'panel', state, activity, activityAt: s.activityAt,
     actions: s.actions, error: s.error, since: s.since, paused: s.stopped, tabs, waitTab: ask ? [...asks].find(([, a]) => a === ask)[0] : null, permWindow: perm?.windowId ?? null };
 }
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   if (!['bridge', 'session-pause'].includes(msg?.sc) || sender.id !== chrome.runtime.id || !sender.url?.startsWith(`chrome-extension://${chrome.runtime.id}/`)) return;
   if (msg.sc === 'session-pause') { const s = sessions.get(msg.id); if (s) s.stopped = !!msg.pause; reply(true); return; }
   (async () => {
-    const live = [...sessions.values()].filter(s => s.tabs.size || s.busy);
-    const list = (await Promise.all(live.map(sessionInfo))).filter(x => x.tabs.length || x.state !== 'idle');
-    reply({ ...bridge, agents: list.filter(x => !x.panel).map(x => x.label), sessions: list });
+    const list = (await Promise.all([...sessions.values()].filter(live).map(sessionInfo))).filter(x => x.tabs.length || x.state !== 'idle');
+    reply({ ...bridge, agents: [...new Set(list.filter(x => !x.panel).map(x => x.label))], sessions: list });
   })();
   return true;
 });

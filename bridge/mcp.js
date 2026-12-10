@@ -6,19 +6,25 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { z } from 'zod';
 import { BrowserClient } from './client.js';
+import { mcpName, who } from './identity.js';
 import { log } from './paths.js';
 
-const server = new McpServer({ name: 'superficial-control', version: '0.1.0' });
+const server = new McpServer({ name: 'superficial-control', version: '0.1.0' },
+  { instructions: 'On your first navigate or tabs_create call, also pass task and model, so the user can tell their agents apart.' });
 let client;
-const browser = () => client ??= new BrowserClient(process.env.SC_NAME || server.server.getClientVersion()?.name || 'mcp');
+const browser = () => client ??= new BrowserClient(process.env.SC_NAME || mcpName(server.server.getClientVersion()?.name || 'mcp'), undefined, who('mcp'));
 
 const tabId = z.number().int().optional().describe('Tab to act on (from tabs_context). Defaults to this session\'s current tab.');
+const about = {
+  task: z.string().optional().describe('First call: what you\'re doing in 2-4 words; names your tab group'),
+  model: z.string().optional().describe('First call: your model ID, e.g. claude-opus-5-5, if you know it; don\'t guess'),
+};
 const ACTIONS = ['left_click', 'double_click', 'triple_click', 'right_click', 'hover', 'left_click_drag', 'type', 'key', 'scroll', 'wait', 'screenshot'];
 
 const TOOLS = {
   navigate: {
     description: 'Open a URL in the session tab (or "back"/"forward"). Returns title, final URL and a listing of elements near the viewport (same format as read_page). Opens a new tab in this session\'s tab group on first use. The first time this session uses a site, the browser may ask the user to allow it; the call waits for their answer.',
-    inputSchema: { url: z.string(), tabId },
+    inputSchema: { url: z.string(), tabId, ...about },
   },
   read_page: {
     description: 'Read the page as an accessibility tree, one element per line: role "name" [ref_N] state. Use the ref_N handles with computer/form_input. Refs stay valid until the page navigates. filter "interactive" (default) lists controls and headings; "all" adds structure (lists, tables, landmarks).',
@@ -75,7 +81,7 @@ const TOOLS = {
   },
   tabs_create: {
     description: 'Open a new tab in this session\'s tab group and make it current.',
-    inputSchema: { url: z.string().optional() },
+    inputSchema: { url: z.string().optional(), ...about },
   },
 };
 

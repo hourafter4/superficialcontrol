@@ -5,8 +5,10 @@
 //   sc click ref_3          sc type ref_5 "hello"     sc key Enter
 //   sc screenshot out.jpg
 //   sc <tool> '<json args>' (any tool, raw)
+// Calls from one agent share tabs. SC_SESSION, SC_NAME, SC_MODEL and SC_TASK override or add to what is detected.
 import fs from 'node:fs';
 import { BrowserClient } from './client.js';
+import { identify, ancestors, who } from './identity.js';
 
 const [tool, ...rest] = process.argv.slice(2);
 if (!tool) { console.error('usage: sc <tool> [args]  (see header of bridge/cli.js)'); process.exit(2); }
@@ -25,7 +27,9 @@ let name = tool, args = {};
 if (rest[0]?.startsWith('{')) args = JSON.parse(rest[0]);
 else if (shorthand[tool]) [name, args] = shorthand[tool](rest);
 
-const client = new BrowserClient(process.env.SC_NAME || 'sc-cli', process.env.SC_SESSION || 'cli');
+const { SC_NAME, SC_SESSION } = process.env;
+const found = SC_NAME && SC_SESSION ? {} : identify(process.env, ancestors);
+const client = new BrowserClient(SC_NAME || found.name, SC_SESSION || found.session, who('cli'));
 try {
   const content = await client.call(name, args);
   for (const c of content) {

@@ -90,9 +90,26 @@ npm run setup               # registers the bridge with Chrome and adds "sc" to 
 | Codex CLI | `~/.codex/config.toml`: `[mcp_servers.sc]`, then `command = "node"` and `args = ["/path/to/superficialcontrol/bridge/mcp.js"]` |
 | OpenCode | `opencode.json`: `{ "mcp": { "sc": { "type": "local", "command": ["node", "/path/to/superficialcontrol/bridge/mcp.js"] } } }` |
 | Gemini CLI, omp, Cursor and other MCP clients | `{ "mcpServers": { "sc": { "command": "node", "args": ["/path/to/superficialcontrol/bridge/mcp.js"] } } }` in the client's MCP config (`.gemini/settings.json`, `.mcp.json`, …) |
-| Scripts, or agents without MCP | `node bridge/cli.js navigate\|read_page\|click\|type\|key\|scroll\|screenshot …`, or `node bridge/cli.js <tool> '<json args>'` for any tool. Set `SC_SESSION` to keep several calls in the same tab. |
+| Scripts, or agents without MCP | `node bridge/cli.js navigate\|read_page\|click\|type\|key\|scroll\|screenshot …`, or `node bridge/cli.js <tool> '<json args>'` for any tool. |
 
-Then ask your agent something like *"use the sc browser tools to find …"*. Each connection gets its own coloured tab group and cursor.
+Then ask your agent something like *"use the sc browser tools to find …"*. Each agent gets its own coloured tab group and cursor.
+
+### How agents are told apart
+
+- **MCP:** each connection is its own session. Its name comes from the client, for example "Claude Code" or "Cursor".
+- **CLI:** all calls from one agent share a session, so they stay in the same tabs. Two separate sessions, even of the same harness, get separate tabs. The CLI uses the session ID that Claude Code, Codex, OpenCode and omp give their shell commands. For other harnesses it uses the nearest harness process, then the terminal, so two agents in one Cursor window share tabs unless you set `SC_SESSION`.
+- **Project:** the name of the folder the agent works in. It is left out for your home folder and temporary folders.
+
+`navigate` and `tabs_create` take two optional arguments, meant for an agent's first call: `task` (2–4 words, shown as the tab group's name) and `model` (the agent's model ID). The bridge never guesses a model: if nobody reports it, it stays blank.
+
+You can also set these environment variables, for the CLI or the MCP server:
+
+| Variable | What it sets |
+|---|---|
+| `SC_SESSION` | The session (CLI only). Give subagents or parallel scripts different values to keep their tabs apart, or the same value to share tabs. |
+| `SC_NAME` | The name shown for the agent |
+| `SC_MODEL` | The model shown |
+| `SC_TASK` | The task shown |
 
 ### Use the side panel
 
@@ -135,7 +152,7 @@ The names follow Claude's published browser toolset, so prompts and skills writt
 
 | Tool | What it does |
 |---|---|
-| `navigate` | Open a URL, or `back` / `forward`. Returns the elements near the viewport. |
+| `navigate` | Open a URL, or `back` / `forward`. Returns the elements near the viewport. Optional `task` and `model` tell you who is driving. |
 | `read_page` | Every control, heading and (with `filter: "all"`) structure, one per line with a `ref_N` handle. Flags password pages and cross-origin iframes. |
 | `get_page_text` | The page's visible text. |
 | `computer` | `left_click`, `double_click`, `triple_click`, `right_click`, `hover`, `left_click_drag`, `type`, `key`, `scroll`, `wait`, `screenshot`. Target by `ref` or `coordinate`. |
@@ -245,7 +262,7 @@ Superficial Control lets software act in your signed-in browser. Treat it accord
 | `reports/`, `research_notes/` | The research this started from |
 
 ```sh
-npm test                               # 45 tests, about 3 minutes, headless
+npm test                               # 66 tests, about 3 minutes, headless
 node scripts/chrome-demo.js            # watch it in real Chrome (separate profile)
 node scripts/capability-check.js       # real-site check, against that browser
 npm run package                        # Chrome Web Store zip in dist/

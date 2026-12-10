@@ -111,8 +111,8 @@ async function open(C, ctx, url, width, height) {
   // 4. The side panel's Agents view next to the page one agent is working in: Claude Code pointing at a link
   // while Codex waits for the user to sign in. The panel opens first, so it is in no agent's session.
   const { ctx } = await browser();
-  const claude = new BrowserClient('Claude Code');   // first session: LYSIU purple
-  const codex = new BrowserClient('Codex');          // second session: cyan
+  const claude = new BrowserClient('Claude Code', undefined, { via: 'mcp', project: 'history-site', task: 'Research early computers', model: 'claude-opus-5-5' });   // first session: LYSIU purple
+  const codex = new BrowserClient('Codex', undefined, { via: 'cli', project: 'wiki-edits', task: 'Fix article links', model: 'gpt-6-luna' });          // second session: cyan
   try {
     const panel = await ctx.newPage();
     await panel.setViewportSize({ width: 380, height: 580 });

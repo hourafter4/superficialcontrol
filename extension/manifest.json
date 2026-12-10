@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Superficial Control",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Let any AI agent or model drive your real Chrome: Claude Code, Codex, Cursor or your own key, every action on screen.",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA12YEu4CQaw0D3+kUfIu+BAahOMfCGdwaUDEwcjCq7UfWBaSJtx3kLICeXttsuLywja+OnMBGzA5n7GPA6uZx9REEolHeT54w/l4HnXs7Fxu2gRqgslVdEuGeZgeIx4WxxoEvG2MWiWv3bzsa3TqiDy60+X8TXUwHIgD5W7XaxkKnWMfURUElfj2wdSuibNVk+Kp2Nl/ElFcxjqUqt3UYYEgbl69QO+6KC6yGpJUTXZcefl43xNtq1+lQEVkypyAHAkUnF6eLqML9da2NTjzMvC7cXbXWilXnraEPkuaCQd2inVqHt0v+3SZnb8dG3NMNqMqsXBQ7nLG3ehJrwUcl4wIDAQAB",
   "permissions": ["alarms", "notifications", "debugger", "tabs", "tabGroups", "scripting", "sidePanel", "nativeMessaging", "storage"],
