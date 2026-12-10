@@ -18,10 +18,21 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 const withTimeout = (p, ms) => Promise.race([p, sleep(ms)]);
 
 chrome.debugger.onDetach.addListener(src => attached.delete(src.tabId));
-chrome.tabs.onRemoved.addListener(id => { attached.delete(id); lastPos.delete(id); refFloor.delete(id); notes.delete(id); });
+chrome.tabs.onRemoved.addListener(id => { attached.delete(id); lastPos.delete(id); refFloor.delete(id); notes.delete(id); opened.delete(id); });
 // Notes for the next tool result in a tab (dialogs handled, popups opened, ...).
 export const notes = new Map();   // tabId -> string[]
 export function note(tabId, msg) { (notes.get(tabId) || notes.set(tabId, []).get(tabId)).push(msg); }
+
+// When a page last opened a window itself (window.open, target=_blank). Chrome also names the front tab as
+// "opener" of tabs the user or another program opens, so openerTabId alone doesn't prove the page did it.
+const opened = new Map();   // tabId -> ms
+export async function pageOpenedTab(tabId) {
+  for (let i = 0; i < 5; i++) {                      // the event normally lands before tabs.onCreated
+    if (Date.now() - (opened.get(tabId) || 0) < 1000) { opened.delete(tabId); return true; }
+    await sleep(40);
+  }
+  return false;
+}
 
 chrome.debugger.onEvent.addListener((src, method, params) => {
   const st = attached.get(src.tabId);
@@ -34,6 +45,7 @@ chrome.debugger.onEvent.addListener((src, method, params) => {
     cdp(src.tabId, 'Page.handleJavaScriptDialog', { accept }).catch(() => {});
     note(src.tabId, `A ${params.type} dialog appeared: "${params.message}" — ${accept ? 'accepted' : 'dismissed'}.`);
   }
+  if (method === 'Page.windowOpen') opened.set(src.tabId, Date.now());
   if (method === 'Input.dragIntercepted') st.drag?.(params.data);
   if (method === 'Page.frameStartedLoading' && params.frameId === st.mainFrame) st.loading = true;
   if (method === 'Page.frameStoppedLoading' && params.frameId === st.mainFrame) {

@@ -1,6 +1,6 @@
 // Service worker: sessions, tab ownership, and the two ways in —
 // the native bridge (external harnesses via MCP/CLI) and the side panel (built-in agent).
-import { tools, notes, note, call, ov } from './tools.js';
+import { tools, notes, note, call, ov, pageOpenedTab } from './tools.js';
 
 const HOST = 'com.superficialcontrol.bridge';
 const COLORS = [['#8958FE', 'purple'], ['#0E9AC8', 'cyan'], ['#E11D48', 'red'], ['#16A34A', 'green'], ['#F25C2A', 'orange']];
@@ -25,6 +25,7 @@ chrome.tabs.onCreated.addListener(async tab => {
   if (tab.openerTabId == null) return;
   for (const s of sessions.values()) {
     if (!s.tabs.has(tab.openerTabId)) continue;
+    if (!await pageOpenedTab(tab.openerTabId)) return;   // opened by the user or another program: not ours
     await adopt(s, tab.id);
     note(tab.openerTabId, `The page opened a new tab (tabId=${tab.id}); it is now this session's current tab.`);
     return;

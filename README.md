@@ -245,7 +245,7 @@ Superficial Control lets software act in your signed-in browser. Treat it accord
 | `reports/`, `research_notes/` | The research this started from |
 
 ```sh
-npm test                               # 35 tests, about 3 minutes, headless
+npm test                               # 45 tests, about 3 minutes, headless
 node scripts/chrome-demo.js            # watch it in real Chrome (separate profile)
 node scripts/capability-check.js       # real-site check, against that browser
 npm run package                        # Chrome Web Store zip in dist/

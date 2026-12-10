@@ -1,6 +1,6 @@
 {
   "name": "superficialcontrol",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "type": "module",
   "description": "Browser-agent extension any harness and any LLM can drive",

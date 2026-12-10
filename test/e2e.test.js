@@ -130,6 +130,28 @@ test('JS dialogs are answered and reported instead of freezing the tab', async (
   assert.match(text(await A.call('get_page_text', {})), /alerted/);
 });
 
+test('a tab opened by the user or another program does not join the session in front', async () => {
+  await A.call('navigate', { url: `${base}/form.html` });
+  const before = text(await A.call('tabs_context', {}));
+  const outside = await ctx.newPage();                      // Chrome names A's front tab as its opener
+  await outside.goto(`${base}/item.html?i=Outside`);
+  await new Promise(r => setTimeout(r, 600));
+  assert.equal(text(await A.call('tabs_context', {})), before);
+  const groupId = await ctx.serviceWorkers()[0].evaluate(async u => (await chrome.tabs.query({ url: u }))[0].groupId, outside.url());
+  assert.equal(groupId, -1, 'not in the agent\'s tab group');
+  await outside.close();
+});
+
+test('window.open() from the agent\'s page still joins the session', async () => {
+  await A.call('navigate', { url: `${base}/form.html?popup` });
+  const page = ctx.pages().find(p => p.url().includes('form.html?popup'));
+  await page.evaluate(u => { window.open(u); }, `${base}/item.html?i=Popup`);
+  await new Promise(r => setTimeout(r, 600));
+  const list = text(await A.call('tabs_context', {}));
+  assert.match(list, /\* tabId=\d+ .*i=Popup/);
+  await A.call('tabs_close', { tabId: Number(list.match(/\* tabId=(\d+)/)[1]) });
+});
+
 test('links that open a new tab join the session and become current; tabs_close works', async () => {
   await A.call('navigate', { url: `${base}/extras.html` });
   const tree = text(await A.call('read_page', {}));
