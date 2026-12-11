@@ -1,0 +1,20 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Upload widgets</title></head>
+<body>
+<h1>Upload widgets</h1>
+<!-- Like Play Console: no file input in the page; clicking the button creates a detached one and opens the picker. -->
+<button type="button" id="dyn">Upload asset</button>
+<p id="dynOut">no file</p>
+<!-- A button that opens no picker at all. -->
+<button type="button" id="dud">Does nothing</button>
+<!-- A file input inside a same-origin frame. -->
+<iframe id="frame" title="Uploader" style="width:300px;height:80px" srcdoc="<input type='file' id='inner' aria-label='Frame file'><p id='innerOut'>no file</p><script>inner.onchange=()=>innerOut.textContent=[...inner.files].map(f=>f.name).join(',')</script>"></iframe>
+<script>
+dyn.onclick = () => {
+  const i = document.createElement('input');
+  i.type = 'file'; i.multiple = true;
+  i.onchange = () => { dynOut.textContent = [...i.files].map(f => `${f.name}:${f.size}`).join(','); };
+  i.click();
+};
+</script>
+</body></html>

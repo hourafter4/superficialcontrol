@@ -157,7 +157,7 @@ The names follow Claude's published browser toolset, so prompts and skills writt
 | `get_page_text` | The page's visible text. |
 | `computer` | `left_click`, `double_click`, `triple_click`, `right_click`, `hover`, `left_click_drag`, `type`, `key`, `scroll`, `wait`, `screenshot`. Target by `ref` or `coordinate`. |
 | `form_input` | Set a select, checkbox or field directly. |
-| `file_upload` | Attach local files to a file input. |
+| `file_upload` | Attach local files to a file input, or through any button that opens a file picker (inputs built on click, inputs inside frames). |
 | `browser_batch` | Several of the above in one call; stops at the first failure. |
 | `request_user` | Hand the tab to you, for sign-in, 2FA, a CAPTCHA or a decision, and wait for your answer. |
 | `tabs_context`, `tabs_create`, `tabs_close` | This session's tabs. Pass `tabId` to any tool to switch. |

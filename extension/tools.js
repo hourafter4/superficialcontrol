@@ -57,6 +57,7 @@ chrome.debugger.onEvent.addListener((src, method, params) => {
   }
   if (method === 'Page.windowOpen') opened.set(src.tabId, { at: Date.now(), url: params.url });
   if (method === 'Input.dragIntercepted') st.drag?.(params.data);
+  if (method === 'Page.fileChooserOpened') st.chooser?.(params);
   if (method === 'Page.frameStartedLoading' && params.frameId === st.mainFrame) st.loading = true;
   if (method === 'Page.frameStoppedLoading' && params.frameId === st.mainFrame) {
     st.loading = false;
@@ -300,13 +301,31 @@ export const tools = {
     const loc = await call(tabId, 'locate', [a.ref]);
     await begin(tabId, s, `Attaching ${a.paths.length} file(s)`);
     await moveTo(tabId, loc);
-    const token = await call(tabId, 'markFileInput', [a.ref]);
-    try {
-      const { root } = await cdp(tabId, 'DOM.getDocument', { depth: 0 });
-      const { nodeId } = await cdp(tabId, 'DOM.querySelector', { nodeId: root.nodeId, selector: `[data-sc-file="${token}"]` });
-      await cdp(tabId, 'DOM.setFileInputFiles', { nodeId, files: a.paths });
-    } finally {
-      await call(tabId, 'unmark', [token]).catch(() => {});
+    const token = await call(tabId, 'markFileInput', [a.ref]).catch(() => null);
+    if (token) {
+      try {
+        const { root } = await cdp(tabId, 'DOM.getDocument', { depth: 0 });
+        const { nodeId } = await cdp(tabId, 'DOM.querySelector', { nodeId: root.nodeId, selector: `[data-sc-file="${token}"]` });
+        await cdp(tabId, 'DOM.setFileInputFiles', { nodeId, files: a.paths });
+      } finally {
+        await call(tabId, 'unmark', [token]).catch(() => {});
+      }
+    } else {
+      // No file input to reach (built on click, as Play Console does, or inside a frame): click the ref with the
+      // file chooser intercepted, so the picker never shows, and hand the files to the input that opened it.
+      const st = attached.get(tabId);
+      const chooser = new Promise(r => { st.chooser = r; });
+      await cdp(tabId, 'Page.setInterceptFileChooserDialog', { enabled: true });
+      try {
+        await click(tabId, loc);
+        const c = await withTimeout(chooser, 3000);
+        if (!c) throw new Error(`${loc.desc} did not open a file chooser. Use the ref of the upload button or file input, or read_page with filter "all" after opening the upload dialog.`);
+        if (c.mode === 'selectSingle' && a.paths.length > 1) throw new Error(`${loc.desc} takes one file; got ${a.paths.length}`);
+        await cdp(tabId, 'DOM.setFileInputFiles', { backendNodeId: c.backendNodeId, files: a.paths });
+      } finally {
+        st.chooser = null;
+        await cdp(tabId, 'Page.setInterceptFileChooserDialog', { enabled: false }).catch(() => {});
+      }
     }
     ov(tabId, 'ripple', [loc.x, loc.y]);
     end(tabId);

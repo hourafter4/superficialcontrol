@@ -52,7 +52,7 @@ const TOOLS = {
     },
   },
   file_upload: {
-    description: 'Attach local files to a file input. ref can be the input ("Choose file" button), its label, or a wrapper around it. paths are absolute paths on this machine.',
+    description: 'Attach local files to a file input. ref can be the input ("Choose file" button), its label, a wrapper around it, or any button that opens a file picker (e.g. an "Upload" button whose input only exists after the click); the picker never shows, the files go straight in. paths are absolute paths on this machine.',
     inputSchema: { ref: z.string(), paths: z.array(z.string()).min(1), tabId },
   },
   form_input: {

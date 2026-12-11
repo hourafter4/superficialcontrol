@@ -165,6 +165,24 @@ test('links that open a new tab join the session and become current; tabs_close 
   assert.doesNotMatch(text(await A.call('tabs_context', {})), new RegExp(`tabId=${newId}`));
 });
 
+test('file_upload works through an Upload button that builds its file input on click', async () => {
+  await A.call('navigate', { url: `${base}/upload.html` });
+  const tree = text(await A.call('read_page', {}));
+  const files = [new URL('./fixtures/item.html', import.meta.url).pathname, new URL('./fixtures/list.html', import.meta.url).pathname];
+  assert.match(text(await A.call('file_upload', { ref: ref(tree, /button "Upload asset"/), paths: files })), /Attached item\.html, list\.html/);
+  assert.match(text(await A.call('get_page_text', {})), /item\.html:\d+,list\.html:\d+/);
+  await assert.rejects(A.call('file_upload', { ref: ref(tree, /button "Does nothing"/), paths: files }), /did not open a file chooser/);
+});
+
+test('file_upload attaches to a file input inside a same-origin frame', async () => {
+  await A.call('navigate', { url: `${base}/upload.html` });
+  const tree = text(await A.call('read_page', {}));
+  const file = new URL('./fixtures/item.html', import.meta.url).pathname;
+  assert.match(text(await A.call('file_upload', { ref: ref(tree, /button "Frame file"/), paths: [file] })), /Attached item\.html/);
+  const page = ctx.pages().find(p => p.url().includes('upload.html'));
+  assert.equal(await page.frameLocator('#frame').locator('#innerOut').innerText(), 'item.html');
+});
+
 test('opacity-0 checkboxes are listed and named from their row; get_page_text keeps text outside main', async () => {
   await A.call('navigate', { url: `${base}/widgets.html` });
   const tree = text(await A.call('read_page', {}));
