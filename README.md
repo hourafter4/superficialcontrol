@@ -60,7 +60,7 @@ npm install
 npm run setup               # registers the bridge with Chrome and adds "sc" to every agent it finds
 ```
 
-`npm run setup` finds Claude Code, Codex, Gemini CLI, OpenCode, omp, Cursor, Claude Desktop and Windsurf, and adds the `sc` MCP server to each one:
+`npm run setup` finds Claude Code, Codex (CLI and desktop app, which share one config), Claude Desktop, Cursor, VS Code, Windsurf, Antigravity, Kiro, LM Studio, Gemini CLI, OpenCode and omp, and adds the `sc` MCP server to each one:
 
 - **Harnesses with their own `mcp add` command** are set up through that command.
 - **For the others**, setup merges the server into their JSON config. Your existing servers are kept and a `.bak` copy is written first.

@@ -57,7 +57,7 @@ const stdio = { command: NODE, args: [MCP] };
 const HARNESSES = [
   { id: 'claude', name: 'Claude Code', found: () => has('claude'),
     apply: () => { run('claude', ['mcp', 'remove', '-s', 'user', NAME]); return remove ? { ok: true, note: 'removed' } : run('claude', ['mcp', 'add', '-s', 'user', NAME, '--', NODE, MCP]); } },
-  { id: 'codex', name: 'Codex CLI', found: () => has('codex'),
+  { id: 'codex', name: 'Codex (CLI, app)', found: () => has('codex'),
     apply: () => { run('codex', ['mcp', 'remove', NAME]); return remove ? { ok: true, note: 'removed' } : run('codex', ['mcp', 'add', NAME, '--', NODE, MCP]); } },
   { id: 'gemini', name: 'Gemini CLI', found: () => has('gemini'),
     apply: () => { run('gemini', ['mcp', 'remove', '-s', 'user', NAME]); return remove ? { ok: true, note: 'removed' } : run('gemini', ['mcp', 'add', '-s', 'user', NAME, NODE, MCP]); } },
@@ -73,6 +73,14 @@ const HARNESSES = [
     apply: () => jsonConfig(`${H}/Library/Application Support/Claude/claude_desktop_config.json`, 'mcpServers', stdio) },
   { id: 'windsurf', name: 'Windsurf', found: () => fs.existsSync(`${H}/.codeium/windsurf`),
     apply: () => jsonConfig(`${H}/.codeium/windsurf/mcp_config.json`, 'mcpServers', stdio) },
+  { id: 'vscode', name: 'VS Code', found: () => fs.existsSync(`${H}/Library/Application Support/Code/User`),
+    apply: () => jsonConfig(`${H}/Library/Application Support/Code/User/mcp.json`, 'servers', { type: 'stdio', ...stdio }) },
+  { id: 'lmstudio', name: 'LM Studio', found: () => fs.existsSync(`${H}/.lmstudio`),
+    apply: () => jsonConfig(`${H}/.lmstudio/mcp.json`, 'mcpServers', stdio) },
+  { id: 'antigravity', name: 'Antigravity', found: () => fs.existsSync(`${H}/.gemini/antigravity`),
+    apply: () => jsonConfig(`${H}/.gemini/antigravity/mcp_config.json`, 'mcpServers', stdio) },
+  { id: 'kiro', name: 'Kiro', found: () => fs.existsSync(`${H}/.kiro`),
+    apply: () => jsonConfig(`${H}/.kiro/settings/mcp.json`, 'mcpServers', stdio) },
 ];
 
 console.log(`${remove ? 'Removing' : 'Setting up'} Superficial Control${dry ? ' (dry run: nothing is changed)' : ''}\n`);

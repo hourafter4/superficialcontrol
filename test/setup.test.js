@@ -60,3 +60,26 @@ test('--only limits which harnesses are touched', () => {
   assert.ok(JSON.parse(fs.readFileSync(`${s.home}/.cursor/mcp.json`, 'utf8')).mcpServers.sc);
   assert.ok(!fs.existsSync(`${s.home}/.omp/agent/mcp.json`));
 });
+
+test('adds sc to VS Code, LM Studio, Antigravity and Kiro in their own config shapes', () => {
+  const s = sandbox();
+  const vscode = `${s.home}/Library/Application Support/Code/User`;
+  fs.mkdirSync(vscode, { recursive: true });
+  fs.writeFileSync(`${vscode}/mcp.json`, JSON.stringify({ servers: { other: { type: 'stdio', command: 'x' } } }));
+  fs.mkdirSync(`${s.home}/.lmstudio`);
+  fs.mkdirSync(`${s.home}/.gemini/antigravity`, { recursive: true });
+  fs.mkdirSync(`${s.home}/.kiro`);
+  const r = s.run();
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  const mcp = path.join(root, 'bridge/mcp.js');
+  const read = f => JSON.parse(fs.readFileSync(f, 'utf8'));
+  const code = read(`${vscode}/mcp.json`);
+  assert.deepEqual(Object.keys(code.servers).sort(), ['other', 'sc']);
+  assert.equal(code.servers.sc.type, 'stdio');
+  assert.equal(code.servers.sc.args[0], mcp);
+  assert.equal(read(`${s.home}/.lmstudio/mcp.json`).mcpServers.sc.args[0], mcp);
+  assert.equal(read(`${s.home}/.gemini/antigravity/mcp_config.json`).mcpServers.sc.args[0], mcp);
+  assert.equal(read(`${s.home}/.kiro/settings/mcp.json`).mcpServers.sc.args[0], mcp);
+  s.run('--remove');
+  assert.deepEqual(Object.keys(read(`${vscode}/mcp.json`).servers), ['other']);
+});
