@@ -3,6 +3,7 @@ import os from 'node:os';
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import http from 'node:http';
 
 const SC_HOME = `${os.tmpdir()}/sc-reading`;
 fs.rmSync(SC_HOME, { recursive: true, force: true });
@@ -94,4 +95,30 @@ test('a page that replaces its whole document is still watched', async () => {
   const r = await readWhileChanging(1e9, 'rewrite');
   assert.match(r.tree, /button "Rewritten"/);
   assert.match(r.tree, /button "Added"/, 'the document swap was not noticed, so the read did not wait');
+});
+
+// The service worker tells readPage how long ago it last sent input to the tab. A load that takes a while must count
+// from when it ends: the page can still render a moment after it has loaded, so a read right then must not skip the wait.
+test('a read right after a slow load counts as soon after input', async () => {
+  const slow = http.createServer((req, res) => setTimeout(() => {          // the answer takes 2.5 s, longer than the 1.5 s cap
+    res.writeHead(200, { 'content-type': 'text/html' });
+    res.end('<!doctype html><title>Slow</title><button>Go</button>');
+  }, 2500));
+  await new Promise(r => slow.listen(0, '127.0.0.1', r));
+  try {
+    await sw.evaluate(() => {                                               // note the age every readPage call is given
+      globalThis.__since = [];
+      const run = chrome.scripting.executeScript.bind(chrome.scripting);
+      globalThis.__run = run;
+      chrome.scripting.executeScript = inj => { if (inj.args?.[0] === 'readPage') globalThis.__since.push(inj.args[1][2]); return run(inj); };
+    });
+    await A.call('navigate', { url: `http://127.0.0.1:${slow.address().port}/` });
+    await sw.evaluate(() => { globalThis.__since.length = 0; });
+    await A.call('read_page', {});
+    const [since] = await sw.evaluate(() => globalThis.__since);
+    assert.ok(since < 1500, `the read was told input was ${since} ms ago, so it would skip the wait for a page that only just loaded`);
+  } finally {
+    await sw.evaluate(() => { if (globalThis.__run) chrome.scripting.executeScript = globalThis.__run; });
+    slow.closeAllConnections(); slow.close();
+  }
 });

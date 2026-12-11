@@ -13,11 +13,11 @@ const toPace = v => v === false ? 'off' : v === 'smooth' ? 'smooth' : 'fast';
 chrome.storage.local.get('animate').then(v => { pace = toPace(v.animate); });
 chrome.storage.onChanged.addListener(c => { if (c.animate) pace = toPace(c.animate.newValue); });
 
-// When input (or a navigation) was last sent to each tab: a page may answer it a moment later, so a read soon
-// afterwards can't skip readPage's wait for the page to settle.
+// When input (or a navigation) was last sent to each tab, or its page last finished loading: a page may answer a
+// moment later, so a read soon afterwards can't skip readPage's wait for the page to settle.
 const drove = new Map();      // tabId -> ms
 const cdp = (tabId, method, params = {}) => {
-  if (/^(Input\.|Page\.navigate)/.test(method)) drove.set(tabId, Date.now());
+  if (/^(Input\.|Page\.navigate|DOM\.setFileInputFiles)/.test(method)) drove.set(tabId, Date.now());
   return chrome.debugger.sendCommand({ tabId }, method, params);
 };
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -56,6 +56,7 @@ chrome.debugger.onEvent.addListener((src, method, params) => {
   if (method === 'Page.frameStartedLoading' && params.frameId === st.mainFrame) st.loading = true;
   if (method === 'Page.frameStoppedLoading' && params.frameId === st.mainFrame) {
     st.loading = false;
+    drove.set(src.tabId, Date.now());          // a slow load ended just now: the page may still be rendering
     st.waiters.splice(0).forEach(f => f());
   }
 });
