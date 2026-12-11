@@ -31,7 +31,8 @@ test('a click whose page renders 250 ms later still shows up in "Page now"', asy
 });
 
 // readPage run inside the tab (the isolated world the tools use) once the page has been still for 300 ms.
-// `sinceInput` is what the service worker passes: ms since it last sent input to the tab. A button is added
+// `sinceInput` is what the service worker passes: ms since it last sent input to the tab (null: no age is passed,
+// as an older service worker calls it; executeScript can't carry undefined). A button is added
 // 50 ms after the read starts, so it shows up in the listing only if the read waited.
 //   'once'     nothing else happens
 //   'always'   a button every 40 ms, starting 100 ms before the read: the page never settles
@@ -60,7 +61,7 @@ async function readWhileChanging(sinceInput, mode = 'once') {
       const timer = mode === 'always' ? setInterval(add, 40) : setTimeout(add, 50);
       if (mode === 'always') await sleep(100);
       const t0 = performance.now();
-      const tree = await window.__sc.readPage('interactive', 40000, since);
+      const tree = await window.__sc.readPage('interactive', 40000, since ?? undefined);
       const ms = performance.now() - t0;
       clearInterval(timer); clearTimeout(timer);
       for (const b of document.querySelectorAll('button')) if (b.textContent === 'Added') b.remove();
@@ -77,6 +78,12 @@ test('a read of a page that has been still, with no recent input, does not wait'
 
 test('a read soon after input waits, and sees a change that lands inside the wait', async () => {
   const r = await readWhileChanging(100);
+  assert.match(r.tree, /button "Added"/);
+});
+
+// A service worker from before this change is still running until the extension is reloaded: it calls readPage with no age.
+test('a read with no input age, as an older service worker makes it, waits too', async () => {
+  const r = await readWhileChanging(null);
   assert.match(r.tree, /button "Added"/);
 });
 
