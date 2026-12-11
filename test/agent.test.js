@@ -98,3 +98,22 @@ test('observation after a batch includes each result and the fresh page', async 
   assert.match(second, /K Enter -> did key/);
   assert.match(second, /Current page:\nPAGE-LISTING/);
 });
+
+test('stopping skips the commands that have not started yet; the one in flight finishes', async () => {
+  const ctl = new AbortController();
+  const ran = [], results = [];
+  const run = runAgent({
+    task: 't', cfg: {}, signal: ctl.signal,
+    stream: async function* () { yield 'C ref_1\nC ref_2\nC ref_3\n<<END>>'; },     // one chunk: all three are queued at once
+    exec: async (tool, args) => {
+      ran.push(args.ref);
+      if (args.ref === 'ref_1') { ctl.abort(); await new Promise(r => setTimeout(r, 30)); }   // Stop is pressed while this one runs
+      return 'ok';
+    },
+    observe: async () => 'page',
+    emit: e => { if (e.type === 'result') results.push(e.line); },
+  });
+  await assert.rejects(run, /stopped/);
+  assert.deepEqual(ran, ['ref_1']);
+  assert.deepEqual(results, ['C ref_1'], 'the command that was already running reports its result');
+});

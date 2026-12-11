@@ -165,7 +165,7 @@ export async function runAgent({ task, cfg, exec, observe, emit = () => {}, sign
       emit({ type: 'line', line: cmd.line });
       if (cmd.read) return;
       queue = queue.then(async () => {
-        if (failed) { results.push(`${cmd.line} -> skipped`); return; }
+        if (failed || signal?.aborted) { results.push(`${cmd.line} -> skipped`); return; }   // after Stop only the call already in flight finishes
         firstActionAt ??= Date.now();
         try {
           const r = await exec(cmd.tool, cmd.args);

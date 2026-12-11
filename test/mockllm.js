@@ -20,14 +20,15 @@ function reply(messages) {
   return 'A unexpected page\n<<END>>';
 }
 
-export function mockLLM({ msPerChunk = 25, chunk = 4 } = {}) {
+// script(messages) -> the reply text; the default is reply() above, which plays the signup form.
+export function mockLLM({ msPerChunk = 25, chunk = 4, script = reply } = {}) {
   const calls = [];
   const srv = http.createServer(async (req, res) => {
     let body = '';
     for await (const c of req) body += c;
     const { messages, stop } = JSON.parse(body);
     calls.push({ at: Date.now(), messages });
-    let text = reply(messages);
+    let text = script(messages);
     const cut = stop?.length ? text.indexOf(stop[0]) : -1;
     if (cut >= 0) text = text.slice(0, cut);                // honour the stop sequence like a real API
     res.writeHead(200, { 'content-type': 'text/event-stream', 'access-control-allow-origin': '*' });

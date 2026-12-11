@@ -415,10 +415,20 @@ function render(ev, state) {
 
 // ---------- run ----------
 // Run and Stop swap while a run is active; New chat is offered when the log has content and nothing is running.
+// Once Stop is pressed the button reads Stopping… and stays disabled until the run has ended.
 const syncRun = () => {
+  const stopping = !!running?.signal.aborted;
   $('go').hidden = !!running; $('stop').hidden = !running;
+  $('stop').disabled = stopping; $('stop').textContent = stopping ? 'Stopping…' : 'Stop';
   $('newChat').hidden = !!running || !!$('empty');
 };
+// The Stop button and Escape both end up here. A tool call that is already under way can't be cancelled and may take
+// a moment to return, so the panel says it is stopping straight away.
+function stopRun() {
+  if (!running) return;
+  running.abort();
+  syncRun();
+}
 $('ask').onsubmit = async e => {
   e.preventDefault();
   if (running) return;
@@ -448,13 +458,13 @@ $('ask').onsubmit = async e => {
     syncRun(); showTarget();
   }
 };
-$('stop').onclick = () => running?.abort();
+$('stop').onclick = stopRun;
 $('task').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); $('ask').requestSubmit(); } });
 
 // ---------- Ask view: New chat, Escape, growing task box ----------
 $('newChat').onclick = () => { log.replaceChildren(emptyState); renderHere(); syncRun(); $('task').focus(); };
 // Escape stops a run from anywhere in the panel; with nothing running it does nothing.
-document.addEventListener('keydown', e => { if (e.key === 'Escape' && running) running.abort(); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape') stopRun(); });
 // The task box starts at 2 rows (CSS min-height) and grows with its text up to 6 (CSS max-height), then scrolls.
 function growTask() {
   const t = $('task');

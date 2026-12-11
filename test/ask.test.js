@@ -195,6 +195,50 @@ test('Escape and Stop end a run with a quiet "Stopped." line, not a red error', 
   assert.equal(await panel.locator('.error').count(), 0);
 });
 
+// The model writes three navigations in one reply and the first page is slow, so the other two are still queued when
+// the run is stopped. A tool call that is already under way may finish; nothing after it may start.
+test('Stop and Escape skip the commands still queued from the reply, and Stop reads Stopping… until the run ends', async () => {
+  const asked = [];
+  const site = http.createServer((req, res) => {
+    asked.push(req.url);
+    const page = () => { res.writeHead(200, { 'content-type': 'text/html' }); res.end(`<title>${req.url}</title><p>${req.url}</p>`); };
+    if (req.url === '/slow') setTimeout(page, 3000); else page();
+  });
+  await new Promise(r => site.listen(0, '127.0.0.1', r));
+  const origin = `http://127.0.0.1:${site.address().port}`;
+  const writer = await mockLLM({ script: () => `N ${origin}/slow\nN ${origin}/second\nN ${origin}/third\n<<END>>` });
+  try {
+    await useModel(writer.base);
+    const panel = await openPanel();
+    const stop = panel.locator('#stop');
+    for (const how of ['the Stop button', 'Escape']) {
+      asked.length = 0;
+      await freshForm();
+      await panel.fill('#task', 'Visit the three pages');
+      await panel.click('#go');
+      await panel.locator('.step').last().locator('.act').nth(2).waitFor({ timeout: 20000 });   // all three are written and queued, the first is under way
+      if (how === 'Escape') await panel.keyboard.press('Escape'); else await stop.click();
+
+      assert.equal(await stop.innerText(), 'Stopping…', `${how}: the button says so at once`);
+      assert.equal(await stop.isDisabled(), true);
+      await panel.locator('.stopped').waitFor({ timeout: 20000 });
+      assert.equal(await panel.locator('.stopped').innerText(), 'Stopped.');
+      assert.equal(await panel.locator('.error').count(), 0);
+      assert.deepEqual(asked.filter(u => /^\/(slow|second|third)$/.test(u)), ['/slow'], `${how}: the browser never went on to the queued pages`);
+      assert.match(page.url(), /\/slow$/);
+      const rows = await panel.locator('.act').evaluateAll(els => els.map(e => e.className));
+      assert.equal(rows.length, 3);
+      assert.match(rows[0], /\bok\b/, 'the call that was under way finished and says so');
+      assert.doesNotMatch(rows[1] + rows[2], /\b(ok|bad)\b/, 'the queued ones never ran');
+
+      await panel.locator('#go').waitFor();
+      assert.equal(await stop.textContent(), 'Stop', 'back to itself for the next run');
+      assert.equal(await stop.isDisabled(), false);
+      await panel.click('#newChat');
+    }
+  } finally { site.closeAllConnections(); site.close(); writer.srv.close(); }
+});
+
 test('an error that is not a stop stays red', async () => {
   const dead = await new Promise(res => { const s = http.createServer().listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => res(port)); }); });
   await useModel(`http://127.0.0.1:${dead}/v1`);        // nothing listens there
