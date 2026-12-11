@@ -55,7 +55,8 @@
   <button id="save" class="primary">Save</button>
 </section>
 
-<main id="agents" role="tabpanel" aria-labelledby="viewAgents">
+<main>
+<div id="agents" role="tabpanel" aria-labelledby="viewAgents">
   <p class="bridge" id="bridge"><span class="dot"></span><span id="bridgeText">Checking for coding agents…</span></p>
   <div class="connect" id="connect" hidden>
     <p class="lead">Connect your coding agents</p>
@@ -65,15 +66,16 @@
   </div>
   <div id="sessions"></div>
   <p class="quiet" id="noSessions" hidden>No agent is using the browser yet. Ask yours something like <code>Use the sc browser tools to find …</code></p>
-</main>
+</div>
 
-<main id="log" role="tabpanel" aria-labelledby="viewAsk" aria-live="polite" hidden>
+<div id="log" role="tabpanel" aria-labelledby="viewAsk" aria-live="polite" hidden>
   <div class="empty" id="empty">
     <div class="here">
       <p class="lead" id="hereLead">Or use the agent here</p>
       <p class="sub" id="hereSub">Works with any model. <button type="button" class="link" id="addModel">Add a model key</button></p>
     </div>
   </div>
+</div>
 </main>
 
 <form id="ask" hidden>

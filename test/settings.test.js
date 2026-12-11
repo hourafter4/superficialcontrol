@@ -353,6 +353,27 @@ test('Left and Right arrows move between the Agents and Ask views', async t => {
   assert.deepEqual((await state()).tabindex, ['0', '-1']);
 });
 
+// role=tabpanel on a <main> replaces its landmark role, which would leave the panel with no main landmark at all.
+// Read from Chromium's own accessibility tree: <main> is display:contents (so the panels stay children of the body),
+// and what matters is that it is still exposed.
+test('the panel keeps one main landmark, holding whichever tab panel is showing', async t => {
+  const page = await openPanel(t);
+  const cdp = await ctx.newCDPSession(page);
+  for (const view of ['viewAgents', 'viewAsk', 'viewAgents']) {
+    await page.click(`#${view}`);
+    const nodes = (await cdp.send('Accessibility.getFullAXTree')).nodes.filter(n => !n.ignored);
+    const byId = new Map(nodes.map(n => [n.nodeId, n]));
+    const mains = nodes.filter(n => n.role.value === 'main');
+    const panels = nodes.filter(n => n.role.value === 'tabpanel');
+    assert.equal(mains.length, 1, `one main landmark on ${view}`);
+    assert.equal(panels.length, 1, 'the panel that is showing is exposed as a tab panel');
+    let inside = false;
+    for (let p = byId.get(panels[0].parentId); p; p = byId.get(p.parentId)) inside ||= p === mains[0];
+    assert.ok(inside, 'and it sits inside the landmark');
+  }
+  assert.deepEqual(await page.evaluate(() => ['agents', 'log'].map(id => document.getElementById(id).tagName)), ['DIV', 'DIV'], 'the tab panels are not <main> themselves');
+});
+
 test('prefers-reduced-motion: no rise, open, pulse or spin animation, no transform transitions, spinner is a still ring', async t => {
   const page = await openPanel(t);
   await page.click('#gear');
