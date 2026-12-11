@@ -12,14 +12,14 @@
     <svg class="mark" viewBox="0 0 16 16" aria-hidden="true"><rect x=".75" y=".75" width="14.5" height="14.5" rx="3.75" fill="#0a0a0a" stroke="#8958FE" stroke-width="1.5"/><path fill="#f4f4f6" stroke="#f4f4f6" stroke-width=".6" stroke-linejoin="round" d="M4.6 3.9 L7.5 11.9 L8.6 8.6 L11.9 7.5 Z"/></svg>
     Superficial Control<span class="by">by LYSIU</span>
   </div>
-  <button id="gear" class="icon" title="Model settings" aria-label="Model settings">
+  <button id="gear" class="icon" title="Model settings" aria-label="Model settings" aria-expanded="false" aria-controls="settings">
     <svg viewBox="0 0 20 20" width="18" height="18"><path fill="currentColor" d="M11.3 1.5l.4 2.2c.6.2 1.1.5 1.6.9l2.1-.8 1.3 2.3-1.7 1.4c.1.6.1 1.2 0 1.8l1.7 1.4-1.3 2.3-2.1-.8c-.5.4-1 .7-1.6.9l-.4 2.2H8.7l-.4-2.2c-.6-.2-1.1-.5-1.6-.9l-2.1.8-1.3-2.3L5 10.3c-.1-.6-.1-1.2 0-1.8L3.3 7.1l1.3-2.3 2.1.8c.5-.4 1-.7 1.6-.9l.4-2.2zM10 7a2.5 2.5 0 100 5 2.5 2.5 0 000-5z"/></svg>
   </button>
 </header>
 
 <nav class="views" role="tablist" aria-label="Views">
-  <button type="button" role="tab" id="viewAgents" aria-selected="true">Agents<span class="count" id="count"></span></button>
-  <button type="button" role="tab" id="viewAsk" aria-selected="false">Ask</button>
+  <button type="button" role="tab" id="viewAgents" aria-selected="true" aria-controls="agents">Agents<span class="count" id="count"></span></button>
+  <button type="button" role="tab" id="viewAsk" aria-selected="false" aria-controls="log">Ask</button>
 </nav>
 
 <section id="settings" hidden>
@@ -31,7 +31,11 @@
     </select>
   </label>
   <label id="baseRow">Base URL <input id="baseUrl" placeholder="https://openrouter.ai/api/v1" spellcheck="false"></label>
-  <label>API key <input id="apiKey" type="password" placeholder="sk-…" autocomplete="off" spellcheck="false"></label>
+  <p class="field-err" id="baseErr" role="alert" hidden>Base URL must start with http:// or https://</p>
+  <div class="field">
+    <label for="apiKey">API key</label>
+    <div class="keybox"><input id="apiKey" type="password" placeholder="sk-…" autocomplete="off" spellcheck="false"><button type="button" id="reveal" aria-label="Show API key" aria-controls="apiKey">Show</button></div>
+  </div>
   <label>Model <input id="model" placeholder="e.g. google/gemini-3.6-flash" spellcheck="false"></label>
   <label>Animation
     <select id="animate">
@@ -51,7 +55,7 @@
   <button id="save" class="primary">Save</button>
 </section>
 
-<main id="agents">
+<main id="agents" role="tabpanel" aria-labelledby="viewAgents">
   <p class="bridge" id="bridge"><span class="dot"></span><span id="bridgeText">Checking for coding agents…</span></p>
   <div class="connect" id="connect" hidden>
     <p class="lead">Connect your coding agents</p>
@@ -63,7 +67,7 @@
   <p class="quiet" id="noSessions" hidden>No agent is using the browser yet. Ask yours something like <code>Use the sc browser tools to find …</code></p>
 </main>
 
-<main id="log" aria-live="polite" hidden>
+<main id="log" role="tabpanel" aria-labelledby="viewAsk" aria-live="polite" hidden>
   <div class="empty" id="empty">
     <div class="here">
       <p class="lead" id="hereLead">Or use the agent here</p>
