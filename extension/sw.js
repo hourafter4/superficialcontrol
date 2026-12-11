@@ -192,9 +192,12 @@ const fullUrl = url => /^[a-z][a-z0-9+.-]*:/i.test(url) ? url : 'https://' + url
 const settle1s = p => new Promise(res => { const t = setTimeout(done, 1000); function done() { clearTimeout(t); p.waiters.delete(done); res(); } p.waiters.add(done); });
 
 // The mode and the always-allowed sites are read from storage once and kept current by onChanged,
-// so checkSite doesn't wait on a storage read in front of every tool call.
-let permMode, sites = {};
-const permsLoaded = chrome.storage.local.get(['permMode', 'sites']).then(v => { permMode = v.permMode; sites = v.sites || {}; });
+// so checkSite doesn't wait on a storage read in front of every tool call. A read that fails is not kept:
+// the next checkSite reads again.
+let permMode, sites = {}, permsLoaded;
+const loadPerms = () => permsLoaded ||= chrome.storage.local.get(['permMode', 'sites'])
+  .then(v => { permMode = v.permMode; sites = v.sites || {}; }, e => { permsLoaded = null; throw e; });
+loadPerms().catch(() => {});
 chrome.storage.onChanged.addListener(c => {
   if (c.permMode) permMode = c.permMode.newValue;
   if (c.sites) sites = c.sites.newValue || {};
@@ -213,7 +216,7 @@ function answer(p, choice) {
 async function checkSite(s, url) {
   const host = hostOf(url);
   if (!host || s.allowed?.has(host)) return;
-  await permsLoaded;
+  await loadPerms();
   if (permMode === 'act' || sites[host]) return;
   const key = `${s.id}|${host}`;
   let p = [...prompts.values()].find(x => x.key === key && !x.choice);
