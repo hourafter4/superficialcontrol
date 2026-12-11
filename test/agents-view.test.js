@@ -297,7 +297,8 @@ test('a waiting agent puts a pulsing dot on the Agents tab while the Ask view is
   } finally { await panel.click('#viewAgents'); S.close(); }
 });
 
-// A status can carry a tab without a URL; its row must not print "undefined". The service worker's answer is canned here.
+// A status can carry a tab without a URL; its row must not print "undefined". The status the panel receives is canned here:
+// the panel takes it from a port named "status", so that port is replaced by one that delivers it.
 test('a current tab without a URL has the tooltip "Current tab: ", not "Current tab: undefined"', async () => {
   const status = {
     connected: true, agents: ['Claude Code'],
@@ -309,8 +310,10 @@ test('a current tab without a URL has the tooltip "Current tab: ", not "Current 
   const p = await ctx.newPage();
   try {
     await p.addInitScript(canned => {
-      const send = chrome.runtime.sendMessage.bind(chrome.runtime);
-      chrome.runtime.sendMessage = (...a) => a[0]?.sc === 'bridge' && typeof a[1] === 'function' ? void a[1](canned) : send(...a);
+      const connect = chrome.runtime.connect.bind(chrome.runtime);
+      chrome.runtime.connect = (...a) => a[0]?.name !== 'status' ? connect(...a) : {
+        onMessage: { addListener: f => setTimeout(() => f(canned)) }, onDisconnect: { addListener() {} }, postMessage() {}, disconnect() {},
+      };
     }, status);
     await p.goto(`chrome-extension://${EXT_ID}/sidepanel.html`);
     await p.locator('.sess .tab').first().waitFor({ timeout: 8000 });

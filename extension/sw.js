@@ -14,7 +14,8 @@ function session(id, label) {
   if (!s) {
     const [color, groupColor] = COLORS[colorIdx++ % COLORS.length];
     s = { id, label: clean(label, 40) || id, color, groupColor, tabs: new Set(), tabId: null, who: {}, said: {}, title: '',
-      busy: 0, actions: 0, activity: '', activityAt: 0, error: null, stopped: false, since: Date.now() };
+      busy: 0, actions: 0, activity: '', activityAt: 0, error: null, stopped: false, since: Date.now(),
+      onActivity: pushStatus };   // tools.js calls it when `activity` changes
     sessions.set(id, s);
   }
   return s;
@@ -63,22 +64,25 @@ async function eject(tabId) {
   try {
     const { groupId } = await chrome.tabs.get(tabId);
     const all = [...sessions.values()];
-    if (all.some(s => s.groupId === groupId) && !all.some(s => s.tabs.has(tabId))) await chrome.tabs.ungroup(tabId);
+    if (all.some(s => s.groupId === groupId) && !all.some(s => s.tabs.has(tabId))) { await chrome.tabs.ungroup(tabId); pushStatus(); }
   } catch { /* closed meanwhile, or the user is dragging tabs */ }
 }
 
 chrome.tabs.onRemoved.addListener(tabId => {
   const a = asks.get(tabId);
   if (a) { a.result = 'declined'; for (const w of a.waiters) w(); asks.delete(tabId); }
+  let ours = false;
   for (const s of sessions.values()) {
-    s.tabs.delete(tabId);
+    if (s.tabs.delete(tabId)) ours = true;
     if (s.tabId === tabId) s.tabId = [...s.tabs].pop() ?? null;
   }
+  if (ours) pushStatus();
 });
 
 function adopt(s, tabId) {
   s.tabs.add(tabId);
   s.tabId = tabId;
+  pushStatus();
   return s.grouping = (s.grouping || Promise.resolve()).then(() => group(s, tabId));   // one at a time: parallel calls share one group
 }
 
@@ -129,6 +133,7 @@ chrome.runtime.onMessage.addListener((msg, sender) => {
   if (!a || msg?.sc !== 'user') return;
   a.result = msg.choice;
   for (const w of a.waiters) w();
+  pushStatus();
 });
 // Sign-in flows navigate (SSO redirects): put the card back on every page until the user answers.
 chrome.tabs.onUpdated.addListener((tabId, info) => {
@@ -144,10 +149,12 @@ async function requestUser(s, tabId, args) {
     if (!a) return 'Nothing was pending in this tab; carry on.';
     a.result = 'done';
     for (const w of a.waiters) w();
+    pushStatus();
   }
   if (!a) {
     a = { why: args.reason || 'Please take over in this tab.', session: s, result: null, waiters: new Set(), start: Date.now(), seen: 0 };
     asks.set(tabId, a);
+    pushStatus();
     const tab = await chrome.tabs.update(tabId, { active: true });
     chrome.windows.update(tab.windowId, { focused: true, drawAttention: true }).catch(() => {});
     chrome.notifications?.create(`ask-${tabId}`, { type: 'basic', iconUrl: 'icon128.png', priority: 2, requireInteraction: true,
@@ -199,6 +206,7 @@ function answer(p, choice) {
   if (choice !== 'deny') (p.s.allowed ||= new Set()).add(p.host);
   if (choice === 'always') chrome.storage.local.get('sites').then(v => chrome.storage.local.set({ sites: { ...v.sites, [p.host]: true } }));
   for (const w of p.waiters) w();
+  pushStatus();
   if (p.windowId != null) chrome.windows.remove(p.windowId).catch(() => {});
 }
 
@@ -212,8 +220,10 @@ async function checkSite(s, url) {
   if (!p) {
     p = { id: crypto.randomUUID(), key, host, s, windowId: null, choice: null, waiters: new Set() };
     prompts.set(p.id, p);
+    pushStatus();
     const w = await chrome.windows.create({ url: `permission.html?id=${p.id}`, type: 'popup', width: 440, height: 340, focused: true });
     p.windowId = w.id;
+    pushStatus();
   }
   // Harnesses time out tool calls at about 60 s; the prompt stays open if this call gives up first.
   const until = Date.now() + 45000;
@@ -238,6 +248,7 @@ async function dispatch(s, name, args = {}) {
   s.busy++;
   if (name === 'navigate' || name === 'tabs_create') learn(s.said, { task: args.task, model: args.model });
   retitle(s);
+  pushStatus();
   try {
     const r = await dispatchTool(s, name, args);
     s.error = null;
@@ -249,6 +260,7 @@ async function dispatch(s, name, args = {}) {
     s.busy--;
     s.actions++;
     s.activityAt = Date.now();
+    pushStatus();
   }
 }
 
@@ -327,8 +339,8 @@ function connect() {
   if (port) return;
   port = chrome.runtime.connectNative(HOST);
   port.onMessage.addListener(async msg => {
-    if (msg.type === 'hello') { bridge.connected = true; bridge.error = null; return; }
-    if (msg.type === 'session_end') { sessions.delete(msg.session); return; }
+    if (msg.type === 'hello') { bridge.connected = true; bridge.error = null; pushStatus(); return; }
+    if (msg.type === 'session_end') { sessions.delete(msg.session); pushStatus(); return; }
     const s = session(msg.session, msg.name);
     if (msg.who) { learn(s.who, msg.who); s.who.via = msg.who.via || s.who.via; }
     try {
@@ -342,14 +354,16 @@ function connect() {
     console.log('bridge disconnected:', chrome.runtime.lastError?.message);
     bridge.connected = false;
     bridge.error = chrome.runtime.lastError?.message || null;
+    pushStatus();
     port = null;
     setTimeout(connect, 2000);
   });
 }
 connect();
 chrome.runtime.onStartup.addListener(connect);
-// Status for the welcome page and the side panel's agent list. Only extension pages may ask (content scripts
-// share the extension id, so the sender URL is checked too).
+// Status for the welcome page and the side panel's agent list: pushed over a "status" port (see below), or asked for
+// with {sc:'bridge'} by pages from before the port. Only extension pages may have either (content scripts share the
+// extension id, so the sender URL is checked too).
 async function sessionInfo(s) {
   const ask = [...asks.values()].find(a => a.session === s && !a.result);
   const perm = [...prompts.values()].find(p => p.s === s && !p.choice);
@@ -361,15 +375,55 @@ async function sessionInfo(s) {
     model: s.id === 'panel' ? s.label : known(s, 'model'), via: s.who.via, color: s.color, panel: s.id === 'panel', state, activity, activityAt: s.activityAt,
     actions: s.actions, error: s.error, since: s.since, paused: s.stopped, tabs, waitTab: ask ? [...asks].find(([, a]) => a === ask)[0] : null, permWindow: perm?.windowId ?? null };
 }
+async function statusSnapshot() {
+  const list = (await Promise.all([...sessions.values()].filter(live).map(sessionInfo))).filter(x => x.tabs.length || x.state !== 'idle');
+  return { ...bridge, agents: [...new Set(list.filter(x => !x.panel).map(x => x.label))], sessions: list };
+}
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   if (!['bridge', 'session-pause'].includes(msg?.sc) || sender.id !== chrome.runtime.id || !sender.url?.startsWith(`chrome-extension://${chrome.runtime.id}/`)) return;
-  if (msg.sc === 'session-pause') { const s = sessions.get(msg.id); if (s) s.stopped = !!msg.pause; reply(true); return; }
-  (async () => {
-    const list = (await Promise.all([...sessions.values()].filter(live).map(sessionInfo))).filter(x => x.tabs.length || x.state !== 'idle');
-    reply({ ...bridge, agents: [...new Set(list.filter(x => !x.panel).map(x => x.label))], sessions: list });
-  })();
+  if (msg.sc === 'session-pause') { const s = sessions.get(msg.id); if (s) { s.stopped = !!msg.pause; pushStatus(); } reply(true); return; }
+  statusSnapshot().then(reply);
   return true;
 });
+
+// ---------- status push ----------
+// Extension pages that show the status (the side panel, the welcome page) keep a "status" port open. They get a
+// snapshot when they connect and another whenever something they show may have changed; with no port open, nothing is built.
+const watchers = new Set();
+let pushTimer = null, pushing = false, pushStale = false, pushedAt = 0;
+
+// Ask for a snapshot. At most one goes out per 100 ms: a change that comes while one is waiting or being built is
+// covered by it or by the one right after, so the last state always gets sent.
+function pushStatus() {
+  if (!watchers.size) return;
+  pushStale = true;
+  if (!pushTimer && !pushing) pushTimer = setTimeout(sendStatus, Math.max(0, pushedAt + 100 - performance.now()));
+}
+async function sendStatus() {
+  pushTimer = null;
+  if (!watchers.size) return;
+  pushing = true; pushStale = false;
+  try {
+    const snapshot = await statusSnapshot();
+    for (const p of watchers) { try { p.postMessage(snapshot); } catch { watchers.delete(p); } }   // the page closed just now
+    pushedAt = performance.now();
+  } finally {
+    pushing = false;
+    if (pushStale) pushStatus();
+  }
+}
+chrome.runtime.onConnect.addListener(p => {
+  if (p.name !== 'status') return;
+  if (p.sender?.id !== chrome.runtime.id || !p.sender.url?.startsWith(`chrome-extension://${chrome.runtime.id}/`)) { p.disconnect(); return; }
+  watchers.add(p);
+  p.onDisconnect.addListener(() => watchers.delete(p));
+  pushStatus();
+});
+// A tab of an agent got a new title, icon, address or load state, or moved to another window.
+const inSession = id => [...sessions.values()].some(s => s.tabs.has(id));
+chrome.tabs.onUpdated.addListener(id => { if (watchers.size && inSession(id)) pushStatus(); });
+chrome.tabs.onAttached.addListener(id => { if (watchers.size && inSession(id)) pushStatus(); });
+
 // First install: show how to connect coding agents (the side panel's own agent is optional).
 chrome.runtime.onInstalled.addListener(d => { if (d.reason === 'install') chrome.tabs.create({ url: 'welcome.html' }); });
 

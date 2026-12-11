@@ -231,7 +231,7 @@ function renderAgents(s) {
   agentWaiting = list.some(x => x.state === 'waiting');
   syncNeedDot();
 }
-watchBridge(renderAgents, 1000);
+watchBridge(renderAgents);
 setInterval(() => { for (const t of document.querySelectorAll('[data-at]')) patchText(t, ago(Number(t.dataset.at))); }, 1000);
 
 function renderSites(sites) {
