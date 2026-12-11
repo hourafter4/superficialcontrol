@@ -373,7 +373,7 @@ async function sessionInfo(s) {
   const activity = ask ? `Waiting for you: ${ask.why}` : perm ? `Waiting for you to allow ${perm.host}` : s.activity;
   return { id: s.id, label: s.label, title: s.title, task: known(s, 'task'), project: known(s, 'project'),
     model: s.id === 'panel' ? s.label : known(s, 'model'), via: s.who.via, color: s.color, panel: s.id === 'panel', state, activity, activityAt: s.activityAt,
-    actions: s.actions, error: s.error, since: s.since, paused: s.stopped, tabs, waitTab: ask ? [...asks].find(([, a]) => a === ask)[0] : null, permWindow: perm?.windowId ?? null };
+    actions: s.actions, error: s.error, since: s.since, paused: s.stopped, tabs, waitTab: ask ? [...asks].find(([, a]) => a === ask)?.[0] ?? null : null, permWindow: perm?.windowId ?? null };
 }
 async function statusSnapshot() {
   const list = (await Promise.all([...sessions.values()].filter(live).map(sessionInfo))).filter(x => x.tabs.length || x.state !== 'idle');

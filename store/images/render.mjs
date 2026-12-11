@@ -125,8 +125,8 @@ async function open(C, ctx, url, width, height) {
     const ask = codex.call('request_user', { reason: 'Sign in to Wikipedia, then press Done.', kind: 'login', timeout_s: 30 });
     await panel.locator('.sess.waiting').waitFor({ timeout: 10000 });
     await panel.locator('.ico.spin').waitFor({ state: 'detached', timeout: 10000 }).catch(() => {});
-    // The panel polls once a second: hover links in view (so nothing scrolls) until a poll lands mid-glide
-    // and shows Claude Code working.
+    // The service worker pushes status to the panel as it changes: hover links in view (so nothing scrolls) until
+    // a snapshot lands mid-glide and shows Claude Code working.
     const inView = text(await claude.call('read_page', { filter: 'viewport' })).split('\n');
     const links = inView.slice(Math.max(0, inView.findIndex(x => /level=1/.test(x)))).filter(x => /^\s*link "[^"[]{6,}" \[ref_\d+\]/.test(x));   // article links, not "View history [ctrl-…]"
     for (const line of links.slice(0, 8)) {

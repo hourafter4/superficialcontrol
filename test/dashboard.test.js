@@ -85,3 +85,34 @@ test('cards show harness, model, task, project and how the agent connects, numbe
     assert.equal(await panel.evaluate(() => Math.max(...[document.documentElement, document.getElementById('agents')].map(e => e.scrollWidth - e.clientWidth))), 0);
   } finally { for (const c of open) c.close(); }
 });
+
+// A status snapshot finds the agent's pending request_user first and looks its tabs up afterwards; the ask can end in
+// between (here: its tab is closed during the first lookup). The worker must still answer.
+test('a status request still answers when the agent\'s request_user ends while its tabs are being looked up', async () => {
+  const S = new BrowserClient('Racer');
+  try {
+    await S.call('navigate', { url: `${base}/login.html?racer` });
+    const pending = S.call('request_user', { reason: 'Sign in', timeout_s: 20 }).catch(() => {});
+    await panel.locator('.sess.waiting', { hasText: 'Racer' }).waitFor({ timeout: 5000 });
+    const tabId = await sw.evaluate(async () => (await chrome.tabs.query({})).find(t => t.url.endsWith('?racer')).id);
+    await sw.evaluate(id => {
+      globalThis.__tabsGet ??= chrome.tabs.get;
+      const get = chrome.tabs.get.bind(chrome.tabs);
+      chrome.tabs.get = async (...a) => {
+        chrome.tabs.get = get;                                  // only the first lookup
+        await chrome.tabs.remove(id);                           // closing the tab declines the ask, while the snapshot waits for the lookup
+        await new Promise(r => setTimeout(r, 100));
+        return get(...a);
+      };
+    }, tabId);
+    const answer = await panel.evaluate(() => Promise.race([
+      chrome.runtime.sendMessage({ sc: 'bridge' }),
+      new Promise(r => setTimeout(() => r('no answer after 4 s'), 4000)),
+    ]));
+    assert.ok(Array.isArray(answer?.sessions), `the worker answered with ${JSON.stringify(answer)}`);
+    await pending;
+  } finally {
+    await sw.evaluate(() => { if (globalThis.__tabsGet) chrome.tabs.get = globalThis.__tabsGet; });
+    S.close();
+  }
+});
