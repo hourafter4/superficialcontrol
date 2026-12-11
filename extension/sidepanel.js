@@ -43,7 +43,10 @@ $('guide').onclick = e => { e.preventDefault(); chrome.tabs.create({ url: 'welco
 $('addModel').onclick = () => { $('settings').hidden = false; $('baseUrl').focus(); };
 
 // ---------- Agents view ----------
-// Titles, URLs, labels and activity come from pages and agents: every node is built with textContent.
+// One card per session (keyed by session id) with one row per tab (keyed by tab id). An update patches what is there:
+// a node, text, attribute or class is written only when its value changed, so hover, focus, favicons and a click
+// in flight all survive it. Titles, URLs, labels and activity come from pages and agents: text only ever goes in
+// through textContent and attributes.
 const STATE = { working: 'Working', waiting: 'Waiting for you', paused: 'Paused', idle: 'Idle' };
 const VIA = { mcp: 'MCP', cli: 'CLI' };
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
@@ -51,69 +54,168 @@ const ago = t => { const s = Math.max(0, Math.round((Date.now() - t) / 1000)); r
 const hostOf = url => { try { return new URL(url).host || url; } catch { return url || ''; } };
 const focusTab = (id, windowId) => { chrome.tabs.update(id, { active: true }); chrome.windows.update(windowId, { focused: true }); };
 
-function sessionCard(s) {
-  const c = el('article', `sess ${s.state}`);
-  c.style.setProperty('--c', s.color);
-  // The title is the tab group's: "harness · task" (or project), numbered when two agents would look the same.
-  const what = s.title.startsWith(`${s.label} · `) ? s.title.slice(s.label.length + 3) : '';
-  const head = el('div', 'head');
-  head.append(el('span', 'dot'), el('span', 'name', s.panel ? `Built-in agent · ${s.label}` : what ? s.label : s.title), el('span', 'badge', STATE[s.state] || s.state));
-  c.append(head);
-  if (!s.panel) {                              // the built-in agent's model is in its name
-    if (s.task) head.append(el('span', 'task', what));
-    const who = el('span', 'who');
-    if (s.model) who.append(el('span', 'model', s.model));
-    who.append(el('span', 'from', [!s.model && 'model not reported', s.task ? s.project : what, VIA[s.via]].filter(Boolean).join(' · ')));
-    head.append(who);
+const TABS_SHOWN = 5;                         // a session with more tabs shows the current one and the latest others, plus a toggle
+const patchText = (n, v) => { if (n.textContent !== v) n.textContent = v; };
+const patchAttr = (n, k, v) => { if (n.getAttribute(k) !== v) n.setAttribute(k, v); };
+const patchClass = (n, v) => { if (n.className !== v) n.className = v; };
+const patchHidden = (n, v) => { if (n.hidden !== v) n.hidden = v; };
+
+// Make `parent`'s children exactly `nodes` (falsy entries are skipped), in that order. Strays go first and a node is
+// inserted only where it is missing or out of place, because a node that gets moved loses focus.
+function placeNodes(parent, nodes) {
+  nodes = nodes.filter(Boolean);
+  const keep = new Set(nodes);
+  for (const n of [...parent.childNodes]) if (!keep.has(n)) n.remove();
+  let at = parent.firstChild;
+  for (const n of nodes) { if (n === at) at = at.nextSibling; else parent.insertBefore(n, at); }
+}
+
+const agentCards = new Map();                 // session id -> card: its nodes, its tab rows, and the session as last shown
+const allTabsOpen = new Set();                // ids of sessions whose tab list is open in full, kept while the panel is open
+const pausePending = new Map();               // session id -> { want, timer } while a Pause/Resume request is out
+let agentWaiting = false;                     // is any agent waiting for the user?
+
+function newTabRow() {
+  const r = { li: el('li'), b: el('button'), title: el('span', 'title'), host: el('span', 'host'), ico: null, kind: '' };
+  r.b.onclick = () => focusTab(r.t.id, r.t.windowId);
+  r.li.append(r.b);
+  return r;
+}
+
+function patchTabRow(r, t) {
+  r.t = t;
+  patchClass(r.b, `tab${t.current ? ' current' : ''}`);
+  patchAttr(r.b, 'title', t.current ? `Current tab: ${t.url}` : t.url || '');
+  const fav = !t.loading && /^(https?|data):/.test(t.icon || '');
+  const kind = t.loading ? 'spin' : fav ? 'img' : 'none';
+  if (r.kind !== kind) {                      // a spinner, a favicon and the placeholder are different elements
+    r.kind = kind;
+    r.ico = el(fav ? 'img' : 'span', { spin: 'ico spin', img: 'ico', none: 'ico none' }[kind]);
+    if (fav) r.ico.alt = '';
   }
-  if (s.activity) c.append(el('p', 'activity', s.activity));
-  if (s.error) c.append(el('p', 'err', s.error));
-  const row = el('div', 'row');
-  const meta = el('span', 'meta');
-  if (s.activityAt) { const t = el('span', null, ago(s.activityAt)); t.dataset.at = s.activityAt; meta.append(t, ' · '); }
-  meta.append(`${s.actions} action${s.actions === 1 ? '' : 's'}`);
-  row.append(meta);
-  if (s.waitTab != null || s.permWindow != null) {
-    const go = el('button', 'primary', s.waitTab != null ? 'Go to tab' : 'Answer the prompt');
-    go.onclick = () => s.waitTab != null
-      ? chrome.tabs.get(s.waitTab).then(t => focusTab(t.id, t.windowId))
-      : chrome.windows.update(s.permWindow, { focused: true });
-    row.append(go);
+  if (fav) patchAttr(r.ico, 'src', t.icon);   // the favicon reloads only when its URL changed
+  patchText(r.title, t.title || t.url || 'New tab');
+  patchText(r.host, hostOf(t.url));
+  placeNodes(r.b, [r.ico, r.title, r.host]);
+  return r.li;
+}
+
+function patchTabs(c, s) {
+  const open = allTabsOpen.has(s.id), long = s.tabs.length > TABS_SHOWN;
+  let shown = s.tabs;
+  if (long && !open) {                        // the current tab and the most recent others, in list order
+    const cur = s.tabs.find(t => t.current);
+    const recent = s.tabs.filter(t => t !== cur).slice(cur ? 1 - TABS_SHOWN : -TABS_SHOWN);
+    shown = s.tabs.filter(t => t === cur || recent.includes(t));
   }
-  const pause = el('button', 'pause', s.paused ? 'Resume' : 'Pause');
-  pause.onclick = async () => {
-    await chrome.runtime.sendMessage({ sc: 'session-pause', id: s.id, pause: !s.paused });
-    renderAgents(await bridgeStatus());
+  const ids = new Set(shown.map(t => t.id));
+  for (const id of c.rows.keys()) if (!ids.has(id)) c.rows.delete(id);
+  placeNodes(c.tabs, shown.map(t => {
+    if (!c.rows.has(t.id)) c.rows.set(t.id, newTabRow());
+    return patchTabRow(c.rows.get(t.id), t);
+  }));
+  if (long) {
+    patchText(c.more, open ? 'Show fewer' : `Show ${s.tabs.length - TABS_SHOWN} more`);
+    patchAttr(c.more, 'aria-expanded', String(open));
+  }
+}
+
+// Pause/Resume: after a click the button stays disabled and says what it is doing until a status shows the new
+// state, or 2 s pass and it goes back to the real one.
+function patchPause(c, s) {
+  let p = pausePending.get(s.id);
+  if (p && s.paused === p.want) { clearTimeout(p.timer); pausePending.delete(s.id); p = null; }
+  patchText(c.pause, p ? (p.want ? 'Pausing…' : 'Resuming…') : s.paused ? 'Resume' : 'Pause');
+  if (c.pause.disabled !== !!p) c.pause.disabled = !!p;
+  if (!p && c.refocus) {                      // Chrome drops focus from a button that gets disabled: give it back
+    c.refocus = false;
+    if (!document.activeElement || document.activeElement === document.body) c.pause.focus();
+  }
+}
+
+async function togglePause(c) {
+  const s = c.s, want = !s.paused;
+  pausePending.set(s.id, { want, timer: setTimeout(() => { pausePending.delete(s.id); patchPause(c, c.s); }, 2000) });
+  c.refocus = c.pause.matches(':focus-visible');   // a keyboard user's focus is given back; after a mouse click it would only draw a ring
+  patchPause(c, s);
+  await chrome.runtime.sendMessage({ sc: 'session-pause', id: s.id, pause: want });
+  renderAgents(await bridgeStatus());
+}
+
+function newCard(id) {
+  const c = {
+    id, rows: new Map(), refocus: false, count: document.createTextNode(''),
+    el: el('article'), head: el('div', 'head'), dot: el('span', 'dot'), name: el('span', 'name'), badge: el('span', 'badge'),
+    task: el('span', 'task'), who: el('span', 'who'), model: el('span', 'model'), from: el('span', 'from'),
+    activity: el('p', 'activity'), err: el('p', 'err'), row: el('div', 'row'), meta: el('span', 'meta'), ago: el('span'),
+    go: el('button', 'primary'), pause: el('button', 'pause'), tabs: el('ul', 'tabs'), more: el('button', 'link more'),
   };
-  row.append(pause);
-  c.append(row);
-  const tabs = el('ul', 'tabs');
-  for (const t of s.tabs) {
-    const li = el('li'), b = el('button', `tab${t.current ? ' current' : ''}`);
-    b.title = t.current ? `Current tab: ${t.url}` : t.url;
-    const fav = !t.loading && /^(https?|data):/.test(t.icon || '');
-    const ico = el(fav ? 'img' : 'span', t.loading ? 'ico spin' : fav ? 'ico' : 'ico none');
-    if (fav) { ico.alt = ''; ico.src = t.icon; }
-    b.append(ico, el('span', 'title', t.title || t.url || 'New tab'), el('span', 'host', hostOf(t.url)));
-    b.onclick = () => focusTab(t.id, t.windowId);
-    li.append(b); tabs.append(li);
-  }
-  c.append(tabs);
+  c.go.onclick = () => c.s.waitTab != null
+    ? chrome.tabs.get(c.s.waitTab).then(t => focusTab(t.id, t.windowId))
+    : chrome.windows.update(c.s.permWindow, { focused: true });
+  c.pause.onclick = () => togglePause(c);
+  c.more.onclick = () => { if (!allTabsOpen.delete(id)) allTabsOpen.add(id); patchTabs(c, c.s); };
   return c;
 }
 
+function patchCard(c, s) {
+  c.s = s;
+  // The title is the tab group's: "harness · task" (or project), numbered when two agents would look the same.
+  const what = s.title.startsWith(`${s.label} · `) ? s.title.slice(s.label.length + 3) : '';
+  patchClass(c.el, `sess ${s.state}`);
+  if (c.el.style.getPropertyValue('--c') !== s.color) c.el.style.setProperty('--c', s.color);
+  patchText(c.name, s.panel ? `Built-in agent · ${s.label}` : what ? s.label : s.title);
+  patchText(c.badge, STATE[s.state] || s.state);
+  if (!s.panel) {                             // the built-in agent's model is in its name
+    patchText(c.task, what);
+    patchText(c.model, s.model || '');
+    patchText(c.from, [!s.model && 'model not reported', s.task ? s.project : what, VIA[s.via]].filter(Boolean).join(' · '));
+  }
+  placeNodes(c.who, [s.model && c.model, c.from]);
+  placeNodes(c.head, [c.dot, c.name, c.badge, !s.panel && s.task && c.task, !s.panel && c.who]);
+  patchText(c.activity, s.activity || '');
+  patchText(c.err, s.error || '');
+  if (s.activityAt) { patchAttr(c.ago, 'data-at', String(s.activityAt)); patchText(c.ago, ago(s.activityAt)); }
+  patchText(c.count, `${s.activityAt ? ' · ' : ''}${s.actions} action${s.actions === 1 ? '' : 's'}`);
+  placeNodes(c.meta, [s.activityAt && c.ago, c.count]);
+  patchText(c.go, s.waitTab != null ? 'Go to tab' : 'Answer the prompt');
+  patchPause(c, s);
+  placeNodes(c.row, [c.meta, (s.waitTab != null || s.permWindow != null) && c.go, c.pause]);
+  patchTabs(c, s);
+  placeNodes(c.el, [c.head, s.activity && c.activity, s.error && c.err, c.row, c.tabs, s.tabs.length > TABS_SHOWN && c.more]);
+}
+
+// While an agent waits for the user and the Ask view is in front, the Agents tab shows a pulsing dot.
+const needDot = el('span', 'need');
+needDot.hidden = true;
+needDot.setAttribute('role', 'img');
+needDot.setAttribute('aria-label', 'An agent needs you');
+needDot.title = 'An agent needs you';
+$('viewAgents').append(needDot);
+const syncNeedDot = () => patchHidden(needDot, !(agentWaiting && $('viewAsk').getAttribute('aria-selected') === 'true'));
+new MutationObserver(syncNeedDot).observe($('viewAsk'), { attributes: true, attributeFilter: ['aria-selected'] });   // however the view was switched
+
 function renderAgents(s) {
   const list = s.sessions || [];
-  $('bridge').classList.toggle('on', s.connected);
-  $('bridgeText').textContent = !s.connected ? 'Coding agents: not connected'
-    : s.agents.length ? `Connected · in use by ${s.agents.join(', ')}` : 'Coding agents connected';
-  $('connect').hidden = s.connected;
-  $('count').textContent = list.length || '';
-  $('sessions').replaceChildren(...list.map(sessionCard));
-  $('noSessions').hidden = !s.connected || list.length > 0;
+  $('bridge').classList.toggle('on', !!s.connected);
+  patchText($('bridgeText'), !s.connected ? 'Coding agents: not connected'
+    : s.agents.length ? `Connected · in use by ${s.agents.join(', ')}` : 'Coding agents connected');
+  patchHidden($('connect'), !!s.connected);
+  patchText($('count'), String(list.length || ''));
+  const ids = new Set(list.map(x => x.id));
+  for (const id of [...agentCards.keys()]) if (!ids.has(id)) { agentCards.delete(id); clearTimeout(pausePending.get(id)?.timer); pausePending.delete(id); }
+  placeNodes($('sessions'), list.map(x => {
+    if (!agentCards.has(x.id)) agentCards.set(x.id, newCard(x.id));
+    const c = agentCards.get(x.id);
+    patchCard(c, x);
+    return c.el;
+  }));
+  patchHidden($('noSessions'), !s.connected || list.length > 0);
+  agentWaiting = list.some(x => x.state === 'waiting');
+  syncNeedDot();
 }
 watchBridge(renderAgents, 1000);
-setInterval(() => { for (const t of document.querySelectorAll('[data-at]')) t.textContent = ago(Number(t.dataset.at)); }, 1000);
+setInterval(() => { for (const t of document.querySelectorAll('[data-at]')) patchText(t, ago(Number(t.dataset.at))); }, 1000);
 
 function renderSites(sites) {
   const ul = $('sites');

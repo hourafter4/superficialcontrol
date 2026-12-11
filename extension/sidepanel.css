@@ -162,3 +162,12 @@ button.link:hover { text-decoration: underline; }
 .sess .ico.none { width: 6px; height: 6px; justify-self: center; border-radius: 50%; background: var(--line-hover); }
 .sess .ico.spin { border: 2px solid var(--line-hover); border-top-color: var(--c); border-radius: 50%; animation: spin .8s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
+
+/* Task 5: Agents view patched in place: the tab-list toggle and the "an agent needs you" dot on the Agents tab */
+.sess .more { justify-self: start; margin: -3px 0 0 2px; padding: 4px 8px; border-radius: var(--r-sm); color: var(--muted); font: 400 11px/1.4 var(--sans); }
+.sess .more:hover { background: var(--raised); color: var(--fg); text-decoration: none; }
+.views button { white-space: nowrap; }                    /* keeps the dot on the label's line */
+.views .need { display: inline-block; width: 7px; height: 7px; margin-left: 7px; border-radius: 50%; background: var(--accent); vertical-align: 1px;
+  animation: need 1.6s ease-out infinite; }
+@keyframes need { from { box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 55%, transparent); } to { box-shadow: 0 0 0 7px transparent; } }
+@media (prefers-reduced-motion: reduce) { .views .need { animation: none; } }
