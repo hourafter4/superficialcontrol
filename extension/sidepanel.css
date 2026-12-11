@@ -162,3 +162,17 @@ button.link:hover { text-decoration: underline; }
 .sess .ico.none { width: 6px; height: 6px; justify-self: center; border-radius: 50%; background: var(--line-hover); }
 .sess .ico.spin { border: 2px solid var(--line-hover); border-top-color: var(--c); border-radius: 50%; animation: spin .8s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
+
+/* Task 6: Ask view polish: acts-on row, growing task box, answer Copy, quiet Stopped line, model hint */
+#modelHint { margin: 0; padding: 8px 10px; border-radius: var(--r-sm); background: var(--accent-bg); color: var(--fg); font-size: 12px; line-height: 1.45; }
+.acts { display: grid; grid-template-columns: 14px minmax(0, 1fr) auto; align-items: center; gap: 8px; min-width: 0; padding: 0 2px;
+  color: var(--muted); font-size: 12px; line-height: 1.35; }
+.acts .ico { width: 14px; height: 14px; border-radius: 3px; display: block; }
+.acts .ico.none { width: 6px; height: 6px; justify-self: center; border-radius: 50%; background: var(--line-hover); }
+.acts .title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.acts .host { max-width: 9.5em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--faint); font: 400 10px/1.3 var(--mono); }
+form#ask textarea { min-height: calc(2lh + 20px); max-height: calc(6lh + 20px); }      /* 20px = vertical padding + border */
+.answer .meta { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.answer .copy { padding: 2px 8px; font-size: 10.5px; color: var(--faint); background: none; border-color: transparent; }
+.answer .copy:hover { color: var(--fg); border-color: var(--line-hover); }
+.stopped { color: var(--faint); font-size: 11.5px; padding: 0 2px; }

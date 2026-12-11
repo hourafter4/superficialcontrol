@@ -23,6 +23,7 @@
 </nav>
 
 <section id="settings" hidden>
+  <p id="modelHint" hidden>Add a model to run tasks here.</p>
   <label>Provider
     <select id="provider">
       <option value="openai">OpenAI-compatible (OpenAI, OpenRouter, Groq, DeepSeek, Gemini, Ollama…)</option>
@@ -72,9 +73,14 @@
 </main>
 
 <form id="ask" hidden>
+  <div id="actsOn" class="acts" hidden>
+    <img class="ico" id="actsIcon" alt="" hidden><span class="ico none" id="actsDot"></span>
+    <span class="title" id="actsTitle"></span><span class="host" id="actsHost"></span>
+  </div>
   <textarea id="task" rows="2" placeholder="e.g. Find the cheapest lathe and tell me its price" required></textarea>
   <div class="row">
     <span id="modelTag" class="tag"></span>
+    <button id="newChat" type="button" hidden>New chat</button>
     <button id="go" class="primary" type="submit">Run</button>
     <button id="stop" type="button" hidden>Stop</button>
   </div>

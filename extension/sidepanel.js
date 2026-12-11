@@ -17,7 +17,10 @@ async function loadSettings() {
   syncProvider();
   $('modelTag').textContent = cfg.model ? `${cfg.model}` : 'No model set';
   renderHere();
+  $('modelHint').hidden = true;                // loadSettings runs at start-up and after each save
+  $('task').required = !needsModel();          // with no model, Run opens settings even on an empty box
 }
+function needsModel() { return !cfg.model || (cfg.provider === 'openai' && !cfg.baseUrl); }
 
 // ---------- views: Agents (who controls which tabs) and Ask (the agent here) ----------
 function showView(view) {
@@ -167,8 +170,32 @@ async function targetTab() {
   return t?.id;
 }
 
+// ---------- Ask view: the tab the agent acts on ----------
+// While a run is active the row stays on the run's tab (runTab): that is the tab the agent keeps working in.
+let runTab = null, actsId, actsSeq = 0;
+async function showTarget() {
+  const seq = ++actsSeq;
+  let t = null;
+  try { t = await chrome.tabs.get(runTab ?? await targetTab()); } catch { /* no tab, or it is gone */ }
+  if (seq !== actsSeq) return;                 // a newer lookup is in flight
+  actsId = t?.id;
+  $('actsOn').hidden = !t;
+  if (!t) return;
+  const fav = t.status !== 'loading' && /^(https?|data):/.test(t.favIconUrl || '');   // same rule as the Agents tab rows
+  $('actsIcon').hidden = !fav; $('actsDot').hidden = fav;
+  if (fav && $('actsIcon').getAttribute('src') !== t.favIconUrl) $('actsIcon').src = t.favIconUrl;
+  $('actsTitle').textContent = t.title || t.url || 'New tab';
+  $('actsHost').textContent = hostOf(t.url);
+  $('actsOn').title = `Acts on this tab: ${t.url}`;
+}
+chrome.tabs.onActivated.addListener(showTarget);
+chrome.tabs.onUpdated.addListener(id => { if (id === actsId) showTarget(); });
+chrome.windows.onFocusChanged.addListener(showTarget);
+showTarget();
+
 // ---------- log rendering ----------
 const log = $('log');
+const emptyState = $('empty');                 // kept so New chat can put it back
 const add = (cls, html) => {
   $('empty')?.remove();
   const el = document.createElement('div');
@@ -213,26 +240,41 @@ function render(ev, state) {
       `model ${(ev.llmMs / 1000).toFixed(1)}s${ev.firstActionMs != null ? ` · first action at ${(ev.firstActionMs / 1000).toFixed(1)}s` : ''}${tok}`;
   }
   if (ev.type === 'answer') {
-    const el = add('answer', ev.text);
+    const card = add('answer', ev.text);
     const m = document.createElement('div');
     m.className = 'meta';
     m.textContent = `${ev.steps} model call${ev.steps > 1 ? 's' : ''} · ${(ev.ms / 1000).toFixed(1)}s`;
-    el.appendChild(m);
+    const copy = el('button', 'copy', 'Copy');
+    copyOnClick(copy, ev.text);
+    m.append(copy);
+    card.appendChild(m);
+    log.scrollTop = log.scrollHeight;             // the footer was added after the card scrolled into view
+  }
+  if (ev.type === 'stopped') {                    // the user stopped the run: quiet, and a step cut short is not "thinking…"
+    const t = state.meta?.querySelector('.t');
+    if (t?.textContent === 'thinking…') t.textContent = '';
+    add('stopped', 'Stopped.');
   }
 }
 
 // ---------- run ----------
+// Run and Stop swap while a run is active; New chat is offered when the log has content and nothing is running.
+const syncRun = () => {
+  $('go').hidden = !!running; $('stop').hidden = !running;
+  $('newChat').hidden = !!running || !!$('empty');
+};
 $('ask').onsubmit = async e => {
   e.preventDefault();
   if (running) return;
-  if (!cfg.model || (cfg.provider === 'openai' && !cfg.baseUrl)) { $('settings').hidden = false; return; }
+  if (needsModel()) { $('modelHint').hidden = false; $('settings').hidden = false; return; }
   const task = $('task').value.trim();
   if (!task) return;
-  $('task').value = '';
+  $('task').value = ''; growTask();
   add('msg user', task);
   const tabId = await targetTab();
   running = new AbortController();
-  $('go').hidden = true; $('stop').hidden = false;
+  runTab = tabId;
+  syncRun();
   const state = {};
   try {
     await runAgent({
@@ -242,13 +284,27 @@ $('ask').onsubmit = async e => {
       emit: ev => render(ev, state),
     });
   } catch (err) {
-    add('error', err.message);
+    // Stop or Escape aborts the signal; whatever error that surfaces as (agent.js throws 'stopped'), it is not a failure.
+    if (running.signal.aborted) render({ type: 'stopped' }, state);
+    else add('error', err.message);
   } finally {
-    running = null;
-    $('go').hidden = false; $('stop').hidden = true;
+    running = null; runTab = null;
+    syncRun(); showTarget();
   }
 };
 $('stop').onclick = () => running?.abort();
 $('task').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); $('ask').requestSubmit(); } });
+
+// ---------- Ask view: New chat, Escape, growing task box ----------
+$('newChat').onclick = () => { log.replaceChildren(emptyState); renderHere(); syncRun(); $('task').focus(); };
+// Escape stops a run from anywhere in the panel; with nothing running it does nothing.
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && running) running.abort(); });
+// The task box starts at 2 rows (CSS min-height) and grows with its text up to 6 (CSS max-height), then scrolls.
+function growTask() {
+  const t = $('task');
+  t.style.height = 'auto';
+  t.style.height = `${t.scrollHeight + t.offsetHeight - t.clientHeight}px`;     // scrollHeight excludes the borders
+}
+$('task').addEventListener('input', growTask);
 
 loadSettings();
