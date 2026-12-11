@@ -112,7 +112,7 @@ function renderAgents(s) {
   $('sessions').replaceChildren(...list.map(sessionCard));
   $('noSessions').hidden = !s.connected || list.length > 0;
 }
-watchBridge(renderAgents, 1000);
+watchBridge(renderAgents);
 setInterval(() => { for (const t of document.querySelectorAll('[data-at]')) t.textContent = ago(Number(t.dataset.at)); }, 1000);
 
 function renderSites(sites) {

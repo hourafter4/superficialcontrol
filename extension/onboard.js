@@ -15,14 +15,24 @@ export function copyOnClick(button, text) {
   });
 }
 
-// Keep a status element in sync with the bridge, every `ms` (2 s by default) while the page is open.
-export function watchBridge(onChange, ms = 2000) {
-  let last = '';
-  const tick = async () => {
-    const s = await bridgeStatus();
-    const key = JSON.stringify(s);
-    if (key !== last) { last = key; onChange(s); }
+// Keep a status element in sync with the bridge while the page is open. The service worker pushes a snapshot over a
+// port whenever something changes. A worker from before that port (the extension was updated but not reloaded yet)
+// sends nothing: if no snapshot comes within 1.5 s, ask it every second as before.
+export function watchBridge(onChange) {
+  let last = '', poll = null;
+  const show = s => { const key = JSON.stringify(s); if (key !== last) { last = key; onChange(s); } };
+  const tick = async () => { const s = await bridgeStatus(); if (poll) show(s); };    // not after a snapshot has taken over
+  const stopPolling = () => { clearInterval(poll); poll = null; };
+  const connect = () => {
+    const port = chrome.runtime.connect({ name: 'status' });
+    const noSnapshot = setTimeout(() => { poll = setInterval(tick, 1000); tick(); }, 1500);
+    port.onMessage.addListener(s => { clearTimeout(noSnapshot); stopPolling(); show(s); });
+    port.onDisconnect.addListener(() => {         // the service worker stopped or restarted: say so, and try again
+      void chrome.runtime.lastError;
+      clearTimeout(noSnapshot); stopPolling();
+      show({ connected: false });
+      setTimeout(connect, 1000);
+    });
   };
-  tick();
-  return setInterval(tick, ms);
+  connect();
 }
