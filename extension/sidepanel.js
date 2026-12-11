@@ -170,7 +170,7 @@ function baseError(on) {
 function showKey(on) {
   $('apiKey').type = on ? 'text' : 'password';
   $('reveal').textContent = on ? 'Hide' : 'Show';
-  $('reveal').setAttribute('aria-pressed', String(on));
+  $('reveal').setAttribute('aria-label', on ? 'Hide API key' : 'Show API key');   // the name carries the state, so no aria-pressed
 }
 $('reveal').onclick = () => showKey($('apiKey').type === 'password');
 // Settings open from the gear, "Add a model key" and Run without a model, and close from the gear, Escape and Save.

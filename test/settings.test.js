@@ -234,29 +234,30 @@ test('the API key field has a Show/Hide toggle', async t => {
   const page = await openPanel(t);
   await page.click('#gear');
   const key = page.locator('#apiKey'), toggle = page.locator('#reveal');
-  assert.equal(await page.getByLabel('API key').getAttribute('id'), 'apiKey', 'the label still names the field');
-  assert.equal(await key.getAttribute('type'), 'password');
-  assert.equal(await toggle.innerText(), 'Show');
-  assert.equal(await toggle.getAttribute('aria-pressed'), 'false');
+  // The visible word and the accessible name change together, and the name alone carries the state: no aria-pressed on top.
+  const expectKey = async (shown, why) => {
+    const [word, name] = shown ? ['Hide', 'Hide API key'] : ['Show', 'Show API key'];
+    assert.equal(await key.getAttribute('type'), shown ? 'text' : 'password', why);
+    assert.equal(await toggle.innerText(), word, why);
+    assert.equal(await toggle.getAttribute('aria-label'), name, why);
+    assert.equal(await toggle.getAttribute('aria-pressed'), null, `${why}: no aria-pressed`);
+    assert.equal(await page.getByRole('button', { name, exact: true }).count(), 1, `${why}: the browser names the button "${name}"`);
+  };
+  assert.equal(await page.getByLabel('API key', { exact: true }).getAttribute('id'), 'apiKey', 'the label still names the field');
+  await expectKey(false, 'starts hidden');
 
   await toggle.click();
-  assert.equal(await key.getAttribute('type'), 'text');
+  await expectKey(true, 'after a click');
   assert.equal(await key.inputValue(), 'sk-saved');
-  assert.equal(await toggle.innerText(), 'Hide');
-  assert.equal(await toggle.getAttribute('aria-pressed'), 'true');
 
   await toggle.focus();                                       // and from the keyboard
   await page.keyboard.press('Space');
-  assert.equal(await key.getAttribute('type'), 'password');
-  assert.equal(await toggle.innerText(), 'Show');
-  assert.equal(await toggle.getAttribute('aria-pressed'), 'false');
+  await expectKey(false, 'after Space');
 
   await toggle.click();                                       // a revealed key does not stay revealed once settings close
   await page.keyboard.press('Escape');
   await page.click('#gear');
-  assert.equal(await key.getAttribute('type'), 'password');
-  assert.equal(await toggle.innerText(), 'Show');
-  assert.equal(await toggle.getAttribute('aria-pressed'), 'false');
+  await expectKey(false, 'after settings were closed and reopened');
 });
 
 test('Left and Right arrows move between the Agents and Ask views', async t => {
