@@ -261,6 +261,27 @@ test('editing while Saved is showing keeps settings open; Escape closes at once 
   assert.equal(await page.inputValue('#model'), 'second thoughts', 'that Save wrote the edited value');
 });
 
+test('saving twice in a row arms one auto-close, so settings reopened afterwards stay open', async t => {
+  const page = await openPanel(t);
+  await page.click('#gear');
+  const stayed = await page.evaluate(() => new Promise(resolve => {
+    const save = document.getElementById('save'), settings = document.getElementById('settings');
+    save.click(); save.click();                                 // a double click: two saves are in flight
+    const wait = setInterval(() => {
+      if (save.textContent !== 'Saved') return;
+      clearInterval(wait);
+      setTimeout(() => {                                        // both saves are done by now
+        document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+        setTimeout(() => {
+          document.getElementById('gear').click();              // reopened inside the first Save's second
+          setTimeout(() => resolve(!settings.hidden), 1300);    // past the moment the first Save would have closed them
+        }, 50);
+      }, 300);
+    }, 5);
+  }));
+  assert.equal(stayed, true, 'a leftover timer from the first Save closed the settings that were opened afterwards');
+});
+
 test('the API key field has a Show/Hide toggle', async t => {
   const page = await openPanel(t);
   await page.click('#gear');

@@ -260,6 +260,7 @@ $('save').onclick = async () => {
   await chrome.storage.local.set({ ...v, animate: pace === 'off' ? false : pace, permMode: $('permMode').value });
   await loadSettings();
   $('save').textContent = 'Saved';
+  clearTimeout(saveTimer);                     // a second Save before the first one closes settings must not leave two timers
   saveTimer = setTimeout(closeSettings, 1000);
 };
 
