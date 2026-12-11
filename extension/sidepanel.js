@@ -409,6 +409,7 @@ function render(ev, state) {
   if (ev.type === 'stopped') {                    // the user stopped the run: quiet, and a step cut short is not "thinking…"
     const t = state.meta?.querySelector('.t');
     if (t?.textContent === 'thinking…') t.textContent = '';
+    for (const a of state.acts?.values() ?? []) if (a.classList.contains('run')) a.className = 'act';   // never finished: neither pulsing nor ok
     add('stopped', 'Stopped.');
   }
 }

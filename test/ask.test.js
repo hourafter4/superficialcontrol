@@ -229,7 +229,8 @@ test('Stop and Escape skip the commands still queued from the reply, and Stop re
       const rows = await panel.locator('.act').evaluateAll(els => els.map(e => e.className));
       assert.equal(rows.length, 3);
       assert.match(rows[0], /\bok\b/, 'the call that was under way finished and says so');
-      assert.doesNotMatch(rows[1] + rows[2], /\b(ok|bad)\b/, 'the queued ones never ran');
+      assert.deepEqual(rows.slice(1), ['act', 'act'], 'the queued ones never ran: neutral, not pulsing and not ok');
+      assert.equal(await panel.locator('.act.run').count(), 0, 'nothing is left pulsing in a stopped run');
 
       await panel.locator('#go').waitFor();
       assert.equal(await stop.textContent(), 'Stop', 'back to itself for the next run');
