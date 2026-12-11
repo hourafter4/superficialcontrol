@@ -164,16 +164,14 @@ button.link:hover { text-decoration: underline; }
 .sess .ico.spin { border: 2px solid var(--line-hover); border-top-color: var(--c); border-radius: 50%; animation: spin .8s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 
-/* Task 5: Agents view patched in place: the tab-list toggle and the "an agent needs you" dot on the Agents tab */
+/* Agents view: the collapsed tab list ("Show N more") and the "an agent needs you" dot on the Agents tab */
 .sess .more { justify-self: start; margin: -3px 0 0 2px; padding: 4px 8px; border-radius: var(--r-sm); color: var(--muted); font: 400 11px/1.4 var(--sans); }
 .sess .more:hover { background: var(--raised); color: var(--fg); text-decoration: none; }
-.views button { white-space: nowrap; }                    /* keeps the dot on the label's line */
 .views .need { display: inline-block; width: 7px; height: 7px; margin-left: 7px; border-radius: 50%; background: var(--accent); vertical-align: 1px;
   animation: need 1.6s ease-out infinite; }
 @keyframes need { from { box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 55%, transparent); } to { box-shadow: 0 0 0 7px transparent; } }
-@media (prefers-reduced-motion: reduce) { .views .need { animation: none; } }
 
-/* Task 6: Ask view polish: acts-on row, growing task box, answer Copy, quiet Stopped line, model hint */
+/* Ask view: acts-on row, growing task box, answer Copy, quiet Stopped line, model hint */
 #modelHint { margin: 0; padding: 8px 10px; border-radius: var(--r-sm); background: var(--accent-bg); color: var(--fg); font-size: 12px; line-height: 1.45; }
 .acts { display: grid; grid-template-columns: 14px minmax(0, 1fr) auto; align-items: center; gap: 8px; min-width: 0; padding: 0 2px;
   color: var(--muted); font-size: 12px; line-height: 1.35; }
@@ -187,7 +185,7 @@ form#ask textarea { min-height: calc(2lh + 20px); max-height: calc(6lh + 20px); 
 .answer .copy:hover { color: var(--fg); border-color: var(--line-hover); }
 .stopped { color: var(--faint); font-size: 11.5px; padding: 0 2px; }
 
-/* Task 7: settings feedback, API key reveal, reduced motion */
+/* Settings: API key reveal and the inline Base URL error */
 .field { display: grid; gap: 5px; }
 .keybox { position: relative; }
 .keybox input { padding-right: 58px; }
