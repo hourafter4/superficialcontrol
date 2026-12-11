@@ -4,19 +4,22 @@ import { REPO, SETUP, bridgeStatus, copyOnClick, watchBridge } from './onboard.j
 const $ = id => document.getElementById(id);
 const FIELDS = ['provider', 'baseUrl', 'apiKey', 'model'];
 let cfg = {};
+let savedFields = {};                // every settings field as last saved: closing settings without saving puts these back
 let running = null;
 
 // ---------- settings ----------
 async function loadSettings() {
   const s = await chrome.storage.local.get([...FIELDS, 'animate', 'permMode', 'sites']);
   cfg = { provider: s.provider || 'openai', baseUrl: s.baseUrl || '', apiKey: s.apiKey || '', model: s.model || '' };
-  for (const f of FIELDS) $(f).value = cfg[f];
-  $('animate').value = s.animate === false ? 'off' : s.animate === 'smooth' ? 'smooth' : 'fast';
-  $('permMode').value = s.permMode === 'act' ? 'act' : 'ask';
+  savedFields = { ...cfg, animate: s.animate === false ? 'off' : s.animate === 'smooth' ? 'smooth' : 'fast', permMode: s.permMode === 'act' ? 'act' : 'ask' };
+  fillFields();
   renderSites(s.sites || {});
-  syncProvider();
   $('modelTag').textContent = cfg.model ? `${cfg.model}` : 'No model set';
   renderHere();
+}
+function fillFields() {
+  for (const [id, v] of Object.entries(savedFields)) $(id).value = v;
+  syncProvider();
 }
 
 // ---------- views: Agents (who controls which tabs) and Ask (the agent here) ----------
@@ -25,10 +28,21 @@ function showView(view) {
   $('agents').hidden = ask; $('log').hidden = !ask; $('ask').hidden = !ask;
   $('viewAgents').setAttribute('aria-selected', String(!ask));
   $('viewAsk').setAttribute('aria-selected', String(ask));
+  $('viewAgents').tabIndex = ask ? -1 : 0;     // roving tabindex: only the selected tab is a Tab stop
+  $('viewAsk').tabIndex = ask ? 0 : -1;
   try { localStorage.setItem('view', view); } catch { /* storage blocked: the choice just isn't remembered */ }
 }
 $('viewAgents').onclick = () => showView('agents');
 $('viewAsk').onclick = () => showView('ask');
+document.querySelector('[role=tablist]').addEventListener('keydown', e => {   // Left/Right move between the tabs; the view follows focus
+  const step = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
+  if (!step) return;
+  e.preventDefault();
+  const tabs = [...e.currentTarget.querySelectorAll('[role=tab]')];
+  const next = tabs[(tabs.indexOf(e.target) + step + tabs.length) % tabs.length];
+  next.click();
+  next.focus();
+});
 try { showView(localStorage.getItem('view') === 'ask' ? 'ask' : 'agents'); } catch { showView('agents'); }
 
 function renderHere() {
@@ -136,11 +150,50 @@ $('provider').onchange = syncProvider;
 $('gear').onclick = () => { $('settings').hidden = !$('settings').hidden; };
 $('save').onclick = async () => {
   const v = Object.fromEntries(FIELDS.map(f => [f, $(f).value.trim()]));
+  if (v.baseUrl && !isHttpUrl(v.baseUrl)) { baseError(true); $('baseUrl').focus(); return; }
   const pace = $('animate').value;
   await chrome.storage.local.set({ ...v, animate: pace === 'off' ? false : pace, permMode: $('permMode').value });
-  $('settings').hidden = true;
   await loadSettings();
+  $('save').textContent = 'Saved';
+  saveTimer = setTimeout(closeSettings, 1000);
 };
+
+// ---------- settings: closing, Escape, Base URL check, key reveal ----------
+let saveTimer = 0;
+const isHttpUrl = s => { try { return /^https?:$/.test(new URL(s).protocol); } catch { return false; } };
+function baseError(on) {
+  const f = $('baseUrl');
+  $('baseErr').hidden = !on;
+  if (on) { f.setAttribute('aria-invalid', 'true'); f.setAttribute('aria-describedby', 'baseErr'); }
+  else { f.removeAttribute('aria-invalid'); f.removeAttribute('aria-describedby'); }
+}
+function showKey(on) {
+  $('apiKey').type = on ? 'text' : 'password';
+  $('reveal').textContent = on ? 'Hide' : 'Show';
+  $('reveal').setAttribute('aria-pressed', String(on));
+}
+$('reveal').onclick = () => showKey($('apiKey').type === 'password');
+// Settings open from the gear, "Add a model key" and Run without a model, and close from the gear, Escape and Save.
+// One observer covers them all: the gear follows (aria-expanded) and a close puts the saved values back.
+new MutationObserver(() => {
+  $('gear').setAttribute('aria-expanded', String(!$('settings').hidden));
+  if (!$('settings').hidden) return;
+  clearTimeout(saveTimer);
+  $('save').textContent = 'Save';
+  fillFields(); baseError(false); showKey(false);
+}).observe($('settings'), { attributes: true, attributeFilter: ['hidden'] });
+function closeSettings(refocus = $('settings').contains(document.activeElement)) {
+  $('settings').hidden = true;
+  if (refocus) $('gear').focus();
+}
+// With a run active Escape belongs to Stop, so this does nothing then. It listens in the capture phase on window so it
+// sees `running` as it was when the key went down, whatever Stop's own handler does to it afterwards.
+window.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('settings').hidden && !running) closeSettings(true); }, true);
+$('settings').addEventListener('input', e => {   // editing again: the message is stale, and a pending auto-close must not discard the edit
+  if (e.target === $('baseUrl')) baseError(false);
+  clearTimeout(saveTimer);
+  $('save').textContent = 'Save';
+});
 
 // ---------- browser bridge (through the service worker) ----------
 const port = chrome.runtime.connect({ name: 'panel' });

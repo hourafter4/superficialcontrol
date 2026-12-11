@@ -162,3 +162,19 @@ button.link:hover { text-decoration: underline; }
 .sess .ico.none { width: 6px; height: 6px; justify-self: center; border-radius: 50%; background: var(--line-hover); }
 .sess .ico.spin { border: 2px solid var(--line-hover); border-top-color: var(--c); border-radius: 50%; animation: spin .8s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
+
+/* Task 7: settings feedback, API key reveal, reduced motion */
+.field { display: grid; gap: 5px; }
+.keybox { position: relative; }
+.keybox input { padding-right: 58px; }
+.keybox button { position: absolute; top: 4px; right: 4px; bottom: 4px; padding: 0 10px; border: 0; border-radius: 5px; background: none; color: var(--muted); font-size: 11.5px; }
+.keybox button:hover { color: var(--fg); background: var(--raised); }
+.field-err { margin: -4px 0 0; color: var(--bad); font-size: 11.5px; line-height: 1.45; }
+#baseUrl[aria-invalid=true] { border-color: var(--bad); }
+
+/* Reduced motion: nothing slides, fades in, pulses or spins (the loading spinner stays as a still ring), buttons don't lift. */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; }
+  button { transition: border-color .15s ease, background .2s ease, box-shadow .2s ease; }
+  button.primary:hover { transform: none; }
+}

@@ -34,7 +34,7 @@ test('panel agent fills and submits the form from a streamed command batch', asy
   await panel.fill('#baseUrl', llm.base);
   await panel.fill('#model', 'mock-agent');
   await panel.click('#save');
-  assert.equal(await panel.locator('#settings').isVisible(), false, 'settings close after save');
+  await panel.locator('#settings').waitFor({ state: 'hidden' });   // Save reads "Saved" for a second, then settings close
   await panel.fill('#task', 'Sign up as Ada on the Team plan with news');
   await panel.click('#go');
 
