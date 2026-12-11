@@ -119,6 +119,37 @@ test('Escape leaves settings open while a run is active', async t => {
   assert.equal(await page.locator('#settings').isVisible(), false, 'with no run, Escape closes settings');
 });
 
+// The Ask view stops a run on Escape and settings close on Escape: with both in play, a run comes first and gets the key alone.
+test('Escape during a run with settings open stops the run and leaves settings open, the next Escape closes them', async t => {
+  const target = await ctx.newPage();
+  t.after(() => target.close());
+  await target.goto(`${base}/list.html`);
+  const tabId = await sw.evaluate(async u => (await chrome.tabs.query({ url: u }))[0].id, `${base}/list.html`);
+  const page = await openPanel(t, { ...SEED, baseUrl: llm.base, model: 'mock-agent', permMode: 'act' }, `?tab=${tabId}`);
+  await page.click('#viewAsk');
+  await page.fill('#task', 'What is on this page?');
+  await page.click('#go');
+  await page.locator('#stop').waitFor({ timeout: 10000 });
+  await page.click('#gear');
+  await page.fill('#model', 'edited-while-running');          // an unsaved edit, and focus inside settings
+  await page.keyboard.press('Escape');
+
+  await page.locator('.stopped').waitFor({ timeout: 15000 });
+  assert.equal(await page.innerText('.stopped'), 'Stopped.');
+  assert.equal(await page.locator('.error').count(), 0, 'a stop is not an error');
+  assert.equal(await page.locator('#settings').isVisible(), true, 'that Escape went to the run alone');
+  assert.equal(await page.getAttribute('#gear', 'aria-expanded'), 'true');
+  assert.equal(await page.inputValue('#model'), 'edited-while-running', 'and settings were not touched');
+  assert.equal(await page.locator('.answer').count(), 0, 'the run was cut short, not finished');
+  await page.locator('#go').waitFor({ timeout: 10000 });
+
+  await page.keyboard.press('Escape');                        // nothing runs now: the key closes settings
+  assert.equal(await page.locator('#settings').isVisible(), false);
+  assert.equal(await page.getAttribute('#gear', 'aria-expanded'), 'false');
+  await page.click('#gear');
+  assert.equal(await page.inputValue('#model'), 'mock-agent', 'closing put the saved value back');
+});
+
 test('Save refuses a Base URL that is not http(s), under the field, and saves nothing', async t => {
   const page = await openPanel(t);
   await page.click('#gear');

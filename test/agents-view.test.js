@@ -282,6 +282,15 @@ test('a waiting agent puts a pulsing dot on the Agents tab while the Ask view is
     await panel.click('#viewAsk');
     await dot.waitFor({ state: 'visible' });
 
+    // Switching with the arrow keys (the tabs are a roving-tabindex tablist) moves the dot the same way.
+    await panel.focus('#viewAsk');
+    await panel.keyboard.press('ArrowLeft');
+    assert.equal(await panel.getAttribute('#viewAgents', 'aria-selected'), 'true');
+    await dot.waitFor({ state: 'hidden' });
+    await panel.keyboard.press('ArrowRight');
+    assert.equal(await panel.getAttribute('#viewAsk', 'aria-selected'), 'true');
+    await dot.waitFor({ state: 'visible' });
+
     await S.call('request_user', { user_done: true });
     await pending;
     await dot.waitFor({ state: 'hidden' });                      // nobody is waiting any more
