@@ -102,7 +102,7 @@ function newTabRow() {
 function patchTabRow(r, t) {
   r.t = t;
   patchClass(r.b, `tab${t.current ? ' current' : ''}`);
-  patchAttr(r.b, 'title', t.current ? `Current tab: ${t.url}` : t.url || '');
+  patchAttr(r.b, 'title', t.current ? `Current tab: ${t.url || ''}` : t.url || '');
   const fav = !t.loading && /^(https?|data):/.test(t.icon || '');
   const kind = t.loading ? 'spin' : fav ? 'img' : 'none';
   if (r.kind !== kind) {                      // a spinner, a favicon and the placeholder are different elements

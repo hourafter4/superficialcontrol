@@ -296,3 +296,25 @@ test('a waiting agent puts a pulsing dot on the Agents tab while the Ask view is
     await dot.waitFor({ state: 'hidden' });                      // nobody is waiting any more
   } finally { await panel.click('#viewAgents'); S.close(); }
 });
+
+// A status can carry a tab without a URL; its row must not print "undefined". The service worker's answer is canned here.
+test('a current tab without a URL has the tooltip "Current tab: ", not "Current tab: undefined"', async () => {
+  const status = {
+    connected: true, agents: ['Claude Code'],
+    sessions: [{
+      id: 's1', label: 'Claude Code', title: 'Claude Code', color: '#8958FE', state: 'idle', actions: 1, via: 'mcp',
+      tabs: [{ id: 1, windowId: 1, title: 'Blank', current: true }, { id: 2, windowId: 1, title: 'Another', current: false }],
+    }],
+  };
+  const p = await ctx.newPage();
+  try {
+    await p.addInitScript(canned => {
+      const send = chrome.runtime.sendMessage.bind(chrome.runtime);
+      chrome.runtime.sendMessage = (...a) => a[0]?.sc === 'bridge' && typeof a[1] === 'function' ? void a[1](canned) : send(...a);
+    }, status);
+    await p.goto(`chrome-extension://${EXT_ID}/sidepanel.html`);
+    await p.locator('.sess .tab').first().waitFor({ timeout: 8000 });
+    assert.equal(await p.locator('.sess .tab.current').getAttribute('title'), 'Current tab: ');
+    assert.equal(await p.locator('.sess .tab:not(.current)').getAttribute('title'), '');
+  } finally { await p.close(); }
+});
