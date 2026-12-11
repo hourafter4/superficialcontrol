@@ -7,9 +7,9 @@ export const bridgeStatus = () => new Promise(res =>
   chrome.runtime.sendMessage({ sc: 'bridge' }, v => { void chrome.runtime.lastError; res(v || { connected: false }); }));
 
 export function copyOnClick(button, text) {
+  const was = button.textContent;          // read once: a second click during "Copied" must not restore "Copied"
   button.addEventListener('click', async () => {
     await navigator.clipboard.writeText(text);
-    const was = button.textContent;
     button.textContent = 'Copied';
     setTimeout(() => { button.textContent = was; }, 1400);
   });
