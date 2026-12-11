@@ -184,6 +184,15 @@ const hostOf = url => { try { const u = new URL(url); return /^https?:$/.test(u.
 const fullUrl = url => /^[a-z][a-z0-9+.-]*:/i.test(url) ? url : 'https://' + url;
 const settle1s = p => new Promise(res => { const t = setTimeout(done, 1000); function done() { clearTimeout(t); p.waiters.delete(done); res(); } p.waiters.add(done); });
 
+// The mode and the always-allowed sites are read from storage once and kept current by onChanged,
+// so checkSite doesn't wait on a storage read in front of every tool call.
+let permMode, sites = {};
+const permsLoaded = chrome.storage.local.get(['permMode', 'sites']).then(v => { permMode = v.permMode; sites = v.sites || {}; });
+chrome.storage.onChanged.addListener(c => {
+  if (c.permMode) permMode = c.permMode.newValue;
+  if (c.sites) sites = c.sites.newValue || {};
+});
+
 function answer(p, choice) {
   if (p.choice) return;
   p.choice = choice;
@@ -196,7 +205,7 @@ function answer(p, choice) {
 async function checkSite(s, url) {
   const host = hostOf(url);
   if (!host || s.allowed?.has(host)) return;
-  const { permMode, sites = {} } = await chrome.storage.local.get(['permMode', 'sites']);
+  await permsLoaded;
   if (permMode === 'act' || sites[host]) return;
   const key = `${s.id}|${host}`;
   let p = [...prompts.values()].find(x => x.key === key && !x.choice);
@@ -243,6 +252,11 @@ async function dispatch(s, name, args = {}) {
   }
 }
 
+// Only these can make the page open a tab (a popup or target=_blank), and tabs.onCreated reports it a moment later.
+// They wait for it after running; every other tool returns as soon as it is done.
+const OPENS_TABS = new Set(['left_click', 'double_click', 'triple_click', 'right_click', 'key', 'left_click_drag', 'type']);
+const mayOpenTab = (name, args) => name === 'navigate' || name === 'form_input' || (name === 'computer' && OPENS_TABS.has(args.action));
+
 async function dispatchTool(s, name, args) {
   if (name === 'tabs_context') {
     const list = await Promise.all([...s.tabs].map(id => chrome.tabs.get(id).then(t =>
@@ -286,7 +300,7 @@ async function dispatchTool(s, name, args) {
   await checkSite(s, name === 'navigate' && !/^(back|forward)$/.test(args.url) ? fullUrl(args.url) : (await chrome.tabs.get(tabId)).url);
   if (asks.has(tabId) && !READ_ONLY.has(name)) throw new Error('The user is handling this tab (request_user is pending). Call request_user again to wait for them, or with user_done: true if they told you they are finished.');
   const r = await fn(tabId, args, s);
-  await new Promise(res => setTimeout(res, 50));            // let tabs.onCreated land for popups
+  if (mayOpenTab(name, args)) await new Promise(res => setTimeout(res, 50));   // let tabs.onCreated land for popups
   const extra = [...(notes.get(tabId) || []), ...(s.tabId !== tabId ? notes.get(s.tabId) || [] : [])];
   notes.delete(tabId);
   if (!extra.length) return r;

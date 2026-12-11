@@ -107,7 +107,7 @@ async function begin(tabId, session, status) {
   clearTimeout(hideTimers.get(tabId));
   session.activity = status;                       // shown in the side panel's agent list
   session.activityAt = Date.now();
-  const shown = Promise.all([ov(tabId, 'show', [session.label, session.color, lastPos.get(tabId)]), ov(tabId, 'status', [status])]);
+  const shown = ov(tabId, 'begin', [session.label, session.color, lastPos.get(tabId), status]);
   if (pace === 'smooth') await shown;               // fast: the overlay catches up while the action runs
 }
 function end(tabId) {

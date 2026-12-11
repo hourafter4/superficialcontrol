@@ -11,7 +11,7 @@ const { launch } = await import('./launch.js');
 const { serve } = await import('./server.js');
 const { BrowserClient } = await import('../bridge/client.js');
 
-let ctx, srv, base, C, scratch;
+let ctx, sw, srv, base, C, scratch;
 const text = c => c.filter(x => x.type === 'text').map(x => x.text).join('\n');
 
 // Count pixels of the default session colour (LYSIU purple #8958FE, possibly blended into the glow) in an image,
@@ -35,7 +35,7 @@ async function accent(b64, mime) {
 
 before(async () => {
   ({ srv, base } = await serve());
-  ({ ctx } = await launch({ scHome: SC_HOME, profile: '.profiles/overlay' }));
+  ({ ctx, sw } = await launch({ scHome: SC_HOME, profile: '.profiles/overlay' }));
   for (let i = 0; i < 50 && !(fs.existsSync(`${SC_HOME}/run`) && fs.readdirSync(`${SC_HOME}/run`).length); i++) await new Promise(r => setTimeout(r, 100));
   C = new BrowserClient('overlay-test');
   scratch = await ctx.newPage();
@@ -56,6 +56,23 @@ test('glow, cursor and highlight are on screen while acting', async () => {
   const o = await accent(shot.toString('base64'), 'image/png');
   assert.ok(o.edge, 'glow border should be visible at the viewport edge');
   assert.ok(o.total > 2000, `expected glow+cursor+highlight pixels, got ${o.total}`);
+});
+
+// Starting an action puts the glow up and sets the status pill in a single overlay call. The overlay lives in a
+// closed shadow root, so the page itself can't be asked; the extension's own script world can.
+test('an action starts with the agent\'s name, colour and status text together', async () => {
+  await C.call('navigate', { url: `${base}/form.html` });
+  await C.call('get_page_text', {});
+  const page = ctx.pages().find(p => p.url().includes('form.html'));
+  const tabId = await sw.evaluate(async u => (await chrome.tabs.query({ url: u + '*' }))[0].id, page.url().split('?')[0]);
+  const [{ result }] = await sw.evaluate(id => chrome.scripting.executeScript({ target: { tabId: id }, func: () => {
+    for (const host of document.documentElement.children) {
+      const sh = chrome.dom.openOrClosedShadowRoot(host);
+      if (sh) return { on: sh.querySelector('.root').classList.contains('on'), tag: sh.querySelector('.tag').textContent,
+        pill: sh.querySelector('.txt').textContent, color: host.style.getPropertyValue('--c') };
+    }
+  } }), tabId);
+  assert.deepEqual(result, { on: true, tag: 'overlay-test', pill: 'Reading text', color: '#8958FE' });
 });
 
 test('model screenshots exclude the overlay', async () => {

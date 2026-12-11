@@ -358,6 +358,8 @@
     hide() { if (ui) { ui.root.classList.remove('on'); ui.hl.style.opacity = 0; } },
     visible(v) { if (overlayHost) overlayHost.style.visibility = v ? 'visible' : 'hidden'; },
     status(text) { ensureOverlay().pill.textContent = text; },
+    // show() then status() in one call, so starting an action costs one injection instead of two.
+    begin(label, color, start, text) { this.show(label, color, start); this.status(text); },
     highlight(rect) {
       const u = ensureOverlay();
       if (!rect) { u.hl.style.opacity = 0; return; }

@@ -61,3 +61,22 @@ test('agents cannot open the prompt page or browser pages themselves', async () 
   await assert.rejects(A.call('navigate', { url: `chrome-extension://${EXT_ID}/permission.html?id=x` }), /off limits/);
   await assert.rejects(A.call('tabs_create', { url: 'chrome://extensions' }), /off limits/);
 });
+
+// The service worker keeps the mode and the always-allowed sites in memory; the settings panel only writes storage.
+test('switching the mode or removing an allowed site applies to the next call', async () => {
+  const other = base.replace('127.0.0.1', 'localhost'), host = new URL(other).host;
+  const set = o => sw.evaluate(o => chrome.storage.local.set(o), o);
+  const C = new BrowserClient('Windsurf');                // nothing is allowed for this agent yet
+  try {
+    await set({ permMode: 'act' });
+    assert.match(text(await C.call('navigate', { url: `${other}/form.html` })), /Sign up/);       // no prompt in "act"
+    await set({ permMode: 'ask' });
+    const [, asked] = await Promise.all([answer('deny'), C.call('read_page', {}).then(() => null, e => e)]);
+    assert.match(asked?.message || '', /did not allow Windsurf on localhost/);                   // and asks again in "ask"
+    await set({ sites: { [host]: true } });                                                      // "always", as the panel saves it
+    assert.match(text(await C.call('read_page', {})), /Sign up/);
+    await set({ sites: {} });                                                                    // and removed again
+    const [, removed] = await Promise.all([answer('deny'), C.call('read_page', {}).then(() => null, e => e)]);
+    assert.match(removed?.message || '', /did not allow Windsurf on localhost/);
+  } finally { C.close(); }
+});
