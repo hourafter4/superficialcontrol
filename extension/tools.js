@@ -13,12 +13,18 @@ const toPace = v => v === false ? 'off' : v === 'smooth' ? 'smooth' : 'fast';
 chrome.storage.local.get('animate').then(v => { pace = toPace(v.animate); });
 chrome.storage.onChanged.addListener(c => { if (c.animate) pace = toPace(c.animate.newValue); });
 
-const cdp = (tabId, method, params = {}) => chrome.debugger.sendCommand({ tabId }, method, params);
+// When input (or a navigation) was last sent to each tab: a page may answer it a moment later, so a read soon
+// afterwards can't skip readPage's wait for the page to settle.
+const drove = new Map();      // tabId -> ms
+const cdp = (tabId, method, params = {}) => {
+  if (/^(Input\.|Page\.navigate)/.test(method)) drove.set(tabId, Date.now());
+  return chrome.debugger.sendCommand({ tabId }, method, params);
+};
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const withTimeout = (p, ms) => Promise.race([p, sleep(ms)]);
 
 chrome.debugger.onDetach.addListener(src => attached.delete(src.tabId));
-chrome.tabs.onRemoved.addListener(id => { attached.delete(id); lastPos.delete(id); refFloor.delete(id); notes.delete(id); opened.delete(id); });
+chrome.tabs.onRemoved.addListener(id => { attached.delete(id); lastPos.delete(id); refFloor.delete(id); notes.delete(id); opened.delete(id); drove.delete(id); });
 // Notes for the next tool result in a tab (dialogs handled, popups opened, ...).
 export const notes = new Map();   // tabId -> string[]
 export function note(tabId, msg) { (notes.get(tabId) || notes.set(tabId, []).get(tabId)).push(msg); }
@@ -254,7 +260,8 @@ export const tools = {
 
   async read_page(tabId, a, s) {
     await begin(tabId, s, 'Reading page');
-    const tree = await call(tabId, 'readPage', [a.filter || 'interactive']);
+    // 40000 is readPage's own default size; the time since the last input goes after it, so an older content.js ignores it.
+    const tree = await call(tabId, 'readPage', [a.filter || 'interactive', 40000, Date.now() - (drove.get(tabId) || 0)]);
     const max = Math.max(0, ...[...tree.matchAll(/\[ref_(\d+)\]/g)].map(m => Number(m[1])));
     if (max >= (refFloor.get(tabId) || 1)) refFloor.set(tabId, max + 1);
     end(tabId);

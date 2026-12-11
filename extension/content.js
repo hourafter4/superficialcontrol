@@ -126,20 +126,35 @@
     return b.width > 0 && b.height > 0;
   }
 
+  // One observer for the life of the page. It only notes when the DOM last changed (our own overlay doesn't
+  // count), so quiet() can answer at once when nothing has moved for a while. It watches the document, not the
+  // root element, so a page that swaps its root (document.open) is still seen.
+  let lastChange = performance.now();
+  const ours = r => overlayHost && (overlayHost.contains(r.target) ||
+    (r.addedNodes.length + r.removedNodes.length === 1 && (r.addedNodes[0] || r.removedNodes[0]) === overlayHost));
+  new MutationObserver(records => { if (!records.every(ours)) lastChange = performance.now(); })
+    .observe(document, { childList: true, subtree: true, characterData: true });
+
   // Wait until the DOM stops changing (SPAs keep rendering after "load"): 150 ms quiet, 1.5 s cap.
-  function quiet(idle = 150, cap = 1500) {
+  // Nothing to wait for if it has already been quiet that long and no input went to the tab within the cap: a page
+  // can answer a click late (fetch, then render) with no change showing yet. sinceInput is ms since the extension
+  // last sent input to the tab; unknown (an older service worker) counts as recent.
+  function quiet(sinceInput, idle = 150, cap = 1500) {
+    const start = performance.now();
+    if (start - lastChange >= idle && sinceInput >= cap) return Promise.resolve();
     return new Promise(resolve => {
-      let t = setTimeout(done, idle);
-      const mo = new MutationObserver(() => { clearTimeout(t); t = setTimeout(done, idle); });
-      const hard = setTimeout(done, cap);
-      function done() { mo.disconnect(); clearTimeout(hard); clearTimeout(t); resolve(); }
-      mo.observe(document.documentElement, { childList: true, subtree: true, characterData: true });
+      const check = () => {
+        const now = performance.now(), calm = now - Math.max(lastChange, start);
+        if (calm >= idle || now - start >= cap) resolve();
+        else setTimeout(check, Math.min(idle - calm, cap - (now - start)));
+      };
+      setTimeout(check, idle);
     });
   }
 
   // filter: 'interactive' (controls + headings), 'all' (+ structure), 'viewport' (interactive, on or near screen only)
-  async function readPage(filter = 'interactive', maxChars = 40000) {
-    await quiet();
+  async function readPage(filter = 'interactive', maxChars = 40000, sinceInput) {
+    await quiet(sinceInput);
     const near = filter === 'viewport';
     const out = [];
     let size = 0, truncated = false;
