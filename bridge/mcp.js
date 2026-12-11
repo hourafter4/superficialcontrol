@@ -19,12 +19,13 @@ const about = {
   task: z.string().optional().describe('First call: what you\'re doing in 2-4 words; names your tab group'),
   model: z.string().optional().describe('First call: your model ID, e.g. claude-opus-5-5, if you know it; don\'t guess'),
 };
+const foreground = z.boolean().optional().describe('Show the new tab to the user instead of opening it in the background (default false). Only when the user should watch it.');
 const ACTIONS = ['left_click', 'double_click', 'triple_click', 'right_click', 'hover', 'left_click_drag', 'type', 'key', 'scroll', 'wait', 'screenshot'];
 
 const TOOLS = {
   navigate: {
-    description: 'Open a URL in the session tab (or "back"/"forward"). Returns title, final URL and a listing of elements near the viewport (same format as read_page). Opens a new tab in this session\'s tab group on first use. The first time this session uses a site, the browser may ask the user to allow it; the call waits for their answer.',
-    inputSchema: { url: z.string(), tabId, ...about },
+    description: 'Open a URL in the session tab (or "back"/"forward"). Returns title, final URL and a listing of elements near the viewport (same format as read_page). Opens a new tab in this session\'s tab group on first use, in the background unless foreground is true. The first time this session uses a site, the browser may ask the user to allow it; the call waits for their answer.',
+    inputSchema: { url: z.string(), tabId, foreground, ...about },
   },
   read_page: {
     description: 'Read the page as an accessibility tree, one element per line: role "name" [ref_N] state. Use the ref_N handles with computer/form_input. Refs stay valid until the page navigates. filter "interactive" (default) lists controls and headings; "all" adds structure (lists, tables, landmarks).',
@@ -80,8 +81,8 @@ const TOOLS = {
     inputSchema: { tabId: z.number().int() },
   },
   tabs_create: {
-    description: 'Open a new tab in this session\'s tab group and make it current.',
-    inputSchema: { url: z.string().optional(), ...about },
+    description: 'Open a new tab in this session\'s tab group and make it current. It opens in the background unless foreground is true.',
+    inputSchema: { url: z.string().optional(), foreground, ...about },
   },
 };
 

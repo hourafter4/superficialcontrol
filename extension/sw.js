@@ -1,6 +1,6 @@
 // Service worker: sessions, tab ownership, and the two ways in —
 // the native bridge (external harnesses via MCP/CLI) and the side panel (built-in agent).
-import { tools, notes, note, call, ov, pageOpenedTab } from './tools.js';
+import { tools, notes, note, call, ov, pageOpener } from './tools.js';
 
 const HOST = 'com.superficialcontrol.bridge';
 const COLORS = [['#8958FE', 'purple'], ['#0E9AC8', 'cyan'], ['#E11D48', 'red'], ['#16A34A', 'green'], ['#F25C2A', 'orange']];
@@ -45,11 +45,21 @@ const outsiders = new Set();   // tabIds created in the last second that aren't 
 
 // Links with target=_blank and window.open() land in the opener's session and become its current tab.
 // Any other tab that appears inside an agent's group is moved out of it.
+// Front tab per window, and the one before it: Chrome may report the new tab as active before onCreated runs.
+const fronts = new Map();   // windowId -> { cur, prev }
+chrome.tabs.query({ active: true }).then(ts => { for (const t of ts) if (!fronts.has(t.windowId)) fronts.set(t.windowId, { cur: t.id, prev: null }); });
+chrome.tabs.onActivated.addListener(({ tabId, windowId }) => fronts.set(windowId, { cur: tabId, prev: fronts.get(windowId)?.cur ?? null }));
+
 chrome.tabs.onCreated.addListener(async tab => {
-  const s = [...sessions.values()].find(x => x.tabs.has(tab.openerTabId));
-  if (s && await pageOpenedTab(tab.openerTabId)) {       // else opened by the user or another program: not ours
+  const f = fronts.get(tab.windowId);
+  const before = f?.cur === tab.id ? f.prev : f?.cur;   // the tab the user was on when this one appeared
+  const opener = await pageOpener(tab.pendingUrl || tab.url);
+  const s = opener != null && [...sessions.values()].find(x => x.tabs.has(opener));
+  if (s) {                                               // else opened by the user or another program: not ours
     await adopt(s, tab.id);
-    note(tab.openerTabId, `The page opened a new tab (tabId=${tab.id}); it is now this session's current tab.`);
+    // Chrome brings the new tab to the front. If the user wasn't watching the agent's tab, put them back where they were.
+    if (before != null && before !== opener) chrome.tabs.update(before, { active: true }).catch(() => {});
+    note(opener, `The page opened a new tab (tabId=${tab.id}); it is now this session's current tab.`);
     return;
   }
   outsiders.add(tab.id);
@@ -101,8 +111,9 @@ async function group(s, tabId) {
   } catch { /* popup windows have no groups, and Chrome refuses while the user drags tabs: work on without */ }
 }
 
-async function newTab(s, url = 'about:blank') {
-  const t = await chrome.tabs.create({ url, active: true });
+// Agent tabs open in the background so they don't pull the user away, unless the agent asks for the front.
+async function newTab(s, url = 'about:blank', foreground = false) {
+  const t = await chrome.tabs.create({ url, active: !!foreground });
   await adopt(s, t.id);
   return t.id;
 }
@@ -115,7 +126,7 @@ async function resolveTab(s, args) {
     return args.tabId;
   }
   if (s.tabId != null) return s.tabId;
-  return newTab(s);
+  return newTab(s, undefined, args.foreground);
 }
 
 // ---------- handing control to the user (login, 2FA, CAPTCHA, decisions) ----------
@@ -281,7 +292,7 @@ async function dispatchTool(s, name, args) {
   if (name === 'tabs_create') {
     if (/^(chrome|chrome-extension|devtools):/i.test(args.url || '')) throw new Error('browser and extension pages are off limits');
     if (args.url) await checkSite(s, fullUrl(args.url));
-    const id = await newTab(s, args.url);
+    const id = await newTab(s, args.url, args.foreground);
     return `Created tabId=${id}`;
   }
   if (name === 'tabs_close') {

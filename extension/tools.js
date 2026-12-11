@@ -29,15 +29,19 @@ chrome.tabs.onRemoved.addListener(id => { attached.delete(id); lastPos.delete(id
 export const notes = new Map();   // tabId -> string[]
 export function note(tabId, msg) { (notes.get(tabId) || notes.set(tabId, []).get(tabId)).push(msg); }
 
-// When a page last opened a window itself (window.open, target=_blank). Chrome also names the front tab as
-// "opener" of tabs the user or another program opens, so openerTabId alone doesn't prove the page did it.
-const opened = new Map();   // tabId -> ms
-export async function pageOpenedTab(tabId) {
+// When an agent's page last opened a window itself (window.open, target=_blank), and to which URL. The new tab's
+// openerTabId can't tell: Chrome names the front tab as opener, which is the user's tab when the agent works in the
+// background, and it names the agent's tab as opener of tabs the user opens while looking at it.
+const opened = new Map();   // tabId -> { at: ms, url }
+// The agent tab whose page just opened a window to `url` (any URL if either side doesn't know it), or null.
+export async function pageOpener(url) {
   for (let i = 0; i < 5; i++) {                      // the event normally lands before tabs.onCreated
-    if (Date.now() - (opened.get(tabId) || 0) < 1000) { opened.delete(tabId); return true; }
+    for (const [tabId, o] of opened) {
+      if (Date.now() - o.at < 1000 && (!url || !o.url || o.url === url)) { opened.delete(tabId); return tabId; }
+    }
     await sleep(40);
   }
-  return false;
+  return null;
 }
 
 chrome.debugger.onEvent.addListener((src, method, params) => {
@@ -51,7 +55,7 @@ chrome.debugger.onEvent.addListener((src, method, params) => {
     cdp(src.tabId, 'Page.handleJavaScriptDialog', { accept }).catch(() => {});
     note(src.tabId, `A ${params.type} dialog appeared: "${params.message}" — ${accept ? 'accepted' : 'dismissed'}.`);
   }
-  if (method === 'Page.windowOpen') opened.set(src.tabId, Date.now());
+  if (method === 'Page.windowOpen') opened.set(src.tabId, { at: Date.now(), url: params.url });
   if (method === 'Input.dragIntercepted') st.drag?.(params.data);
   if (method === 'Page.frameStartedLoading' && params.frameId === st.mainFrame) st.loading = true;
   if (method === 'Page.frameStoppedLoading' && params.frameId === st.mainFrame) {

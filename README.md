@@ -25,12 +25,12 @@ Claude in Chrome feels fast and smooth because of how it's built, not only becau
 
 ## What it can do
 
-- **Your real browser and logins.** It runs in your everyday Chrome, so there's no separate automation browser. Each agent gets its own coloured tab group and can only touch tabs it opened.
+- **Your real browser and logins.** It runs in your everyday Chrome, so there's no separate automation browser. Each agent gets its own coloured tab group and can only touch tabs it opened. Agent tabs open in the background, so an agent starting work doesn't pull you away from the tab you're on.
 - **Real input.** Clicks, typing, keys, scrolling, hover and drag-and-drop arrive as real mouse and keyboard events through `chrome.debugger`, so websites can't tell them apart from yours.
 - **Compact page reading.** The model gets one line per element, for example `button "Search" [ref_4]`. That's 5–8× smaller than Playwright MCP's snapshots on real pages (see [Evaluation](#evaluation)). Refs stay stable until the page changes and are never reused.
 - **The awkward parts of the web, handled:**
   - JS dialogs are answered automatically and reported to the agent;
-  - links that open a new tab join the agent's session;
+  - links that open a new tab join the agent's session and tab group, without switching you away from your tab;
   - same-origin iframes are read and clicked like the main page;
   - shadow DOM is read;
   - file uploads and HTML5 drag-and-drop work;
@@ -100,7 +100,7 @@ Then ask your agent something like *"use the sc browser tools to find …"*. Eac
 - **CLI:** all calls from one agent share a session, so they stay in the same tabs. Two separate sessions, even of the same harness, get separate tabs. The CLI uses the session ID that Claude Code, Codex, OpenCode and omp give their shell commands. For other harnesses it uses the nearest harness process, then the terminal, so two agents in one Cursor window share tabs unless you set `SC_SESSION`.
 - **Project:** the name of the folder the agent works in. It is left out for your home folder and temporary folders.
 
-`navigate` and `tabs_create` take two optional arguments, meant for an agent's first call: `task` (2–4 words, shown as the tab group's name) and `model` (the agent's model ID). The bridge never guesses a model: if nobody reports it, it stays blank.
+`navigate` and `tabs_create` take two optional arguments, meant for an agent's first call: `task` (2–4 words, shown as the tab group's name) and `model` (the agent's model ID). The bridge never guesses a model: if nobody reports it, it stays blank. Both also take `foreground: true` to open the new tab in front instead of in the background.
 
 You can also set these environment variables, for the CLI or the MCP server:
 
