@@ -286,6 +286,7 @@ new MutationObserver(() => {
   clearTimeout(saveTimer);
   $('save').textContent = 'Save';
   fillFields(); baseError(false); showKey(false);
+  $('modelHint').hidden = true;                // the Run-without-a-model hint is for that one opening
 }).observe($('settings'), { attributes: true, attributeFilter: ['hidden'] });
 function closeSettings(refocus = $('settings').contains(document.activeElement)) {
   $('settings').hidden = true;

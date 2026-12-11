@@ -245,6 +245,23 @@ test('Run with no model opens settings with a hint that goes away once saved', a
   await again.locator('#modelHint').waitFor({ timeout: 5000 });
 });
 
+test('the no-model hint goes away when settings close without saving, by Escape or by the gear', async () => {
+  await clearModel();
+  const panel = await openPanel();
+  for (const [how, close] of [['Escape', () => panel.keyboard.press('Escape')], ['the gear', () => panel.click('#gear')]]) {
+    await panel.fill('#task', 'Find the cheapest lathe');
+    await panel.click('#go');
+    await panel.locator('#modelHint').waitFor();
+    await close();
+    await panel.locator('#settings').waitFor({ state: 'hidden' });
+    await panel.click('#gear');                         // opened by hand: the hint belongs to a Run that found no model
+    assert.equal(await panel.locator('#settings').isVisible(), true);
+    assert.equal(await panel.locator('#modelHint').isVisible(), false, `closed by ${how}: the hint is not left over for the next time`);
+    await panel.click('#gear');
+    await panel.locator('#settings').waitFor({ state: 'hidden' });
+  }
+});
+
 test('the task box grows from 2 rows to at most 6, and shrinks back after Run', async () => {
   await useModel(llm.base);
   await freshForm();
