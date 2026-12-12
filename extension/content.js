@@ -837,6 +837,7 @@
   // Ref numbers keep increasing across navigations in a tab, so a ref from an old page can never
   // silently match an element on the new one, and the service worker keeps them apart from those of the session's other tabs: each read
   // and each lookup by coordinates is given the first number to use, from a range of its own (a number below the counter changes nothing).
+  // `floors` says so: a script without it is seeded once by the service worker that injects it.
   const seed = n => { if (n > nextRef) nextRef = n; };
-  window.__sc = { readPage, locate, setValue, pageText, overlay, seed, markFileInput, unmark, scrollAt, hit, seek };
+  window.__sc = { readPage, locate, setValue, pageText, overlay, seed, markFileInput, unmark, scrollAt, hit, seek, floors: true };
 })();

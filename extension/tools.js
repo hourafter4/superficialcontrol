@@ -192,6 +192,9 @@ export async function call(tabId, path, args = []) {
   let r = await run();
   if (r?.missing) {
     await inTime(chrome.scripting.executeScript({ target: { tabId }, files: ['content.js'] }));
+    // A script from before the ranges (the files on disk are older than this worker) takes no number with a read: it is seeded once, here, so
+    // that it does not number every new page from 1, where a ref of the page before would name another element.
+    await inTime(chrome.scripting.executeScript({ target: { tabId }, func: n => { const sc = window.__sc; if (sc && !sc.floors) sc.seed?.(n); }, args: [spaceOf.get(tabId)?.next || 1] }));
     r = await run();
   }
   if (!r) throw new Error('page did not respond (navigating, or a page extensions cannot access)');
