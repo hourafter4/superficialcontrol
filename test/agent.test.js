@@ -124,3 +124,10 @@ test('the built-in agent always reads the whole page', async () => {
   await observePage(async (tool, args) => { asked.push([tool, args]); return tool === 'read_page' ? 'button "Go" [ref_1]' : ''; });
   assert.deepEqual(asked[0], ['read_page', { full: true }]);
 });
+
+test('a page that waits on a dialog is observed as the dialog, with nothing read after it', async () => {
+  const asked = [];
+  const line = 'dialog confirm "Remove Dana?" is open: computer {action:"key", text:"Enter"} accepts, "Escape" cancels';
+  assert.equal(await observePage(async tool => { asked.push(tool); return line; }), line);
+  assert.deepEqual(asked, ['read_page']);
+});

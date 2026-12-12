@@ -1,0 +1,9 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Prompt</title></head>
+<body style="font:16px system-ui;margin:40px"><h1>Prompt</h1>
+<!-- A page that asks for a name with prompt(), and says what it got; a page that asks twice in a row. -->
+<button id="ask">Ask my name</button> <button id="twice">Delete twice</button>
+<p id="out" role="status"></p>
+<script>
+ask.onclick = () => { const n = prompt('What is your name?', 'Anonymous'); out.textContent = `Hello, ${n}`; };
+twice.onclick = () => { if (confirm('Delete the project?') && confirm('Really delete it, for good?')) out.textContent = 'Deleted'; else out.textContent = 'Kept'; };
+</script></body></html>

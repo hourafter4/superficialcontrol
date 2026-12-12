@@ -57,11 +57,46 @@ function taken(tabId, p, type) {
       res();
     }, INPUT_WAIT);
   });
-  return Promise.race([p, late]).finally(() => clearTimeout(timer));
+  return orDialog(tabId, Promise.race([p, late]).finally(() => clearTimeout(timer)));
 }
 
-chrome.debugger.onDetach.addListener(src => attached.delete(src.tabId));
-chrome.tabs.onRemoved.addListener(id => { attached.delete(id); lastPos.delete(id); spaceOf.get(id)?.listed.delete(id); spaceOf.delete(id); notes.delete(id); opened.delete(id); drove.delete(id); told.delete(id); });
+// ---------- dialogs ----------
+// An alert or a beforeunload is accepted at once and mentioned in the next result. A confirm or a prompt is held: the page is blocked on
+// it, so the action that raised it ends there (it would only wait), every call on the tab says so until the agent answers it with a key
+// (Enter accepts, Escape cancels), and the agent decides with what it asks in front of it. A prompt takes its answer from `type` first.
+const held = new Map();       // tabId -> { type, message, text } of the confirm or prompt its page is waiting on
+const watching = new Map();   // tabId -> functions to call when its page opens one
+export const dialogOf = tabId => held.get(tabId);
+export const dialogLine = d => {
+  const m = d.message.length > 300 ? d.message.slice(0, 299) + '…' : d.message;
+  return `dialog ${d.type} ${JSON.stringify(m)} is open: ` + (d.type === 'prompt'
+    ? `computer {action:"type", text:"<answer>"} sets the answer (now ${JSON.stringify(d.text)}), {action:"key", text:"Enter"} accepts, "Escape" cancels`
+    : 'computer {action:"key", text:"Enter"} accepts, "Escape" cancels');
+};
+// The key that answers it: one Enter or one Escape, or what models call them.
+const answerKey = a => {
+  const ks = String(a.text ?? a.value ?? a.key ?? '').trim().split(/\s+/);
+  const k = ks.length === 1 && KEY_NAMES[ks[0].toLowerCase()];
+  return k === 'Enter' || k === 'Escape' ? k : null;
+};
+// Is this call an answer to the held dialog d (what a call on its tab may do while it is open)?
+export const answers = (name, a, d) => name === 'computer' && (actionOf(a) === 'key' ? !!answerKey(a) : d.type === 'prompt' && actionOf(a) === 'type' && !a.ref && !a.coordinate);
+// Dismiss a dialog that is still open (its session ended): a page left on one is frozen.
+export async function release(tabId) {
+  if (held.delete(tabId)) await cdp(tabId, 'Page.handleJavaScriptDialog', { accept: false }).catch(() => {});
+}
+// A wait on the page ends when the page opens a confirm or a prompt: it is blocked on it, and nothing will come until it is answered.
+function orDialog(tabId, p) {
+  let off;
+  const opened = held.has(tabId) ? Promise.resolve() : new Promise(res => {
+    const set = watching.get(tabId) || watching.set(tabId, new Set()).get(tabId);
+    set.add(res); off = () => set.delete(res);
+  });
+  return Promise.race([p, opened]).finally(() => off?.());
+}
+
+chrome.debugger.onDetach.addListener(src => { attached.delete(src.tabId); held.delete(src.tabId); });
+chrome.tabs.onRemoved.addListener(id => { held.delete(id); watching.delete(id); attached.delete(id); lastPos.delete(id); spaceOf.get(id)?.listed.delete(id); spaceOf.delete(id); notes.delete(id); opened.delete(id); drove.delete(id); told.delete(id); });
 // Notes for the next tool result in a tab (dialogs handled, popups opened, ...).
 export const notes = new Map();   // tabId -> string[]
 export function note(tabId, msg) { (notes.get(tabId) || notes.set(tabId, []).get(tabId)).push(msg); }
@@ -84,18 +119,22 @@ export async function pageOpener(url) {
 chrome.debugger.onEvent.addListener((src, method, params) => {
   const st = attached.get(src.tabId);
   if (!st) return;
-  // A JS dialog blocks the page (and any pending input) until answered, so answer it immediately
-  // and tell the model. alert/confirm/beforeunload are accepted; prompt is dismissed (no text to give).
-  // A permission layer should gate confirm() before this ships.
+  // A JS dialog blocks the page (and any pending input) until answered. An alert or a beforeunload says nothing the agent needs to decide:
+  // accepted at once, and told. A confirm or a prompt is the page's question, held for the agent (see above).
   if (method === 'Page.javascriptDialogOpening') {
-    const accept = params.type !== 'prompt';
-    cdp(src.tabId, 'Page.handleJavaScriptDialog', { accept }).catch(() => {});
-    note(src.tabId, `A ${params.type} dialog appeared: "${params.message}" — ${accept ? 'accepted' : 'dismissed'}.`);
+    if (params.type === 'confirm' || params.type === 'prompt') {
+      held.set(src.tabId, { type: params.type, message: params.message, text: params.defaultPrompt ?? '' });
+      for (const wake of watching.get(src.tabId) || []) wake();
+    } else {
+      cdp(src.tabId, 'Page.handleJavaScriptDialog', { accept: true }).catch(() => {});
+      note(src.tabId, `A ${params.type} dialog appeared: "${params.message}" — accepted.`);
+    }
   }
+  if (method === 'Page.javascriptDialogClosed') held.delete(src.tabId);       // answered, here or by the user in their own browser
   if (method === 'Page.windowOpen') opened.set(src.tabId, { at: Date.now(), url: params.url });
   if (method === 'Input.dragIntercepted') st.drag?.(params.data);
   if (method === 'Page.fileChooserOpened') st.chooser?.(params);
-  if (method === 'Page.frameStartedLoading' && params.frameId === st.mainFrame) st.loading = true;
+  if (method === 'Page.frameStartedLoading' && params.frameId === st.mainFrame) { st.loading = true; held.delete(src.tabId); }
   if (method === 'Page.frameStoppedLoading' && params.frameId === st.mainFrame) {
     st.loading = false;
     drove.set(src.tabId, Date.now());          // a slow load ended just now: the page may still be rendering
@@ -117,7 +156,7 @@ async function attach(tabId) {
 async function settle(tabId, startWait = 120, cap = 10000) {
   await sleep(startWait);
   const st = attached.get(tabId);
-  if (st?.loading) await withTimeout(new Promise(r => st.waiters.push(r)), cap);
+  if (st?.loading) await orDialog(tabId, withTimeout(new Promise(r => st.waiters.push(r)), cap));
 }
 
 // Run a function from content.js in the tab's isolated world, injecting it first if needed.
@@ -434,7 +473,7 @@ export const tools = {
     const loc = await call(tabId, 'locate', [a.ref]);
     await begin(tabId, s, `Setting ${loc.desc}`);
     await moveTo(tabId, loc);
-    const r = await call(tabId, 'setValue', [a.ref, a.value]);
+    const r = await orDialog(tabId, call(tabId, 'setValue', [a.ref, a.value])) ?? 'the page opened a dialog';
     ov(tabId, 'ripple', [loc.x, loc.y]);
     ov(tabId, 'highlight', [null]);
     end(tabId);
@@ -512,6 +551,12 @@ export const tools = {
       }
       case 'type': {
         const text = a.text ?? a.value;                       // models write value for text as often as text
+        const asked = held.get(tabId);
+        if (asked?.type === 'prompt') {                       // the answer to the page's question, given with Enter
+          asked.text = String(text);
+          out = `Typed ${asked.text.length} chars into the prompt: Enter accepts it, Escape cancels.`;
+          break;
+        }
         if (a.ref || a.coordinate) {
           const loc = await target(tabId, a);
           await begin(tabId, s, `Typing into ${loc.desc}`);
@@ -526,6 +571,16 @@ export const tools = {
       }
       case 'key': {
         const keys = String(a.text ?? a.value ?? a.key).trim();            // as for type: models write value, or key, for text
+        const asked = held.get(tabId);
+        if (asked) {                                          // only an answer got through (dispatchTool): Enter accepts, Escape cancels
+          const accept = answerKey(a) === 'Enter';
+          held.delete(tabId);
+          await cdp(tabId, 'Page.handleJavaScriptDialog', { accept, ...(accept && asked.type === 'prompt' ? { promptText: asked.text } : {}) }).catch(() => {});
+          drove.set(tabId, Date.now());
+          await settle(tabId);
+          out = `Pressed ${keys}: ${accept ? 'accepted' : 'cancelled'} the ${asked.type}. Page: ${await pageInfo(tabId)}`;
+          break;
+        }
         await begin(tabId, s, `Pressing ${keys}`);
         for (const k of keys.split(/\s+/)) await pressKey(tabId, k);
         await settle(tabId);

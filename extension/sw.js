@@ -1,6 +1,6 @@
 // Service worker: sessions, tab ownership, and the two ways in —
 // the native bridge (external harnesses via MCP/CLI) and the side panel (built-in agent).
-import { tools, notes, note, call, ov, pageOpener, busy, ACTIONS, actionOf, usage, bind, foreign } from './tools.js';
+import { tools, notes, note, call, ov, pageOpener, busy, ACTIONS, actionOf, usage, bind, foreign, dialogOf, dialogLine, answers, release } from './tools.js';
 
 const HOST = 'com.superficialcontrol.bridge';
 const COLORS = [['#8958FE', 'purple'], ['#0E9AC8', 'cyan'], ['#E11D48', 'red'], ['#16A34A', 'green'], ['#F25C2A', 'orange']];
@@ -328,6 +328,7 @@ async function dispatchTool(s, name, args) {
       try {
         const r = await dispatch(s, tool, a);
         lines.push(`${i + 1}. ${tool}${a.action ? ' ' + a.action : ''}: ${typeof r === 'string' ? r : r.text}`);
+        if (dialogOf(a.tabId ?? s.tabId) && i + 1 < actions.length) { lines.push(`Stopped; ${actions.length - i - 1} later action(s) not run: the page is waiting on that dialog.`); break; }
       } catch (e) {
         lines.push(`${i + 1}. ${tool}${a.action ? ' ' + a.action : ''}: FAILED ${e.message}`);
         if (i + 1 < actions.length) lines.push(`Stopped; ${actions.length - i - 1} later action(s) not run.`);
@@ -346,6 +347,8 @@ async function dispatchTool(s, name, args) {
   if (offLimits(tab.url || '') && !(name === 'computer' && args.action === 'screenshot')) {
     throw new Error('extensions cannot read this page (a browser page, view-source: or the Web Store). Open another tab with tabs_create, or close this one with tabs_close.');
   }
+  const asked = dialogOf(tabId);                       // a confirm or prompt the page is waiting on: nothing else gets through
+  if (asked && !answers(name, args, asked)) return dialogLine(asked);
   await foreign(s, tabId, args, s.linked);
   await checkSite(s, name === 'navigate' && !/^(back|forward)$/.test(args.url) ? fullUrl(args.url) : tab.url);
   if (asks.has(tabId) && !READ_ONLY.has(name)) throw new Error('The user is handling this tab (request_user is pending). Call request_user again to wait for them, or with user_done: true if they told you they are finished.');
@@ -353,6 +356,8 @@ async function dispatchTool(s, name, args) {
   if (mayOpenTab(name, args)) await new Promise(res => setTimeout(res, 50));   // let tabs.onCreated land for popups
   const extra = [...(notes.get(tabId) || []), ...(s.tabId !== tabId ? notes.get(s.tabId) || [] : [])];
   notes.delete(tabId);
+  const raised = dialogOf(tabId);                       // one this call raised (or the next one, after an answer): its question ends the result
+  if (raised && raised !== asked) extra.push(dialogLine(raised));
   if (!extra.length) return r;
   return typeof r === 'string' ? `${r}\n${extra.join('\n')}` : { ...r, text: `${r.text}\n${extra.join('\n')}` };
 }
@@ -362,7 +367,7 @@ async function dispatchTool(s, name, args) {
 const CHANGES_PAGE = new Set(['left_click', 'double_click', 'triple_click', 'key', 'scroll']);
 async function withPage(s, tool, args, r) {
   const changes = tool === 'navigate' || tool === 'browser_batch' || (tool === 'computer' && CHANGES_PAGE.has(args.action));
-  if (!changes || typeof r !== 'string' || busy(args.tabId ?? s.tabId)) return r;
+  if (!changes || typeof r !== 'string' || busy(args.tabId ?? s.tabId) || dialogOf(args.tabId ?? s.tabId)) return r;       // a dialog blocks the page: a read would wait for nothing
   // After navigate, everything near the viewport; after any other action, only what is new or changed since the agent last saw the page.
   // Going back or forward is such an action when the page is the same document (a single-page app's own history): a new one is listed whole by itself.
   const whole = tool === 'navigate' && !/^(back|forward)$/.test(args.url);
@@ -381,7 +386,7 @@ function connect() {
   port = chrome.runtime.connectNative(HOST);
   port.onMessage.addListener(async msg => {
     if (msg.type === 'hello') { bridge.connected = true; bridge.error = null; pushStatus(); return; }
-    if (msg.type === 'session_end') { sessions.delete(msg.session); pushStatus(); return; }
+    if (msg.type === 'session_end') { for (const id of sessions.get(msg.session)?.tabs ?? []) release(id); sessions.delete(msg.session); pushStatus(); return; }
     const s = session(msg.session, msg.name);
     if (msg.who) { learn(s.who, msg.who); s.who.via = msg.who.via || s.who.via; }
     try {

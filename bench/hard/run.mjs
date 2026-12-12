@@ -113,6 +113,9 @@ async function child(job) {
   process.env.SC_HOME = job.scHome;
   const { launch } = await import(path.join(ROOT, 'test/launch.js'));
   const { ctx } = await launch({ profile: path.join(job.dir, 'profile'), scHome: process.env.SC_HOME, ext: job.ext });
+  // Playwright dismisses a dialog that nobody listens for, which the extension would not know: a page's confirm() is the agent's to answer.
+  ctx.on('page', p => p.on('dialog', () => {}));
+  for (const p of ctx.pages()) p.on('dialog', () => {});
   const run = path.join(process.env.SC_HOME, 'run');
   for (let i = 0; i < 50 && !(fs.existsSync(run) && fs.readdirSync(run).length); i++) await new Promise(r => setTimeout(r, 100));
 

@@ -21,6 +21,7 @@ Rules:
 - Write every step you can already predict in ONE reply (e.g. fill all fields, then click submit). After the last command the page is re-read automatically and shown to you.
 - Only use refs from the latest page listing. After a click that loads a new page, end the batch; refs on the new page are new.
 - If a command fails, the remaining commands of that batch are skipped and you get the error.
+- If a result says a dialog is open, the page is waiting for you: answer it first, with K Enter (accept) or K Escape (cancel).
 - When the task is done, reply with A and the answer. Never invent results: read them from the page.
 End every reply with <<END>>`;
 
@@ -132,6 +133,7 @@ export async function* streamText(cfg, system, messages, signal, usage = {}) {
 export async function observePage(call) {
   let listing;
   try { listing = await call('read_page', { full: true }); } catch (e) { return `(could not read page: ${e.message})`; }
+  if (/^dialog (confirm|prompt) /.test(listing)) return listing;       // the page waits on a dialog: that is what there is to say
   const controls = listing.split('\n').filter(l => /\[ref_\d+\]/.test(l)).length;
   if (controls >= 15) return listing;
   try {

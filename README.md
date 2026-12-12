@@ -29,7 +29,7 @@ Claude in Chrome feels fast and smooth because of how it's built, not only becau
 - **Real input.** Clicks, typing, keys, scrolling, hover and drag-and-drop arrive as real mouse and keyboard events through `chrome.debugger`, so websites can't tell them apart from yours.
 - **Compact page reading.** The model gets one line per element, for example `button "Search" [ref_4]`. That's 5–8× smaller than Playwright MCP's snapshots on real pages (see [Evaluation](#evaluation)). Refs stay stable until the page changes and are never reused.
 - **The awkward parts of the web, handled:**
-  - JS dialogs are answered automatically and reported to the agent;
+  - an alert is accepted and reported; a confirm or prompt is held for the agent to answer (Enter accepts, Escape cancels), so it decides with the page's question in front of it;
   - links that open a new tab join the agent's session and tab group, without switching you away from your tab;
   - same-origin iframes are read and clicked like the main page;
   - shadow DOM is read;
