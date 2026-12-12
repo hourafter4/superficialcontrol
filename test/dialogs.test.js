@@ -137,6 +137,22 @@ test('a page that asks twice in a row is held again after the first answer', asy
   assert.match(await key(A, 'Enter'), /status "Deleted"/);
 });
 
+// The point of holding a dialog is that the agent decides with the page's question in front of it: a key it sends answers the question it was shown.
+test('a key answers the question the agent was shown, not a later one that it was not', async () => {
+  const A = agent('Dialog Stale');
+  const nav = text(await A.call('navigate', { url: `${base}/prompt.html` }));
+  const page = ctx.pages().filter(p => p.url().includes('prompt.html')).at(-1);
+  const seen = []; page.on('dialog', d => seen.push(d));                     // lets this test act as the user, in their own browser
+  assert.match(text(await A.call('computer', { action: 'left_click', ref: ref(nav, /button "Delete twice"/) })), /dialog confirm "Delete the project\?"/);
+  await seen[0].accept();                                                     // the user answers question 1 while the agent thinks; the page asks question 2
+  await new Promise(r => setTimeout(r, 500));
+  assert.equal(seen.length, 2, 'the page asked a second question');
+  const out = await key(A, 'Enter');                                          // meant for question 1
+  assert.match(out, /^dialog confirm "Really delete it, for good\?" is open: /, out);
+  assert.doesNotMatch(out, /Pressed/, 'nothing was answered');
+  assert.match(await key(A, 'Escape'), /status "Kept"/);                      // now it has seen question 2: cancels it
+});
+
 test('an alert is still accepted at once, and said', async () => {
   const A = agent('Dialog Nine');
   const nav = text(await A.call('navigate', { url: `${base}/extras.html` }));

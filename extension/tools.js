@@ -68,6 +68,7 @@ const held = new Map();       // tabId -> { type, message, text } of the confirm
 const watching = new Map();   // tabId -> functions to call when its page opens one
 export const dialogOf = tabId => held.get(tabId);
 export const dialogLine = d => {
+  d.told = true;                    // the agent has now been given its question: only then does a key answer it
   const m = d.message.length > 300 ? d.message.slice(0, 299) + '…' : d.message;
   return `dialog ${d.type} ${JSON.stringify(m)} is open: ` + (d.type === 'prompt'
     ? `computer {action:"type", text:"<answer>"} sets the answer (now ${JSON.stringify(d.text)}), {action:"key", text:"Enter"} accepts, "Escape" cancels`
@@ -86,7 +87,7 @@ export async function release(tabId) {
   if (held.delete(tabId)) await cdp(tabId, 'Page.handleJavaScriptDialog', { accept: false }).catch(() => {});
 }
 // A call to the page that ends because the page opened a confirm or a prompt: it is blocked on it and cannot answer. The message is the dialog.
-export class DialogOpen extends Error {}
+export class DialogOpen extends Error { constructor(dialog) { super('the page opened a dialog'); this.dialog = dialog; } }
 // Tabs whose last listing was asked for and never delivered, because the page opened a dialog meanwhile: the page counts it as shown when it
 // goes on, so the next one is a whole listing.
 const unseen = new Set();
@@ -181,7 +182,7 @@ export async function call(tabId, path, args = []) {
       const d = held.get(tabId);
       if (!d) return run();                                  // (and it has been answered since: ask again)
       if (path === 'readPage') unseen.add(tabId);
-      throw new DialogOpen(dialogLine(d));
+      throw new DialogOpen(d);
     }
     return got[0]?.result;
   };

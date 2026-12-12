@@ -352,12 +352,12 @@ async function dispatchTool(s, name, args) {
     throw new Error('extensions cannot read this page (a browser page, view-source: or the Web Store). Open another tab with tabs_create, or close this one with tabs_close.');
   }
   const asked = dialogOf(tabId);                       // a confirm or prompt the page is waiting on: nothing else gets through
-  if (asked && !answers(name, args, asked)) return dialogLine(asked);
+  if (asked && (!asked.told || !answers(name, args, asked))) return dialogLine(asked);        // (a question the agent has not been shown is shown first)
   await foreign(s, tabId, args, s.linked);
   await checkSite(s, name === 'navigate' && !/^(back|forward)$/.test(args.url) ? fullUrl(args.url) : tab.url);
   if (asks.has(tabId) && !READ_ONLY.has(name)) throw new Error('The user is handling this tab (request_user is pending). Call request_user again to wait for them, or with user_done: true if they told you they are finished.');
   let r;
-  try { r = await fn(tabId, args, s); } catch (e) { if (e instanceof DialogOpen) return e.message; throw e; }       // the page opened a dialog meanwhile: that is the result
+  try { r = await fn(tabId, args, s); } catch (e) { if (e instanceof DialogOpen) return dialogLine(e.dialog); throw e; }       // the page opened a dialog meanwhile: that is the result
   if (mayOpenTab(name, args)) await new Promise(res => setTimeout(res, 50));   // let tabs.onCreated land for popups
   const extra = [...(notes.get(tabId) || []), ...(s.tabId !== tabId ? notes.get(s.tabId) || [] : [])];
   notes.delete(tabId);
