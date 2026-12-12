@@ -338,10 +338,14 @@
     if (document.querySelector('input[type=password]')) {
       notes.push('(This page asks for a password. Only use credentials the user gave you; otherwise call request_user with kind "login" so the user signs in.)');
     }
-    if (near && document.documentElement.scrollHeight > innerHeight * 1.5) {
-      const pct = Math.round(100 * (scrollY + innerHeight) / document.documentElement.scrollHeight);
-      notes.push(`(showing elements near the viewport, ${Math.min(100, pct)}% of page scrolled; read_page lists everything)`);
-    }
+    // What the listing covers, so that the agent need not read the page again to find out: read_page lists more only when this listing left
+    // something out (a long page is listed near the screen); a page with no more controls than these (a virtualized list shows its own) has none to add.
+    const tall = near && document.documentElement.scrollHeight > innerHeight * 1.5;
+    const pct = Math.min(100, Math.round(100 * (scrollY + innerHeight) / document.documentElement.scrollHeight));
+    if (total > controls || truncated) {
+      if (tall) notes.push(`(showing elements near the viewport, ${pct}% of page scrolled; read_page lists everything)`);
+    } else if (after && mode === 'full') notes.push(`(every visible control is listed above${tall ? `; ${pct}% of the page scrolled` : ''})`);
+    else if (tall) notes.push(`(${pct}% of the page scrolled)`);
 
     // The page's text, a line at a time, leaving out lines that only say what the listing says (control names, messages). Only for a page with
     // few controls (all of them, not those in the listing) and little text: null when the page has more, so that no reply says it compared it.
