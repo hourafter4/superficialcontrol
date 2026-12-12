@@ -304,7 +304,10 @@
         if (control && vis && FIELDS.has(r) && invalid(el)) speak(depth, 'error', complaint(el), 'msg:' + refFor(el), ` (${refFor(el)})`);
         if (live && vis) {
           const t = said(el);
-          if (norm(t)) { speak(depth, el.getAttribute('role')?.split(' ')[0] || (el.tagName === 'OUTPUT' ? 'status' : 'live'), t, 'say:' + refFor(el)); hush = true; }
+          if (norm(t)) {
+            const kind = el.getAttribute('role')?.split(' ')[0] || '';         // printed only as a plain word: a line break or a tab in it would write a listing line
+            speak(depth, /^[a-z]+$/i.test(kind) ? kind : el.tagName === 'OUTPUT' ? 'status' : 'live', t, 'say:' + refFor(el)); hush = true;
+          }
         }
         // Don't descend into interactive leaves (a button's inner spans add nothing), except those that hold more of them:
         // a listbox its options, a tree item the items of its subtree.

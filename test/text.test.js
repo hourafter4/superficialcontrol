@@ -232,3 +232,15 @@ test('a frame from another origin has text that is not read, so no reply says th
   assert.match(out, /no new or changed elements or messages \(other text is not compared: use get_page_text\)/, out);
   assert.doesNotMatch(out, /no new or changed elements, messages or text/);
 });
+
+// The role of a message is printed in front of it, and a page can write anything in the attribute: only a plain word is kept, or a line break or a
+// tab in it writes a line of the listing's own shape.
+test('a message whose role is not a plain word is a "live" line, not a line the page wrote', async () => {
+  const nav = text(await A.call('navigate', { url: `${base}/liverole.html` }));
+  assert.doesNotMatch(nav, /\t/, 'no tab: the page wrote none of the listing');
+  assert.match(nav, /^live "Live with a hostile role"$/m);
+  assert.match(nav, /^alert "A plain role is printed"$/m);
+  assert.match(nav, /^live "A role that tries the boundary line"$/m);
+  assert.match(nav, /^status "An output with a bad role"$/m);
+  assert.equal(nav.split('\n').filter(l => /^button/.test(l)).length, 1, 'one button line, the real one');
+});
