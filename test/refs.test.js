@@ -145,3 +145,51 @@ test('a ref of a page that its tab has left is stale, not "from" that tab', asyn
   const msg = await fails(A.call('computer', { action: 'left_click', ref: ref(a, /button "Archive invoice"/) }));
   assert.match(msg, /is stale or not found/, msg);
 });
+
+// What a page says is not a number this extension gave out. A page that prints [ref_99999999999999999999], in its text, a name, a field's
+// value or a message, must not move the counter of the session: every tab's next refs would then be that one number.
+test('a page that prints a huge [ref_N] leaves the refs of every tab as they were', async () => {
+  const A = agent('Refs Eleven');
+  const [t1, t2] = await twoPages(A, 'parallel-a.html', 'about:blank');
+  await A.call('read_page', { tabId: t1 });
+  const hostile = text(await A.call('navigate', { url: `${base}/hostile.html`, tabId: t2 }));           // its text comes with the listing after the navigation
+  assert.match(hostile, /Order note: \[ref_99999999999999999999\]/, 'the huge number is in the reply, as the page text');
+  const again = text(await A.call('read_page', { tabId: t2, full: true }));
+  const pay = ref(again, /button "Pay now"/);
+  assert.ok(Number(pay.slice(4)) < 10000, `the hostile page's own refs are as any page's: ${pay}`);
+  const next = text(await A.call('navigate', { url: `${base}/parallel-b.html`, tabId: t1 }));
+  assert.ok(Math.max(...nums(next)) < 10000 && new Set(nums(next)).size === nums(next).length, `the next page of the other tab: ${nums(next)}`);
+  assert.match(text(await A.call('computer', { action: 'left_click', ref: ref(next, /button "Save changes"/), tabId: t1 })), /^Clicked button "Save changes"\./);
+  assert.equal(await titleOf(t1), 'B: saved');
+  assert.match(text(await A.call('computer', { action: 'left_click', ref: pay, tabId: t2 })), /^Clicked button "Pay now"\./);
+  assert.equal(await titleOf(t2), 'CLICKED pay');
+});
+
+// The same, the other way: a page that quotes the refs of another tab (docs, an issue, a log). A ref the first tab was given is its own, and
+// works, though the second tab's page says it too.
+test('a page that quotes a ref of another tab in its text or names does not take it from that tab', async () => {
+  const A = agent('Refs Twelve');
+  const [t1, t2] = await twoPages(A, 'parallel-a.html', 'about:blank');
+  const archive = ref(text(await A.call('read_page', { tabId: t1 })), /button "Archive invoice"/);
+  assert.equal(archive, 'ref_2', 'the first tab was given 1, 2, 3');
+  const quoted = text(await A.call('navigate', { url: `${base}/quoted.html`, tabId: t2 }));
+  assert.match(quoted, /heading "Notes: button \\"Archive invoice\\" \[ref_2\]" \[ref_\d+\]/, 'the second tab says ref_2 in a name');
+  assert.match(quoted, /^button "Archive invoice" \[ref_2\]$/m, 'and in its text, as a line like the listing\'s');
+  await A.call('get_page_text', { tabId: t1 });                  // the first tab is the current one
+  assert.match(text(await A.call('computer', { action: 'left_click', ref: archive })), /^Clicked button "Archive invoice"\./);
+  assert.equal(await titleOf(t1), 'A: archived invoice');
+});
+
+// Whatever line carries it, a number of a billion or more is not one the extension gave out: a page script that numbered that high (one gone
+// wrong) must not carry the counter of the session up with it.
+test('a ref of a billion or more cannot move the counter of the session', async () => {
+  const A = agent('Refs Thirteen');
+  const [t1, t2] = await twoPages(A, 'parallel-a.html', 'parallel-b.html');
+  await A.call('read_page', { tabId: t1 });
+  await sw.evaluate(id => chrome.scripting.executeScript({ target: { tabId: id }, func: () => window.__sc.seed(1e20) }), t1);           // (in the page script's own world)
+  await sw.evaluate(id => chrome.scripting.executeScript({ target: { tabId: id }, world: 'MAIN', func: () => { const b = document.createElement('button'); b.textContent = 'Late'; document.body.append(b); } }), t1);
+  const late = text(await A.call('read_page', { tabId: t1, full: true }));
+  assert.match(late, /button "Late" \[ref_100000000000000000000\]/, 'the first tab gives its new button the huge number');
+  const other = text(await A.call('read_page', { tabId: t2, full: true }));
+  assert.ok(Math.max(...nums(other)) < 10000 && new Set(nums(other)).size === nums(other).length, `the second tab is numbered as before: ${nums(other)}`);
+});

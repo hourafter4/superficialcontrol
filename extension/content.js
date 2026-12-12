@@ -116,7 +116,7 @@
       const c = el.checked ?? el.getAttribute('aria-checked') === 'true';
       if (c) s.push('checked');
     }
-    if (r === 'heading') s.push('level=' + (el.tagName.match(/\d/)?.[0] || el.getAttribute('aria-level') || '?'));
+    if (r === 'heading') s.push('level=' + (el.tagName.match(/\d/)?.[0] || clip(el.getAttribute('aria-level'), 10) || '?'));
     if (r === 'combobox' && el.tagName === 'SELECT') s.push('value=' + JSON.stringify(clip(el.selectedOptions[0]?.text || '', 40)));
     else if (['textbox', 'searchbox', 'spinbutton', 'slider'].includes(r)) {
       const v = el.isContentEditable ? el.innerText : el.value;
@@ -124,7 +124,8 @@
       else if (v) s.push('value=' + JSON.stringify(clip(v, 60)));
     }
     if (el.disabled || el.getAttribute('aria-disabled') === 'true') s.push('disabled');
-    if (el.getAttribute('aria-expanded')) s.push('expanded=' + el.getAttribute('aria-expanded'));
+    const expanded = clip(el.getAttribute('aria-expanded'), 10);      // (one line: what a page writes there cannot end it and start another)
+    if (expanded) s.push('expanded=' + expanded);
     if (FIELDS.has(r) && invalid(el)) s.push('invalid');
     return s.join(' ');
   }

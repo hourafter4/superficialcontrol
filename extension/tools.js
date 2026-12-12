@@ -256,13 +256,28 @@ function take(tabId, size) {
   return { floor, end: sp.next };
 }
 
-// The refs a reply gives (in a listing as [ref_N], in an error line as (ref_N)) are this tab's from now on; the next number is above them.
+// The numbers a reply gave out: the one ref each line of its listing carries (`role "name" [ref_N]`, or a field's `error "..." (ref_N)`), read
+// up to the page's own text. A name, a value or a line of the page can say "[ref_N]" as well: that is the page's words, not a number it was
+// given, and a page that prints [ref_99999999999999999999] would carry the counter of every tab of the session off with it. The name is
+// skipped as the JSON string it is, so what it says cannot pass for the ref after it; nothing at or above 1e9 is a number it gave out.
+const GIVEN = /^(?:[+~-] )? *[a-z]+(?: "(?:[^"\\]|\\.)*")? [[(]ref_(\d+)[\])]/;
+function given(text) {
+  const refs = [];
+  for (const line of text.split('\n')) {
+    if (line === 'Page text:' || line === 'New page text:') break;
+    const n = Number(GIVEN.exec(line)?.[1]);
+    if (n < 1e9) refs.push(n);
+  }
+  return refs;
+}
+
+// The refs a reply gives are this tab's from now on; the next number is above them.
 // The part of its range that the call did not use goes back, unless another range was taken since: a gap is only left where reads overlapped.
 function listed(tabId, text, range) {
   const sp = spaceOf.get(tabId);
   if (!sp) return;
   const mine = sp.listed.get(tabId) || sp.listed.set(tabId, new Set()).get(tabId);
-  for (const m of text.matchAll(/[[(]ref_(\d+)[\])]/g)) { const n = Number(m[1]); mine.add(n); if (n > sp.top) sp.top = n; if (n >= sp.next) sp.next = n + 1; }
+  for (const n of given(text)) { mine.add(n); if (n > sp.top) sp.top = n; if (n >= sp.next) sp.next = n + 1; }
   if (range && sp.next === range.end) sp.next = Math.max(range.floor, sp.top + 1);
 }
 
