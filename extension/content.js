@@ -548,7 +548,8 @@
   }
   // The matches of re inside e as ranges (the first 300), by position in its text nodes' text.
   function inside(e, re, found) {
-    const nodes = [], starts = [], walker = e.ownerDocument.createTreeWalker(e, 4 /* text */);
+    // (Not the text of what is never drawn: a script, a style, a noscript, a template, the head, an svg. A page embeds its data in them.)
+    const nodes = [], starts = [], walker = e.ownerDocument.createTreeWalker(e, 4 /* text */, { acceptNode: n => n.parentElement?.closest('script,style,noscript,template,head,svg') ? 2 /* reject */ : 1 });
     let sum = 0;
     for (let n; (n = walker.nextNode());) { nodes.push(n); starts.push(sum); sum += n.data.length; }
     const at = pos => { let lo = 0, hi = nodes.length - 1; while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (starts[mid] <= pos) lo = mid; else hi = mid - 1; } return lo; };

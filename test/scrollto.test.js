@@ -193,3 +193,11 @@ test('a search that runs out of page says which way it looked, and that the othe
   assert.match(text(await A.call('computer', { action: 'scroll', to_text: 'Row 120', scroll_direction: 'up' })), /^Scrolled \d+ screens up to "Row 120"\./);
   assert.equal(await inView(page, 'a', 'Row 120'), true);
 });
+
+// A server-rendered page has its data in the document as well (a JSON blob, a script literal): text that has no box, and is not where the row is drawn.
+test('text that is also in a script, a style or a noscript is not "in the page but not shown": the list is scrolled to it', async () => {
+  const page = await open('virtual-data.html');
+  const out = text(await seek('Row 300'));
+  assert.match(out, /^Scrolled \d+ screens down to "Row 300"\./, out);
+  assert.ok(await inView(page, 'a', 'Row 300'), 'the row is not in view');
+});
