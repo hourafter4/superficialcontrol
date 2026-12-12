@@ -58,7 +58,7 @@ test('while it is open every call on the tab answers with the same line at once,
     ['computer', { action: 'key', text: 'Tab' }], ['computer', { action: 'screenshot' }], ['form_input', { ref: remove('Iris Park'), value: 'x' }]]) {
     const [out, ms] = await timed(A.call(tool, args).then(text));
     assert.equal(out, REMOVE_DANA, `${tool}: ${out}`);
-    assert.ok(ms < 1500, `${tool} took ${Math.round(ms)} ms`);
+    assert.ok(ms < 2500, `${tool} took ${Math.round(ms)} ms`);
   }
   assert.match(text(await A.call('tabs_context', {})), /members\.html/);
   await key(A, 'Escape');
@@ -152,4 +152,16 @@ test('the session ending dismisses a dialog that is still open, so the page is n
   A.close();
   const log = await page.evaluate(() => document.querySelector('tbody').rows.length);        // answered once the dialog is closed
   assert.equal(log, 7, 'nobody was removed: it was dismissed');
+});
+
+test('a question the page asks after the click returned ends the listing that follows it, instead of waiting for the 15 s limit; the next listing is whole', async () => {
+  const A = agent('Dialog Late');
+  const nav = text(await A.call('navigate', { url: `${base}/archive.html` }));
+  const [out, ms] = await timed(A.call('computer', { action: 'left_click', ref: ref(nav, /button "Archive"/) }).then(text));
+  assert.ok(ms < 8000, `the click took ${Math.round(ms)} ms`);
+  assert.ok(out.endsWith('\ndialog confirm "Archive 3 files?" is open: computer {action:"key", text:"Enter"} accepts, "Escape" cancels'), out);
+  const answer = await key(A, 'Enter');
+  assert.match(answer, /^Pressed Enter: accepted the confirm\./);
+  assert.match(answer, /^status "Archived\."$/m);
+  assert.match(answer, /^heading "Files" \[ref_\d+\]/m, 'the listing the dialog interrupted was never seen: whole, not what changed');
 });

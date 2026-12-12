@@ -1,6 +1,6 @@
 // Service worker: sessions, tab ownership, and the two ways in —
 // the native bridge (external harnesses via MCP/CLI) and the side panel (built-in agent).
-import { tools, notes, note, call, ov, pageOpener, busy, ACTIONS, actionOf, usage, bind, foreign, dialogOf, dialogLine, answers, release } from './tools.js';
+import { tools, notes, note, call, ov, pageOpener, busy, ACTIONS, actionOf, usage, bind, foreign, dialogOf, dialogLine, answers, release, orDialog } from './tools.js';
 
 const HOST = 'com.superficialcontrol.bridge';
 const COLORS = [['#8958FE', 'purple'], ['#0E9AC8', 'cyan'], ['#E11D48', 'red'], ['#16A34A', 'green'], ['#F25C2A', 'orange']];
@@ -369,13 +369,22 @@ async function dispatchTool(s, name, args) {
 // For harness calls, actions that can change the page return the fresh listing too,
 // so the model doesn't spend a whole turn on read_page. Not while the page is still busy with the action's input.
 const CHANGES_PAGE = new Set(['left_click', 'double_click', 'triple_click', 'key', 'scroll']);
+const unseen = new Set();      // tabs whose last listing was started and never delivered, because the page opened a dialog: the next one is whole
 async function withPage(s, tool, args, r) {
   const changes = tool === 'navigate' || tool === 'browser_batch' || (tool === 'computer' && CHANGES_PAGE.has(args.action));
-  if (!changes || typeof r !== 'string' || busy(args.tabId ?? s.tabId) || dialogOf(args.tabId ?? s.tabId)) return r;       // a dialog blocks the page: a read would wait for nothing
+  const tab = args.tabId ?? s.tabId;
+  if (!changes || typeof r !== 'string' || busy(tab) || dialogOf(tab)) return r;       // a dialog blocks the page: a read would wait for nothing
   // After navigate, everything near the viewport; after any other action, only what is new or changed since the agent last saw the page.
   // Going back or forward is such an action when the page is the same document (a single-page app's own history): a new one is listed whole by itself.
-  const whole = tool === 'navigate' && !/^(back|forward)$/.test(args.url);
-  try { return `${r}\n\n${await dispatch(s, 'read_page', { tabId: args.tabId, filter: 'viewport', now: true, full: whole })}`; } catch (e) { return `${r}\n\n(The page could not be listed after that: ${e.message})`; }
+  const redo = unseen.delete(tab);
+  const whole = redo || (tool === 'navigate' && !/^(back|forward)$/.test(args.url));
+  try {
+    // A dialog that the page opens meanwhile (after a fetch, a timer) blocks the read, which would wait for the 15 s limit: stop at it.
+    const page = await orDialog(tab, dispatch(s, 'read_page', { tabId: args.tabId, filter: 'viewport', now: true, full: whole }));
+    if (page !== undefined) return `${r}\n\n${page}`;
+    unseen.add(tab);
+    return `${r}\n${dialogLine(dialogOf(tab))}`;
+  } catch (e) { return `${r}\n\n(The page could not be listed after that: ${e.message})`; }
 }
 
 const toContent = r => typeof r === 'string'

@@ -1,0 +1,22 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Archive</title>
+<style>body{font:16px system-ui;margin:40px}</style></head>
+<body><main><h1>Files</h1>
+<!-- The question comes while the listing that follows the click is being read: the page is still busy changing (a progress counter) when a timer
+     (it could be a fetch) asks it, and a page that keeps changing is waited for. -->
+<ul>
+  <li><a href="#">report-2024.pdf</a></li><li><a href="#">notes-march.txt</a></li><li><a href="#">photo-harbour.png</a></li>
+  <li><a href="#">budget-q1.xlsx</a></li><li><a href="#">budget-q2.xlsx</a></li><li><a href="#">minutes-board.docx</a></li>
+  <li><a href="#">logo-final.svg</a></li><li><a href="#">invoice-2207.pdf</a></li><li><a href="#">contract-draft.docx</a></li>
+</ul>
+<button id="archive">Archive</button>
+<p id="progress"></p>
+<p id="result" role="status"></p>
+</main>
+<script>
+archive.onclick = () => {
+  let n = 0;
+  const count = setInterval(() => { progress.textContent = 'Working ' + ++n; }, 50);
+  setTimeout(() => { result.textContent = confirm('Archive 3 files?') ? 'Archived.' : 'Kept.'; }, 700);
+  setTimeout(() => { clearInterval(count); progress.textContent = ''; }, 1200);
+};
+</script></body></html>

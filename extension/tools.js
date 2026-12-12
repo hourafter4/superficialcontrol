@@ -86,7 +86,7 @@ export async function release(tabId) {
   if (held.delete(tabId)) await cdp(tabId, 'Page.handleJavaScriptDialog', { accept: false }).catch(() => {});
 }
 // A wait on the page ends when the page opens a confirm or a prompt: it is blocked on it, and nothing will come until it is answered.
-function orDialog(tabId, p) {
+export function orDialog(tabId, p) {
   let off;
   const opened = held.has(tabId) ? Promise.resolve() : new Promise(res => {
     const set = watching.get(tabId) || watching.set(tabId, new Set()).get(tabId);
