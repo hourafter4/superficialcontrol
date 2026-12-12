@@ -1,6 +1,6 @@
 // Service worker: sessions, tab ownership, and the two ways in —
 // the native bridge (external harnesses via MCP/CLI) and the side panel (built-in agent).
-import { tools, notes, note, call, ov, pageOpener, busy, ACTIONS, actionOf, usage } from './tools.js';
+import { tools, notes, note, call, ov, pageOpener, busy, ACTIONS, actionOf, usage, bind, foreign } from './tools.js';
 
 const HOST = 'com.superficialcontrol.bridge';
 const COLORS = [['#8958FE', 'purple'], ['#0E9AC8', 'cyan'], ['#E11D48', 'red'], ['#16A34A', 'green'], ['#F25C2A', 'orange']];
@@ -57,6 +57,7 @@ chrome.tabs.onCreated.addListener(async tab => {
   const s = opener != null && [...sessions.values()].find(x => x.tabs.has(opener));
   if (s) {                                               // else opened by the user or another program: not ours
     await adopt(s, tab.id);
+    (s.linked ??= new Set()).add(tab.id);
     // Chrome brings the new tab to the front. If the user wasn't watching the agent's tab, put them back where they were.
     if (before != null && before !== opener) chrome.tabs.update(before, { active: true }).catch(() => {});
     note(opener, `The page opened a new tab (tabId=${tab.id}); it is now this session's current tab.`);
@@ -91,6 +92,7 @@ chrome.tabs.onRemoved.addListener(tabId => {
 
 function adopt(s, tabId) {
   s.tabs.add(tabId);
+  bind(tabId, s);
   s.tabId = tabId;
   pushStatus();
   return s.grouping = (s.grouping || Promise.resolve()).then(() => group(s, tabId));   // one at a time: parallel calls share one group
@@ -344,6 +346,7 @@ async function dispatchTool(s, name, args) {
   if (offLimits(tab.url || '') && !(name === 'computer' && args.action === 'screenshot')) {
     throw new Error('extensions cannot read this page (a browser page, view-source: or the Web Store). Open another tab with tabs_create, or close this one with tabs_close.');
   }
+  await foreign(s, tabId, args, s.linked);
   await checkSite(s, name === 'navigate' && !/^(back|forward)$/.test(args.url) ? fullUrl(args.url) : tab.url);
   if (asks.has(tabId) && !READ_ONLY.has(name)) throw new Error('The user is handling this tab (request_user is pending). Call request_user again to wait for them, or with user_done: true if they told you they are finished.');
   const r = await fn(tabId, args, s);

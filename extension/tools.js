@@ -4,7 +4,12 @@
 
 const attached = new Map();   // tabId -> { mainFrame, loading, waiters: [] }
 const lastPos = new Map();    // tabId -> {x, y}   cursor position survives navigations
-const refFloor = new Map();   // tabId -> next unused ref number
+// Refs are numbered by one counter for all of a session's tabs, so that a ref names one element in one tab: a ref from another tab
+// can never be another element's number, and can be told where it is from. Tabs of a session share a space: the next number to give
+// out, and for each tab the numbers it has listed.
+const spaceOf = new Map();    // tabId -> its session's ref space
+export const space = s => (s.refs ??= { next: 1, listed: new Map() });
+export const bind = (tabId, s) => spaceOf.set(tabId, space(s));
 const hideTimers = new Map();
 // Animation pace, set in the side panel: 'fast' (default: short glide, visuals don't hold up the action),
 // 'smooth' (slower glide and visible typing, for demos and recordings) or 'off' (stored as animate: false).
@@ -56,7 +61,7 @@ function taken(tabId, p, type) {
 }
 
 chrome.debugger.onDetach.addListener(src => attached.delete(src.tabId));
-chrome.tabs.onRemoved.addListener(id => { attached.delete(id); lastPos.delete(id); refFloor.delete(id); notes.delete(id); opened.delete(id); drove.delete(id); told.delete(id); });
+chrome.tabs.onRemoved.addListener(id => { attached.delete(id); lastPos.delete(id); spaceOf.get(id)?.listed.delete(id); spaceOf.delete(id); notes.delete(id); opened.delete(id); drove.delete(id); told.delete(id); });
 // Notes for the next tool result in a tab (dialogs handled, popups opened, ...).
 export const notes = new Map();   // tabId -> string[]
 export function note(tabId, msg) { (notes.get(tabId) || notes.set(tabId, []).get(tabId)).push(msg); }
@@ -133,7 +138,7 @@ export async function call(tabId, path, args = []) {
   let r = await run();
   if (r?.missing) {
     await inTime(chrome.scripting.executeScript({ target: { tabId }, files: ['content.js'] }));
-    await inTime(chrome.scripting.executeScript({ target: { tabId }, func: n => window.__sc.seed(n), args: [refFloor.get(tabId) || 1] }));
+    await inTime(chrome.scripting.executeScript({ target: { tabId }, func: n => window.__sc.seed(n), args: [spaceOf.get(tabId)?.next || 1] }));
     r = await run();
   }
   if (!r) throw new Error('page did not respond (navigating, or a page extensions cannot access)');
@@ -171,7 +176,8 @@ async function pageInfo(tabId) {
 // that was aimed blind says what it hit. An older content script has no hit(): the point alone. The page answers on its main thread,
 // so a busy one is not waited for (the click goes on without the name); `look` false: the name would not be used (scroll).
 async function point(tabId, [x, y], look = true) {
-  const on = look && await withTimeout(call(tabId, 'hit', [x, y]).catch(() => null), 700);
+  const on = look && await withTimeout(call(tabId, 'hit', [x, y, spaceOf.get(tabId)?.next]).catch(() => null), 700);
+  if (on) listed(tabId, on);
   return { x, y, desc: `(${x}, ${y})${on ? ` on ${on}` : ''}` };
 }
 
@@ -180,6 +186,29 @@ async function target(tabId, args, look = true) {
   if (args.coordinate) return point(tabId, args.coordinate, look);
   throw new Error('need ref or coordinate');       // (usage() says so first, with the action's name)
 }
+
+// The refs a reply gives (in a listing as [ref_N], in an error line as (ref_N)) are this tab's from now on; the next number is above them.
+function listed(tabId, text) {
+  const sp = spaceOf.get(tabId);
+  if (!sp) return;
+  const mine = sp.listed.get(tabId) || sp.listed.set(tabId, new Set()).get(tabId);
+  for (const m of text.matchAll(/[[(]ref_(\d+)[\])]/g)) { const n = Number(m[1]); mine.add(n); if (n >= sp.next) sp.next = n + 1; }
+}
+
+// A ref that another tab of the session was given, used on this one: told where it is from (a ref of the tab itself, or one nobody
+// was given, is left for the page to say: stale). Asked before the tool runs.
+export async function foreign(s, tabId, a, linked) {
+  const sp = space(s);
+  for (const r of [a.ref, a.start_ref]) {
+    const n = Number(/^\W*(?:ref_?)?(\d+)\W*$/i.exec(String(r ?? '').trim())?.[1]);
+    if (!n || sp.listed.get(tabId)?.has(n)) continue;
+    const owner = [...sp.listed].find(([t, set]) => t !== tabId && set.has(n))?.[0];
+    if (owner == null) continue;
+    const name = async t => { const x = await chrome.tabs.get(t).catch(() => null); return `${t}${x ? ` (${JSON.stringify(clipTitle(x.title))}${linked?.has(t) ? ', a link opened it' : ''})` : ''}`; };
+    throw new Error(`ref_${n} is from tab ${await name(owner)}, not this call's tab ${await name(tabId)}. Pass tabId: ${owner} to use it there, or read_page to list this tab's refs.`);
+  }
+}
+const clipTitle = t => ((t || '(untitled)').length > 40 ? (t || '').slice(0, 39) + '…' : t || '(untitled)');
 
 // wait: until the page has taken the move. Only a hover needs that; whatever follows a move (a press, a wheel turn) is taken
 // after it, in order, and a background tab holds a lone move for seconds.
@@ -376,13 +405,12 @@ export const tools = {
   async read_page(tabId, a, s) {
     await begin(tabId, s, 'Reading page');
     const mode = a.full ? 'full' : a.now ? 'delta' : 'read';
-    // 40000 is readPage's own default size; the time since the last input, the mode, when we stop waiting and whether this is the listing
-    // that follows an action (it adds the page's text) go after it, so an older content.js ignores them (and answers with the whole
-    // listing, which is read as one).
-    const r = await call(tabId, 'readPage', [a.filter || 'interactive', 40000, Date.now() - (drove.get(tabId) || 0), mode, Date.now() + PAGE_DEADLINE, !!a.now]);
+    // 40000 is readPage's own default size; the time since the last input, the mode, when we stop waiting, whether this is the listing
+    // that follows an action (it adds the page's text) and the next ref number of the session go after it, so an older content.js ignores
+    // them (and answers with the whole listing, which is read as one).
+    const r = await call(tabId, 'readPage', [a.filter || 'interactive', 40000, Date.now() - (drove.get(tabId) || 0), mode, Date.now() + PAGE_DEADLINE, !!a.now, spaceOf.get(tabId)?.next]);
     const tree = r.delta ?? r;
-    const max = Math.max(0, ...[...tree.matchAll(/\[ref_(\d+)\]/g)].map(m => Number(m[1])));
-    if (max >= (refFloor.get(tabId) || 1)) refFloor.set(tabId, max + 1);
+    listed(tabId, tree);
     end(tabId);
     const was = told.get(tabId), info = await pageInfo(tabId);
     if (r.delta) {                      // a delta lists controls only: say when the title or address is not what the agent was last given

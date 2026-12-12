@@ -232,9 +232,10 @@
   // by: when the caller stops waiting. A busy page may get to this late, and what it lists then was never delivered, so it must not count as shown.
   // after: this is the listing that follows an action: when the page has few controls it also gives the page's text (whole, or only
   // the lines it has not given before), since the answer is in it. Messages (alerts, status, field errors) are listed whatever it is.
-  async function readPage(filter = 'interactive', maxChars = 40000, sinceInput, mode = 'full', by, after = false) {
+  async function readPage(filter = 'interactive', maxChars = 40000, sinceInput, mode = 'full', by, after = false, floor) {
     const late = () => { if (by && Date.now() > by) throw new Error('the page was too busy to read in time'); };
     late();
+    seed(floor);
     await quiet(sinceInput);
     const near = filter === 'viewport';
     let out, ids, size, truncated, controls, total, named, heard, known, talking;   // the listing, the key each line is about, ...
@@ -437,7 +438,8 @@
 
   // What a click at (x, y) lands on, for a click by coordinates to say what it hit: the nearest listed element around the point,
   // with its ref (which is then good to use), else its tag and text.
-  function hit(x, y) {
+  function hit(x, y, floor) {
+    seed(floor);
     let e = document.elementFromPoint(x, y);
     for (let i = 0; e && i < 5; i++) {                  // down into same-origin frames and open shadow roots
       let inner = null;
@@ -784,7 +786,8 @@
   };
 
   // Ref numbers keep increasing across navigations in a tab, so a ref from an old page can never
-  // silently match an element on the new one. The service worker seeds the counter on injection.
-  const seed = n => { if (nextRef === 1 && n > 1) nextRef = n; };
+  // silently match an element on the new one, and the service worker keeps them above those of the session's other tabs: it seeds the
+  // counter on injection and gives the next number with each read (a number below the counter changes nothing).
+  const seed = n => { if (n > nextRef) nextRef = n; };
   window.__sc = { readPage, locate, setValue, pageText, overlay, seed, markFileInput, unmark, scrollAt, hit, seek };
 })();
