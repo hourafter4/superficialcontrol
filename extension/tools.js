@@ -202,6 +202,17 @@ export async function call(tabId, path, args = []) {
   return r.value;
 }
 
+// A command to the page itself (a screenshot) rather than to its script: it ends, as call() does, when the page opens a confirm or a prompt, which
+// it is blocked on and cannot answer. The question is the result.
+async function inPage(tabId, method, params) {
+  for (;;) {
+    const got = await orDialog(tabId, inTime(cdp(tabId, method, params)));
+    if (got !== undefined) return got;
+    const d = held.get(tabId);
+    if (d) throw new DialogOpen(d);                          // (if it has been answered since, ask again)
+  }
+}
+
 // Overlay calls are decoration: they never fail an action and never block it for long.
 export async function ov(tabId, path, args = [], ms = 700) {
   if (pace === 'off' && path !== 'overlay.visible') return;
@@ -429,12 +440,12 @@ async function scrollToText(tabId, text, loc, up) {
 async function screenshot(tabId) {
   await ov(tabId, 'visible', [false]);
   try {
-    const m = await inTime(cdp(tabId, 'Page.getLayoutMetrics'));
+    const m = await inPage(tabId, 'Page.getLayoutMetrics', {});
     const vv = m.cssVisualViewport;
-    const { data } = await inTime(cdp(tabId, 'Page.captureScreenshot', {
+    const { data } = await inPage(tabId, 'Page.captureScreenshot', {
       format: 'jpeg', quality: 60,
       clip: { x: vv.pageX, y: vv.pageY, width: vv.clientWidth, height: vv.clientHeight, scale: 1 },
-    }));
+    });
     return { data, mimeType: 'image/jpeg', width: Math.round(vv.clientWidth), height: Math.round(vv.clientHeight) };
   } finally {
     await ov(tabId, 'visible', [true]);

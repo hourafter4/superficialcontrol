@@ -230,3 +230,18 @@ test('a read the model makes while a timer raises a confirm answers with the que
   assert.match(await key(A, 'Escape'), /^Pressed Escape: cancelled the confirm\./);
   assert.match(text(await A.call('read_page', {})), /^Late — http\S* ?\S*\n?[^]*heading "Late confirm"/, 'a listing the model never saw is not "unchanged"');
 });
+
+// A screenshot is a call to the page like the others: a confirm that opens while it is in flight blocks it, and it ends with the question.
+test('a confirm that opens during a screenshot ends it with the question at once, instead of at the 15 s limit', async () => {
+  const A = agent('Dialog Shot');
+  await A.call('navigate', { url: `${base}/form.html` });
+  const page = ctx.pages().filter(p => p.url().includes('form.html')).at(-1);
+  await page.evaluate(() => {
+    setTimeout(() => { const t = Date.now(); while (Date.now() - t < 300); }, 0);          // busy: what is asked of the page meanwhile waits for the end of it,
+    setTimeout(() => { confirm('Leave?'); }, 100);                                       // and the question comes right after
+  });
+  const [out, ms] = await timed(A.call('computer', { action: 'screenshot' }).then(text));
+  assert.ok(ms < 8000, `the screenshot took ${Math.round(ms)} ms: ${out.slice(0, 120)}`);
+  assert.equal(out, 'dialog confirm "Leave?" is open: computer {action:"key", text:"Enter"} accepts, "Escape" cancels');
+  assert.match(await key(A, 'Escape'), /^Pressed Escape: cancelled the confirm\./);
+});
