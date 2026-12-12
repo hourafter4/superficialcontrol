@@ -5,7 +5,7 @@ Paste these into the item's **Privacy practices** tab (and **Test instructions**
 ## Single purpose
 
 ```
-Superficial Control lets AI agents that the user chooses operate the user's own browser tabs, and shows every action on screen while they do. The agent is either an agent program on the same computer (Claude Code, Codex, Cursor and others, connected through a local native-messaging bridge) or a model the user configures in the side panel with their own API key. Everything the extension does serves that one purpose: reading the page for the agent, performing its clicks and keystrokes, showing them in an overlay, and handing the tab back to the user for sign-ins and decisions.
+Superficial Control lets AI agents that the user chooses operate the user's own browser tabs, and shows every action on screen while they do. The agent is either an agent program on the same computer (a coding agent connected through a local native-messaging bridge) or a model the user configures in the side panel with their own API key. Everything the extension does serves that one purpose: reading the page for the agent, performing its clicks and keystrokes, showing them in an overlay, and handing the tab back to the user for sign-ins and decisions.
 ```
 
 ## Permission justifications

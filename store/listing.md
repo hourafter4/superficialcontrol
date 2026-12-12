@@ -10,16 +10,16 @@ Superficial Control
 
 ## Short description
 
-From the manifest's `description` field, at most 132 characters (this is 117):
+From the manifest's `description` field, at most 132 characters (this is 96):
 
-> Let any AI agent or model drive your real Chrome: Claude Code, Codex, Cursor or your own key, every action on screen.
+> Let AI agents and models drive your real Chrome, with every click and keystroke shown on screen.
 
 ## Detailed description
 
 ```
 Superficial Control lets AI agents work in the Chrome you already use, and shows you every action as it happens.
 
-Any agent harness can drive it: Claude Code, Codex, OpenCode, Gemini CLI, Cursor, Claude Desktop, Windsurf, or a plain script. The built-in side panel does the same with any model you bring.
+Coding agents that support MCP, and plain scripts, can drive it through a free local bridge. The built-in side panel does the same with a model you bring.
 
 WATCH IT WORK
 • A glow around the tab in that agent's own colour
@@ -42,7 +42,7 @@ FAST AND COMPACT
 • Handles dialogs, pop-up tabs, iframes, shadow DOM, file uploads and drag and drop
 
 BRING ANY MODEL TO THE SIDE PANEL
-The Ask view is a built-in chat agent. Click the toolbar icon, open the settings and enter any OpenAI-compatible endpoint (OpenAI, OpenRouter, Groq, DeepSeek, Gemini, Ollama, LM Studio) or an Anthropic key. Your key stays in this browser profile and is sent only to the provider you chose.
+The Ask view is a built-in chat agent. Click the toolbar icon, open the settings and enter an OpenAI-compatible endpoint (a hosted provider or a model server on your own computer) or an Anthropic key. Your key stays in this browser profile and is sent only to the provider you chose.
 
 CONNECT AN AGENT HARNESS
 Agent harnesses reach the extension through a free local bridge, installed from the GitHub repository. On install, a welcome page opens with the one command and shows "bridge connected" when it works:

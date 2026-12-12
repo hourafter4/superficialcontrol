@@ -201,7 +201,7 @@ const listingCard = `<div class="shot mono" style="width:396px;height:580px;back
 
 const SLIDES = {
   '1-any-agent': () => slide('Any agent can drive <em>your real Chrome.</em>',
-    'Claude Code, Codex, OpenCode, Cursor or your own script, with every action shown on screen.',
+    'Coding agents, MCP clients or your own script, with every action shown on screen.',
     `<img class="shot" src="${img('hero')}" width="1120" height="580">`),
   '2-every-agent-its-colour': () => slide('Every agent gets <em>its own colour.</em>',
     'A glow around the tab, a named cursor and a status line, so you always know who is acting.',
