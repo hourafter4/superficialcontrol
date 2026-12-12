@@ -340,8 +340,9 @@ Per model, calls / input tokens, 6B -> 6C -> now: deepseek 118 / 441 k -> 124 / 
 6B -> 6C -> now: splash 59 -> 49 -> 48, menu 57 -> 53 -> 50, booking 64 -> 60 -> 63, upload 55 -> 46 -> 50, orders 42 -> 41 -> 47,
 members 43 -> 40 -> 39, billing 87 -> 85 -> 85, signup 79 -> 75 -> 80. The 13 calls (+3%) over the first 6C build are the spread of
 eight cells of two attempts (the largest: glm `orders` #1 tried a URL it guessed, 9 calls against 5-6; each cell moves by 1-4 either way,
-and the tasks that moved are ones the fixes do not touch: no same-named controls, no dialog, one tab); an attempt of 7 calls has about 2
-calls of spread, which makes 16 calls the spread of 64 of them. Against 6B it is still 5% fewer calls and 7% fewer input tokens, with
+and the tasks that moved are ones the fixes do not touch: no same-named controls, no dialog, one tab); an attempt has 1.6 calls of spread within its
+cell (pooled over the three full ladders, 96 degrees of freedom), which makes 13 calls the spread of a total of 64 attempts and 18 that of
+the difference between two totals. Against 6B it is still 5% fewer calls and 7% fewer input tokens, with
 the wrong-row removal gone. Tool calls 421 -> 459 (`get_page_text` 17 -> 22, `read_page` 54 -> 47; `read_page` right after a navigate
 13 -> 12). No attempt met a new message of this round ("already closed" and "could not answer" appear in none of the 64); two glm
 `billing` attempts used a ref of the invoice list in the invoice's tab, as in the runs before ("ref_27 is from tab ...").
