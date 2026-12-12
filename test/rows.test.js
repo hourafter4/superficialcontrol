@@ -102,3 +102,13 @@ test('a row longer than its label keeps its tail in the page text, and a change 
   assert.doesNotMatch(out, /no new or changed/, out);
   assert.match(out, /New page text:\n[^]*Admin/, out);
 });
+
+// A label is what the agent sees in the row: a cell the page does not show (an id column, a tooltip) is not what the row says first.
+test('a cell or a text that the page does not show is not what a row says first', async () => {
+  const nav = text(await A.call('navigate', { url: `${base}/hiddenfirst.html` }));
+  const labels = name => [...nav.matchAll(new RegExp(`button "${name}" \\[ref_\\d+\\] \\(row "([^"]*)"\\)`, 'g'))].map(m => m[1]);
+  assert.deepEqual(labels('Remove'), ['Dana Whitfield', 'Greg Olsen'], 'display:none');
+  assert.deepEqual(labels('Archive'), ['Iris Park', 'Hal Jones'], 'the hidden attribute');
+  assert.deepEqual(labels('Message'), ['Mia', 'Ned'], 'a hidden text before the first one that is shown');
+  assert.doesNotMatch(nav, /ID-9000|row-7|tooltip-/);
+});

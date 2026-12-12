@@ -76,11 +76,11 @@
   }
 
   // What a row says first: its first cell with text (a td or th, or what has a cell role), else its first text, without what its own control
-  // says. '' if it says nothing else.
+  // says; of what is shown (an id column or a tooltip that the page hides is not what the agent sees there). '' if it says nothing else.
   function opening(row, own) {
     const said = n => norm(n.contains(own.el) && own.name ? norm(n.innerText).replace(own.name, ' ') : n.innerText);
-    for (const c of row.matches('tr') ? row.cells : row.querySelectorAll('[role=cell],[role=gridcell],[role=rowheader],[role=columnheader]')) { const t = said(c); if (t) return t; }
-    for (const w = row.ownerDocument.createTreeWalker(row, 4); w.nextNode();) { const t = norm(w.currentNode.data); if (t && !own.el.contains(w.currentNode)) return t; }
+    for (const c of row.matches('tr') ? row.cells : row.querySelectorAll('[role=cell],[role=gridcell],[role=rowheader],[role=columnheader]')) { if (!visible(c)) continue; const t = said(c); if (t) return t; }
+    for (const w = row.ownerDocument.createTreeWalker(row, 4); w.nextNode();) { const t = norm(w.currentNode.data); if (t && !own.el.contains(w.currentNode) && visible(w.currentNode.parentElement)) return t; }
     return '';
   }
 
