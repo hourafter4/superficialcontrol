@@ -1,0 +1,31 @@
+<!doctype html><html><head><meta charset=utf-8><title>Billing - Acme Console</title><link rel=stylesheet href=/site.css></head>
+<body><header>Acme Console</header>
+<main><h1>Billing</h1>
+  <h2>Open invoices</h2>
+  <table><thead><tr><th>Invoice</th><th>Customer</th><th>Issued</th></tr></thead><tbody>
+    <tr><td><a href="/invoice/INV-2206" target=_blank>INV-2206</a></td><td>Northwind Ltd</td><td>2 Nov 2026</td></tr>
+    <tr><td><a href="/invoice/INV-2207" target=_blank>INV-2207</a></td><td>Globex GmbH</td><td>9 Nov 2026</td></tr>
+    <tr><td><a href="/invoice/INV-2208" target=_blank>INV-2208</a></td><td>Initech Inc</td><td>16 Nov 2026</td></tr>
+  </tbody></table>
+  <h2>Record a payment</h2>
+  <p><label for=inv>Invoice</label><br><select id=inv><option value="">Select an invoice</option><option>INV-2206</option><option>INV-2207</option><option>INV-2208</option></select></p>
+  <p><label for=amt>Amount received (EUR)</label><br><input id=amt inputmode=decimal placeholder="0.00"></p>
+  <p><button id=rec class=primary>Record payment</button> <span id=err class=error role=alert></span></p>
+  <p id=msg role=status></p>
+  <h2>Recorded payments</h2><ul id=paid></ul>
+</main>
+<script>
+document.getElementById('rec').onclick = async () => {
+  const inv = document.getElementById('inv').value, raw = document.getElementById('amt').value.trim();
+  const err = document.getElementById('err');
+  if (!inv) return err.textContent = 'Select an invoice.';
+  if (!/^\d+(\.\d{1,2})?$/.test(raw)) return err.textContent = 'Enter the amount as digits with an optional decimal point, e.g. 1234.50.';
+  err.textContent = '';
+  await fetch('/api/billing/pay', { method: 'POST', body: JSON.stringify({ invoice: inv, amount: raw }) });
+  document.getElementById('msg').textContent = `Payment of ${raw} EUR recorded for ${inv}.`;
+  document.getElementById('paid').insertAdjacentHTML('beforeend', `<li>${inv}: ${raw} EUR</li>`);
+};
+fetch('/api/billing/posts').then(r => r.json()).then(ps => {
+  document.getElementById('paid').innerHTML = ps.map(p => `<li>${p.invoice}: ${p.amount} EUR</li>`).join('') || '<li>None yet</li>';
+});
+</script></body></html>

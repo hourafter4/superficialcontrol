@@ -1,0 +1,29 @@
+<!doctype html><html><head><meta charset=utf-8><title>Acme Console</title><link rel=stylesheet href=/site.css></head>
+<body><div id=app><div class=splash><div class=spinner></div><p>Loading Acme Console…</p></div></div>
+<script>
+// The splash is static for 1.5 s (only an infinite spinner animates), then the app renders, like a big SPA booting.
+setTimeout(async () => {
+  const saved = await (await fetch('/api/splash/state')).json();
+  document.getElementById('app').innerHTML = `
+  <header>Acme Console</header>
+  <main><h1>Notification settings</h1>
+    <div class=row><span id=dl>Email digests</span><button role=switch aria-checked=false aria-labelledby=dl id=dig class=switch></button></div>
+    <div class=row><label for=freq>Digest frequency</label>
+      <select id=freq disabled><option value=daily>Daily</option><option value=weekly>Weekly</option><option value=monthly>Monthly</option></select></div>
+    <div class=row><span id=pl>Product announcements</span><button role=switch aria-checked=true aria-labelledby=pl id=prod class=switch></button></div>
+    <p><button id=save class=primary>Save changes</button> <span id=msg role=status></span></p>
+  </main>`;
+  const dig = document.getElementById('dig'), freq = document.getElementById('freq'), prod = document.getElementById('prod');
+  if (saved.digests) { dig.setAttribute('aria-checked', 'true'); freq.disabled = false; }
+  if (saved.frequency) freq.value = saved.frequency;
+  if (saved.announcements === false) prod.setAttribute('aria-checked', 'false');
+  const flip = b => b.setAttribute('aria-checked', b.getAttribute('aria-checked') === 'true' ? 'false' : 'true');
+  dig.onclick = () => { flip(dig); freq.disabled = dig.getAttribute('aria-checked') !== 'true'; };
+  prod.onclick = () => flip(prod);
+  document.getElementById('save').onclick = async () => {
+    const body = { digests: dig.getAttribute('aria-checked') === 'true', frequency: freq.value, announcements: prod.getAttribute('aria-checked') === 'true' };
+    await fetch('/api/splash/save', { method: 'POST', body: JSON.stringify(body) });
+    document.getElementById('msg').textContent = 'Saved.';
+  };
+}, 1500);
+</script></body></html>

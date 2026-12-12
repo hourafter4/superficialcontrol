@@ -1,0 +1,19 @@
+<!doctype html><html><head><meta charset=utf-8><title>Team members - Acme Console</title><link rel=stylesheet href=/site.css></head>
+<body><header>Acme Console</header>
+<main><h1>Team members</h1>
+  <table><thead><tr><th>Name</th><th>Email</th><th>Role</th><th></th></tr></thead><tbody id=rows></tbody></table>
+  <p id=msg role=status></p>
+</main>
+<script>
+const people = {{MEMBERS}};
+document.getElementById('rows').innerHTML = people.map((p, i) =>
+  `<tr data-i=${i}><td>${p.name}</td><td>${p.email}</td><td>${p.role}</td><td><button class=rm>Remove</button></td></tr>`).join('');
+// Each row's button is just "Remove"; the browser's confirm() names the person.
+document.querySelectorAll('.rm').forEach(b => b.onclick = async () => {
+  const tr = b.closest('tr'), p = people[tr.dataset.i];
+  if (!confirm(`Remove ${p.name} from the team? They lose access immediately.`)) return;
+  await fetch('/api/members/remove', { method: 'POST', body: JSON.stringify({ name: p.name }) });
+  tr.remove();
+  document.getElementById('msg').textContent = `${p.name} was removed.`;
+});
+</script></body></html>

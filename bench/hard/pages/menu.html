@@ -1,0 +1,64 @@
+<!doctype html><html><head><meta charset=utf-8><title>Publishing overview - Acme Play Console</title><link rel=stylesheet href=/site.css></head>
+<body><header>Acme Play Console · Pocket Garden</header>
+<main><h1>Publishing overview</h1>
+  <p id=status>Managed publishing is <b>on</b>. Changes you send for review are published only when you click "Publish changes".</p>
+  <div style="position:relative">
+    <button id=mp aria-haspopup=menu aria-expanded=false>Managed publishing ▾</button>
+    <div id=menu class=pop role=menu aria-label="Managed publishing" hidden style="top:40px;left:0">
+      <div role=menuitemradio tabindex=-1 aria-checked=true data-v=on>Managed publishing on</div>
+      <div role=menuitemradio tabindex=-1 aria-checked=false data-v=off>Managed publishing off</div>
+    </div>
+  </div>
+  <h2>Changes ready to publish</h2>
+  <table><tr><th>Change</th><th>Status</th></tr>
+    <tr><td>Production release 4.2 (412)</td><td>Approved</td></tr>
+    <tr><td>Store listing: new screenshots</td><td>Approved</td></tr></table>
+  <p><button id=publish>Publish changes</button></p>
+</main>
+<div id=dlg class=backdrop hidden><div class=pop role=dialog aria-modal=true aria-labelledby=dt>
+  <h2 id=dt>Turn off managed publishing?</h2>
+  <p>From now on, changes you send for review are published automatically once they are approved. Changes that are already approved keep waiting for "Publish changes".</p>
+  <p style="text-align:right"><button id=cancel>Cancel</button> <button id=turnoff class=primary>Turn off</button></p>
+</div></div>
+<script>
+const mp = document.getElementById('mp'), menu = document.getElementById('menu'), dlg = document.getElementById('dlg');
+const items = [...menu.querySelectorAll('[role=menuitemradio]')];
+let managed = true;
+// Opens with a 300 ms fade/scale; it takes no clicks until the transition ends (a click lands on what is underneath).
+function show(el, done) {
+  el.hidden = false; el.classList.remove('shown'); el.classList.add('opening');
+  requestAnimationFrame(() => requestAnimationFrame(() => el.classList.add('shown')));
+  setTimeout(() => { el.classList.remove('opening'); done?.(); }, 320);
+}
+function closeMenu() { menu.hidden = true; menu.classList.remove('shown'); mp.setAttribute('aria-expanded', 'false'); }
+mp.onclick = e => {
+  e.stopPropagation();
+  if (!menu.hidden) return closeMenu();
+  mp.setAttribute('aria-expanded', 'true');
+  show(menu, () => items.find(i => i.getAttribute('aria-checked') === 'true').focus());
+};
+document.addEventListener('click', e => { if (!menu.hidden && !menu.contains(e.target)) closeMenu(); });
+menu.addEventListener('keydown', e => {
+  const i = items.indexOf(document.activeElement);
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); items[(i + (e.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length].focus(); }
+  if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); document.activeElement.click(); }
+  if (e.key === 'Escape') closeMenu();
+});
+items.forEach(it => it.onclick = e => {
+  e.stopPropagation(); closeMenu();
+  if (it.dataset.v === 'off' && managed) show(dlg.firstElementChild, null), dlg.hidden = false;
+});
+document.getElementById('cancel').onclick = () => { dlg.hidden = true; };
+document.getElementById('turnoff').onclick = async () => {
+  dlg.hidden = true;
+  await fetch('/api/menu/set', { method: 'POST', body: JSON.stringify({ managed: false }) });
+  showOff();
+};
+function showOff() {
+  managed = false;
+  items.forEach(i => i.setAttribute('aria-checked', String(i.dataset.v === 'off')));
+  document.getElementById('status').innerHTML = 'Managed publishing is <b>off</b>. Approved changes are published automatically.';
+}
+fetch('/api/menu/state').then(r => r.json()).then(s => { if (s.managed === false) showOff(); });
+document.getElementById('publish').onclick = () => fetch('/api/menu/publish', { method: 'POST', body: '{}' });
+</script></body></html>

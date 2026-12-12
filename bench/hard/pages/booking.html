@@ -1,0 +1,88 @@
+<!doctype html><html><head><meta charset=utf-8><title>Book a delivery - Parcelly</title><link rel=stylesheet href=/site.css>
+<style>
+.cal { width: 300px; padding: 12px; top: 72px; left: 0; }
+.cal .head { display: flex; align-items: center; justify-content: space-between; }
+.cal h2 { font-size: 16px; margin: 0; }
+.cal table { margin-top: 8px; table-layout: fixed; } .cal td, .cal th { padding: 2px; text-align: center; border: 0; }
+.cal td button { width: 34px; height: 30px; padding: 0; border: 0; }
+.cal td button:disabled { color: #bbb; cursor: default; }
+.cal td button[aria-selected=true] { background: #2f5bd3; color: #fff; }
+.grid { transition: transform .25s ease, opacity .25s ease; } .grid.slide { transform: translateX(40px); opacity: 0; transition: none; }
+.grid.sliding { pointer-events: none; }
+</style></head>
+<body><header>Parcelly</header>
+<main><h1>Book a delivery</h1>
+  <p>Parcel PX-55102 · 2 items · to 14 Rue des Lilas</p>
+  <div style="position:relative">
+    <p><label for=date>Delivery date</label><br>
+      <input id=date readonly placeholder="Select a date" size=18> <button id=pick aria-label="Choose date" aria-haspopup=dialog>📅</button></p>
+    <div id=cal class="pop cal" role=dialog aria-label="Choose date" hidden>
+      <div class=head><button id=prev aria-label="Previous month">‹</button><h2 id=month aria-live=polite></h2><button id=next aria-label="Next month">›</button></div>
+      <table role=grid aria-labelledby=month class=grid id=grid></table>
+    </div>
+  </div>
+  <fieldset><legend>Time slot</legend>
+    <label><input type=radio name=slot value=morning> Morning (8:00-12:00)</label><br>
+    <label><input type=radio name=slot value=afternoon> Afternoon (12:00-18:00)</label><br>
+    <label><input type=radio name=slot value=evening> Evening (18:00-21:00)</label></fieldset>
+  <p><button id=book class=primary>Book delivery</button> <span id=err class=error role=alert></span></p>
+  <p id=done role=status></p>
+</main>
+<script>
+// A date picker component: its state lives in JS (typing into the read-only field does nothing).
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+const today = new Date(2026, 11, 12);
+let view = new Date(2026, 11, 1), selected = null;
+const cal = document.getElementById('cal'), grid = document.getElementById('grid'), input = document.getElementById('date');
+const iso = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+function render() {
+  document.getElementById('month').textContent = `${MONTHS[view.getMonth()]} ${view.getFullYear()}`;
+  let html = '<tr>' + ['Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa', 'Su'].map(d => `<th>${d}</th>`).join('') + '</tr><tr>';
+  const first = (view.getDay() + 6) % 7, days = new Date(view.getFullYear(), view.getMonth() + 1, 0).getDate();
+  for (let i = 0; i < first; i++) html += '<td></td>';
+  for (let d = 1; d <= days; d++) {
+    const date = new Date(view.getFullYear(), view.getMonth(), d);
+    const sel = selected && iso(selected) === iso(date);
+    html += `<td role=gridcell><button tabindex=-1 data-d="${iso(date)}" aria-selected=${!!sel} ${date < today ? 'disabled' : ''}>${d}</button></td>`;
+    if ((first + d) % 7 === 0) html += '</tr><tr>';
+  }
+  grid.innerHTML = html + '</tr>';
+}
+// Changing month slides the new month in over 250 ms; the grid takes no clicks meanwhile.
+function month(delta) {
+  view = new Date(view.getFullYear(), view.getMonth() + delta, 1);
+  render();
+  grid.classList.add('slide', 'sliding');
+  requestAnimationFrame(() => requestAnimationFrame(() => grid.classList.remove('slide')));
+  setTimeout(() => grid.classList.remove('sliding'), 270);
+}
+function open() {
+  if (!cal.hidden) return;
+  render(); cal.hidden = false; cal.classList.remove('shown'); cal.classList.add('opening');
+  requestAnimationFrame(() => requestAnimationFrame(() => cal.classList.add('shown')));
+  setTimeout(() => cal.classList.remove('opening'), 320);
+}
+document.getElementById('pick').onclick = e => { e.stopPropagation(); open(); };
+input.onclick = e => { e.stopPropagation(); open(); };
+document.getElementById('prev').onclick = () => month(-1);
+document.getElementById('next').onclick = () => month(1);
+grid.onclick = e => {
+  const b = e.target.closest('button[data-d]');
+  if (!b || b.disabled) return;
+  const [y, m, d] = b.dataset.d.split('-').map(Number);
+  selected = new Date(y, m - 1, d);
+  input.value = `${d} ${MONTHS[m - 1].slice(0, 3)} ${y}`;
+  cal.hidden = true; cal.classList.remove('shown');
+};
+document.addEventListener('click', e => { if (!cal.hidden && !cal.contains(e.target)) { cal.hidden = true; cal.classList.remove('shown'); } });
+document.getElementById('book').onclick = async () => {
+  const slot = document.querySelector('input[name=slot]:checked')?.value;
+  const err = document.getElementById('err');
+  if (!selected) return err.textContent = 'Choose a delivery date.';
+  if (!slot) return err.textContent = 'Choose a time slot.';
+  err.textContent = '';
+  await fetch('/api/booking/book', { method: 'POST', body: JSON.stringify({ date: iso(selected), slot }) });
+  document.getElementById('done').textContent = `Booked: ${input.value}, ${slot}.`;
+};
+fetch('/api/booking/posts').then(r => r.json()).then(b => { if (b.length) document.getElementById('done').textContent = `Current booking: ${b.at(-1).date}, ${b.at(-1).slot}.`; });
+</script></body></html>

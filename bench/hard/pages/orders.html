@@ -1,0 +1,33 @@
+<!doctype html><html><head><meta charset=utf-8><title>Orders - Shopdesk</title><link rel=stylesheet href=/site.css>
+<style>
+#list { position: relative; } .orow { position: absolute; left: 0; right: 0; height: 44px; display: grid; grid-template-columns: 1.2fr 1.2fr 1fr 1fr; align-items: center; border-bottom: 1px solid #e3e6ec; }
+.ohead { display: grid; grid-template-columns: 1.2fr 1.2fr 1fr 1fr; font-weight: 600; padding: 6px 0; border-bottom: 2px solid #c5cad6; }
+</style></head>
+<body><header>Shopdesk</header>
+<main><h1>Orders</h1><p>Sorted by order number, ascending.</p>
+  <div class=ohead role=row><span>Order</span><span>Customer</span><span>Status</span><span>Total</span></div>
+  <div id=list role=rowgroup><p>Loading orders…</p></div>
+</main>
+<script>
+// A virtualized list, like big web apps use: only the rows on or near the screen exist in the DOM; scrolling
+// swaps them. Text or element reads see ~30 rows, never the whole list.
+const ROW = 44, list = document.getElementById('list');
+let orders = [];
+function render() {
+  const top = list.getBoundingClientRect().top;
+  const first = Math.max(0, Math.floor(-top / ROW) - 5), last = Math.min(orders.length, Math.ceil((innerHeight - top) / ROW) + 5);
+  list.innerHTML = orders.slice(first, last).map((o, i) => `<div class=orow role=row style="top:${(first + i) * ROW}px">
+    <span><a href="/orders/view?id=${o.key}">Order #${o.id}</a></span><span>${o.customer}</span><span>${o.status}</span><span>${o.total}</span></div>`).join('');
+}
+(async () => {
+  for (let off = 0; ; off += 50) {
+    const r = await (await fetch(`/api/orders?offset=${off}&limit=50`)).json();
+    orders.push(...r.orders);
+    if (!r.orders.length || orders.length >= r.total) break;
+  }
+  list.style.height = orders.length * ROW + 'px';
+  render();
+  addEventListener('scroll', render, { passive: true });
+  addEventListener('resize', render);
+})();
+</script></body></html>

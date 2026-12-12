@@ -1,0 +1,27 @@
+[hidden] { display: none !important; }
+body { font: 15px/1.45 system-ui, sans-serif; margin: 0; color: #1d2330; background: #f6f7f9; }
+header { background: #23304a; color: #fff; padding: 12px 24px; font-weight: 600; }
+main { max-width: 760px; margin: 24px auto; background: #fff; padding: 24px 32px; border-radius: 8px; box-shadow: 0 1px 3px #0002; }
+button { font: inherit; padding: 6px 14px; border-radius: 6px; border: 1px solid #8a93a6; background: #fff; cursor: pointer; }
+button.primary { background: #2f5bd3; color: #fff; border-color: #2f5bd3; }
+input, select { font: inherit; padding: 5px 8px; border: 1px solid #8a93a6; border-radius: 6px; }
+table { border-collapse: collapse; width: 100%; } td, th { padding: 6px 8px; border-bottom: 1px solid #e3e6ec; text-align: left; }
+.row { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 10px 0; border-bottom: 1px solid #e3e6ec; }
+.error { color: #b3261e; font-size: 14px; }
+.splash { display: flex; flex-direction: column; align-items: center; justify-content: center; height: 90vh; color: #555; }
+.spinner { width: 28px; height: 28px; border: 3px solid #ccd; border-top-color: #2f5bd3; border-radius: 50%; animation: spin 1s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.switch { width: 44px; height: 24px; border-radius: 12px; background: #c5cad6; padding: 0; position: relative; }
+.switch[aria-checked=true] { background: #2f5bd3; }
+.switch::after { content: ''; position: absolute; top: 2px; left: 2px; width: 18px; height: 18px; border-radius: 50%; background: #fff; transition: left .2s; }
+.switch[aria-checked=true]::after { left: 22px; }
+/* Pop-ups fade and scale in over 300 ms and take no clicks until they have finished opening, like many UI kits. */
+.pop { position: absolute; background: #fff; border: 1px solid #c5cad6; border-radius: 8px; box-shadow: 0 6px 24px #0003; z-index: 10;
+  opacity: 0; transform: translateY(-10px) scale(.94); transition: opacity .3s ease, transform .3s ease; }
+.pop.shown { opacity: 1; transform: none; }
+.pop.opening { pointer-events: none; }
+[role=menuitemradio] { padding: 10px 16px 10px 36px; cursor: pointer; position: relative; white-space: nowrap; }
+[role=menuitemradio]:hover, [role=menuitemradio]:focus { background: #eef2fb; outline: none; }
+[role=menuitemradio][aria-checked=true]::before { content: '✓'; position: absolute; left: 14px; }
+.backdrop { position: fixed; inset: 0; background: #0005; display: flex; align-items: center; justify-content: center; z-index: 20; }
+.backdrop .pop { position: static; padding: 20px 24px; max-width: 420px; }

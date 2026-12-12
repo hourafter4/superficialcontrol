@@ -1,0 +1,64 @@
+<!doctype html><html><head><meta charset=utf-8><title>Create a workspace - Teamflow</title><link rel=stylesheet href=/site.css>
+<style>.step label { display: block; margin-top: 12px; } .crumbs span { margin-right: 12px; color: #888; } .crumbs .on { color: #1d2330; font-weight: 600; }</style></head>
+<body><header>Teamflow</header>
+<main><h1>Create a workspace</h1>
+  <p class=crumbs><span id=c1 class=on>1. Company</span><span id=c2>2. Plan</span><span id=c3>3. Review</span></p>
+  <section class=step id=s1>
+    <label>Company name <input id=company></label>
+    <label>Work email <input id=email type=text></label>
+    <label>Phone <input id=phone type=text></label>
+    <p class=error id=e1 role=alert></p>
+    <button id=n1 class=primary>Next</button>
+  </section>
+  <section class=step id=s2 hidden>
+    <fieldset><legend>Plan</legend>
+      <label><input type=radio name=plan value=starter> Starter · up to 3 seats</label>
+      <label><input type=radio name=plan value=team> Team · 12 EUR per seat</label>
+      <label><input type=radio name=plan value=enterprise> Enterprise · talk to sales</label></fieldset>
+    <label>Seats <input id=seats type=number min=1 value=1></label>
+    <p class=error id=e2 role=alert></p>
+    <button id=b2>Back</button> <button id=n2 class=primary>Next</button>
+  </section>
+  <section class=step id=s3 hidden>
+    <h2>Review</h2><dl id=summary></dl>
+    <label><input type=checkbox id=terms> I accept the terms of service</label>
+    <p class=error id=e3 role=alert></p>
+    <button id=b3>Back</button> <button id=finish class=primary>Create workspace</button>
+  </section>
+  <p id=done role=status></p>
+</main>
+<script>
+// Errors only show after pressing Next, as text under the step, like most real wizards.
+const $ = id => document.getElementById(id), val = id => $(id).value.trim();
+function go(n) { [1, 2, 3].forEach(i => { $('s' + i).hidden = i !== n; $('c' + i).className = i === n ? 'on' : ''; }); }
+$('n1').onclick = () => {
+  const e = [];
+  if (!val('company')) e.push('Enter the company name.');
+  if (!/^[^@\s]+@[^@\s]+\.[a-z]{2,}$/i.test(val('email'))) e.push('Enter a valid work email.');
+  else if (/@(gmail|yahoo|outlook|hotmail)\./i.test(val('email'))) e.push('Use your work email, not a personal one.');
+  if (!/^\+\d{1,3}( ?\d){6,14}$/.test(val('phone'))) e.push('Enter the phone number in international format: a + and the country code first, e.g. +44 20 7946 0000.');
+  $('e1').textContent = e.join(' ');
+  if (!e.length) go(2);
+};
+$('b2').onclick = () => go(1);
+$('n2').onclick = () => {
+  const plan = document.querySelector('input[name=plan]:checked')?.value, seats = Number($('seats').value);
+  let e = '';
+  if (!plan) e = 'Choose a plan.';
+  else if (plan === 'starter' && seats > 3) e = 'The Starter plan allows at most 3 seats.';
+  else if (plan === 'team' && seats < 5) e = 'The Team plan needs at least 5 seats.';
+  else if (!(seats >= 1)) e = 'Enter the number of seats.';
+  $('e2').textContent = e;
+  if (e) return;
+  $('summary').innerHTML = `<dt>Company</dt><dd>${val('company')}</dd><dt>Email</dt><dd>${val('email')}</dd><dt>Phone</dt><dd>${val('phone')}</dd><dt>Plan</dt><dd>${plan}, ${seats} seats</dd>`;
+  go(3);
+};
+$('b3').onclick = () => go(2);
+$('finish').onclick = async () => {
+  if (!$('terms').checked) return $('e3').textContent = 'Accept the terms of service to continue.';
+  $('e3').textContent = '';
+  const body = { company: val('company'), email: val('email'), phone: val('phone'), plan: document.querySelector('input[name=plan]:checked').value, seats: Number($('seats').value), terms: true };
+  await fetch('/api/signup/create', { method: 'POST', body: JSON.stringify(body) });
+  $('s3').hidden = true; $('done').textContent = `Workspace for ${body.company} created.`;
+};
+</script></body></html>

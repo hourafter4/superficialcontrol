@@ -1,0 +1,30 @@
+<!doctype html><html><head><meta charset=utf-8><title>Release notes - Acme Play Console</title><link rel=stylesheet href=/site.css></head>
+<body><header>Acme Play Console · Pocket Garden</header>
+<main><h1>Release notes</h1>
+  <p>Upload a plain-text file with the release notes for each release, then save.</p>
+  <section><h2>Release 4.2 (412) · in review</h2><p class=file id=f42>No file</p><button class=upl data-v=4.2>Upload</button></section>
+  <section><h2>Release 4.1 (409) · live</h2><p class=file id=f41>No file</p><button class=upl data-v=4.1>Upload</button></section>
+  <p style="margin-top:24px"><button id=save class=primary>Save</button> <span id=msg role=status></span></p>
+</main>
+<script>
+// Like many consoles, the Upload button builds a detached <input type=file> on click; there is no input in the page.
+const staged = {};
+document.querySelectorAll('.upl').forEach(b => b.onclick = () => {
+  const input = document.createElement('input');
+  input.type = 'file'; input.accept = '.txt,text/plain';
+  input.onchange = async () => {
+    const f = input.files[0]; if (!f) return;
+    staged[b.dataset.v] = { name: f.name, text: await f.text() };
+    document.getElementById('f' + b.dataset.v.replace('.', '')).textContent = `${f.name} (${f.size} bytes) · not saved`;
+  };
+  input.click();
+});
+document.getElementById('save').onclick = async () => {
+  await fetch('/api/upload/save', { method: 'POST', body: JSON.stringify(staged) });
+  document.getElementById('msg').textContent = Object.keys(staged).length ? 'Saved.' : 'Nothing to save.';
+  document.querySelectorAll('.file').forEach(p => p.textContent = p.textContent.replace(' · not saved', ' · saved'));
+};
+fetch('/api/upload/state').then(r => r.json()).then(s => {
+  for (const [v, f] of Object.entries(s)) document.getElementById('f' + v.replace('.', '')).textContent = `${f.name} · saved`;
+});
+</script></body></html>
