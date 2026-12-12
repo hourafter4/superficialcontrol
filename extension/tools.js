@@ -447,9 +447,14 @@ async function screenshot(tabId) {
   try {
     const m = await inPage(tabId, 'Page.getLayoutMetrics', {});
     const vv = m.cssVisualViewport;
+    // The clip is in the browser's own units, which are the CSS pixels times the page zoom (125% at 1.25), and the image comes out `scale` times as many pixels
+    // as the clip has, times the display's scale factor (2 on a Retina display). One image pixel per CSS pixel, as the reply says, is scale 1 / devicePixelRatio
+    // (the zoom times the display's factor, which the metrics give in the device pixels of the layout viewport). At zoom 1 on a 1x display all of it is 1.
+    const zoom = m.visualViewport?.zoom > 0 ? m.visualViewport.zoom : 1;
+    const dpr = m.layoutViewport?.clientWidth / m.cssLayoutViewport?.clientWidth;
     const { data } = await inPage(tabId, 'Page.captureScreenshot', {
       format: 'jpeg', quality: 60,
-      clip: { x: vv.pageX, y: vv.pageY, width: vv.clientWidth, height: vv.clientHeight, scale: 1 },
+      clip: { x: vv.pageX * zoom, y: vv.pageY * zoom, width: vv.clientWidth * zoom, height: vv.clientHeight * zoom, scale: dpr > 0 && Number.isFinite(dpr) ? 1 / dpr : 1 },
     });
     return { data, mimeType: 'image/jpeg', width: Math.round(vv.clientWidth), height: Math.round(vv.clientHeight) };
   } finally {
