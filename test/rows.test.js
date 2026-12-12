@@ -112,3 +112,19 @@ test('a cell or a text that the page does not show is not what a row says first'
   assert.deepEqual(labels('Message'), ['Mia', 'Ned'], 'a hidden text before the first one that is shown');
   assert.doesNotMatch(nav, /ID-9000|row-7|tooltip-/);
 });
+
+// Whether a row needs more than its first cell is decided for the row: the rows that repeat a first cell say more, and every other row keeps
+// the short label it had, so that one repeat neither turns every label into a long one nor changes every line of the next delta.
+test('only the rows whose first cell another row repeats carry the whole row; a row that appears later changes those two lines only', async () => {
+  const nav = text(await A.call('navigate', { url: `${base}/dups.html` }));
+  const labels = [...nav.matchAll(/button "Remove" \[ref_\d+\] \(row "([^"]*)"\)/g)].map(m => m[1]);
+  assert.equal(labels.length, 40);
+  assert.deepEqual(labels.slice(0, 5), ['User 1 user1@example.test Member', 'User 1 user2@example.test Member', 'User 3', 'User 4', 'User 5']);
+  assert.ok(nav.length < 2400, `the first reply is ${nav.length} characters`);
+  const out = text(await A.call('computer', { action: 'left_click', ref: ref(nav, /button "Invite another User 5"/) }));
+  assert.deepEqual(out.split('\n').filter(l => /^[+~-] /.test(l)).map(l => l.replace(/\[ref_\d+\]/, '[ref]')), [
+    '~ button "Remove" [ref] (row "User 5 user5@example.test Member")',
+    '+ button "Remove" [ref] (row "User 5 user41@example.test Member")',
+  ], out.slice(0, 600));
+  assert.ok(out.length < 700, `the delta is ${out.length} characters`);
+});

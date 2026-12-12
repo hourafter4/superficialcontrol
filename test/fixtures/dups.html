@@ -1,0 +1,10 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Duplicates</title>
+<style>body{font:16px system-ui;margin:20px}td,th{padding:2px 10px;text-align:left}</style></head>
+<body><h1>Users</h1><button id="add">Invite another User 5</button>
+<table><tbody id="rows"></tbody></table>
+<script>
+// Forty rows; the first two have the same first cell. The button adds a second "User 5".
+const row = (name, n) => `<tr><td>${name}</td><td>user${n}@example.test</td><td>Member</td><td><button>Remove</button></td></tr>`;
+rows.innerHTML = Array.from({ length: 40 }, (_, i) => row(i === 1 ? 'User 1' : `User ${i + 1}`, i + 1)).join('');
+add.onclick = () => rows.insertAdjacentHTML('beforeend', row('User 5', 41));
+</script></body></html>

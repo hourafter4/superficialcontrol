@@ -335,19 +335,21 @@
       walk(document.body || document.documentElement, 0);
       // Controls that share a role and a name (twelve "Remove" buttons) carry what their row says first (its first cell with text, in 40
       // characters), which is what tells the rows apart and does not change when a cell elsewhere in the row does: a clock in every row would
-      // otherwise turn each delta into the whole listing. Where those first cells do not tell the twins apart, the label is what the whole row
-      // says, in 60. A control that is in no row gets nothing more.
+      // otherwise turn each delta into the whole listing. A row whose first cell is the same as another twin's carries what the whole row says,
+      // in 60, and only that row: the others keep their short label, so that one repeat does not change every line. A control that is in no row
+      // gets nothing more.
       const groups = new Map();
       for (const t of twins) (groups.get(t.key) || groups.set(t.key, []).get(t.key)).push(t);
       for (const group of groups.values()) {
         if (group.length < 2) continue;
         const rows = group.map(t => ({ t, row: t.el.closest('tr,[role=row],li') }));
         const firsts = rows.map(({ t, row }) => row && clip(opening(row, t), 40));
-        const apart = firsts.every(Boolean) && new Set(firsts).size === firsts.length;
+        const same = new Map();
+        for (const f of firsts) same.set(f, (same.get(f) || 0) + 1);
         rows.forEach(({ t, row }, i) => {
           const all = row && norm(t.name ? norm(row.innerText).replace(t.name, ' ') : row.innerText);
           if (!all) return;
-          const label = apart ? firsts[i] : clip(all, 60);
+          const label = firsts[i] && same.get(firsts[i]) === 1 ? firsts[i] : clip(all, 60);
           if (label === all) known.add(all);                  // said here, all of it: not again as page text (what the label leaves out still is)
           const tail = ` (row ${JSON.stringify(label)})`; out[t.at] += tail; size += tail.length;
         });
