@@ -74,6 +74,16 @@ test('Enter accepts it: the page goes on, and the reply is what changed', async 
   assert.doesNotMatch(await left(), /Dana Whitfield dana@/);
 });
 
+test('a confirm that is answered after the 3 s that input is waited for is not reported as a page that has not taken the input', async () => {
+  const { A, remove } = await members('Dialog Slow');
+  await A.call('computer', { action: 'left_click', ref: remove('Dana Whitfield') });
+  await new Promise(r => setTimeout(r, 3500));          // a model takes its time
+  const out = await key(A, 'Enter');
+  assert.match(out, /^Pressed Enter: accepted the confirm\./);
+  assert.doesNotMatch(out, /has not taken the input|busy/);
+  assert.match(out, /^\+ status "Dana Whitfield was removed\."$/m);
+});
+
 test('Escape cancels it: the page goes on as if the user had said no', async () => {
   const { A, remove, left } = await members('Dialog Four');
   await A.call('computer', { action: 'left_click', ref: remove('Greg Olsen') });

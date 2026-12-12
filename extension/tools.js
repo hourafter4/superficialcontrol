@@ -57,7 +57,7 @@ function taken(tabId, p, type) {
       res();
     }, INPUT_WAIT);
   });
-  return orDialog(tabId, Promise.race([p, late]).finally(() => clearTimeout(timer)));
+  return orDialog(tabId, Promise.race([p, late])).finally(() => clearTimeout(timer));       // also when a dialog ends the wait: the page is not busy, it is asking
 }
 
 // ---------- dialogs ----------
