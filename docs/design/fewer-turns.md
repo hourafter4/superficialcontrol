@@ -26,6 +26,7 @@ next question before the model asks it.
 | Deltas, background tabs | (not laddered) | | | 13,957 |
 | Page said, honest errors, scroll to text | 62 | 486 | 2.43M | 14,239 |
 | Rows on identical controls, held confirm, refs per session, version skew | 64 | 449 | 2.18M | 14,175 |
+| The same, after two reviews of it (ref numbers a page cannot touch, row labels per row) | 64 | 462 | 2.25M | 14,175 |
 
 The two failures in the Task 6B row: Haiku declined a confirmation whose text clashed with the task's "do not
 publish anything", once it could see that text in the click reply. GLM removed the wrong member, two rows off, on a
@@ -42,7 +43,14 @@ changed whenever a cell in the row did; and gaps in the held dialogs, in text cl
 with a test that failed first. The tasks they touch (members, menu, billing), re-run at three repeats, passed 36 of 36 at 7.2
 calls an attempt (7.1 before the fixes), and no attempt removed the wrong member.
 
-A Haiku attempt costs about a quarter of a cent: 16 attempts went from $0.0475 to $0.0356.
+A second review, of those fixes, found them holding and added one Important and six Minor faults in the lines they changed, and a
+hole in older code: a page that printed `[ref_99999999999999999999]` set the counter of the session to that number, after which every
+ref of every tab was the same one. Refs are now read only from the lines of the listing the extension wrote, never from a page's own
+words. Those are fixed too, each with a test that failed first. The whole ladder after both rounds: 64 of 64 passed, 462 LLM calls
+(449 after the first build, 486 before it), 2.25M input tokens; the 13 calls between the last two are the spread of cells of two attempts,
+in tasks the fixes do not touch.
+
+A Haiku attempt costs about a quarter of a cent: 16 attempts went from $0.0475 to $0.0373 ($0.0356 after the first build).
 
 ### Background tabs (Chromium with the tab really hidden, not Playwright's emulated focus)
 
@@ -82,12 +90,14 @@ for the move and scrolls are done by script (with the scroll event sent by hand,
    over nodes, in shadow roots, frames and one huge element, and says when the text is there but hidden.
 6. **Right element, right tab, right question.**
    - Controls that share a role and name carry what their row says first: `button "Remove" [ref_8] (row "Dana Whitfield")`
-     (its first cell, 40 characters; the whole row where the first cells do not tell the rows apart). The rest of the row
-     stays in the page text, and a cell that ticks elsewhere in the row does not change the line.
+     (its first cell that the page shows, 40 characters; the whole row, 60, for a row whose first cell another row repeats).
+     The rest of the row stays in the page text, and a cell that ticks elsewhere in the row does not change the line.
    - `confirm()` and `prompt()` are held for the agent: the action that raised one ends at once with the question and
      the key that answers it, in a hidden tab too. Alerts are still accepted at once.
-   - A ref is issued once per session and belongs to one tab; one from another tab says which. Each read takes its numbers
-     from a range of its own, so two tabs read in the same turn cannot be given the same ones.
+   - A ref is issued once per session and belongs to one tab; one from another tab says which. Each read, and each lookup
+     by coordinates, takes its numbers from a range of its own, so two tabs read in the same turn cannot be given the same
+     ones. The numbers are read back only from the lines of the listing the extension wrote (not from names, values or page
+     text, which a page can fill with `[ref_N]`), and a page script that does not take the range is seeded once.
    - The bridge takes the slips models make (`click`, numeric refs, `value` or `key` for text) so they work with an older
      extension; an argument only a newer extension understands is refused with "reload the extension" instead of being
      ignored.

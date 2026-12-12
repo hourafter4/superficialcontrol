@@ -262,9 +262,9 @@ cut to the row's first cell. `read_page` straight after a navigate: 5 of 36 atte
 
 | finding | what it did | what changed |
 |---|---|---|
-| Critical: two tabs read in one turn (the calls run in parallel) were given the same ref numbers | 3 of 3 `read_page` pairs and 5 of 6 `navigate` pairs; a ref used without `tabId` then named an element in each tab and the click went to the current tab's (it pressed "Delete account") | each read takes a range of numbers from the session's counter before it asks the page (3000; 1 for a lookup by coordinates) and gives back what it did not use unless another range was taken meanwhile; a ref that two tabs were given (a page from before this numbers per tab) is refused without `tabId`, naming both |
+| Critical: two tabs read in one turn (the calls run in parallel) were given the same ref numbers | 3 of 3 `read_page` pairs and 5 of 6 `navigate` pairs; a ref used without `tabId` then named an element in each tab and the click went to the current tab's (it pressed "Delete account") | each read takes a range of numbers from the session's counter before it asks the page (3000; 1 for a lookup by coordinates, a full range since fix round 2) and gives back what it did not use unless another range was taken meanwhile; a ref that two tabs were given (a page from before this numbers per tab) is refused without `tabId`, naming both |
 | Critical: a row longer than its label was marked said | "no new or changed ... text" after every Role cell of a table changed | the row is said only when the label shows all of it |
-| Important: the label cost and its stability | 40 rows of the same button: 1,275 -> 3,356 characters in the first reply, and a "last seen" cell that ticks turned every delta into the whole listing (3,223 characters against 200) | the label is what the row says first (its first cell with text, 40 characters); the whole row where the first cells do not tell the twins apart |
+| Important: the label cost and its stability | 40 rows of the same button: 1,275 -> 3,356 characters in the first reply, and a "last seen" cell that ticks turned every delta into the whole listing (3,223 characters against 200) | the label is what the row says first (its first cell with text, 40 characters); the whole row where the first cells do not tell the twins apart (for each row since fix round 2) |
 | Important: a read that overlapped a confirm raised by a timer | 15 s, then "behind a dialog", though the extension knew | every call to the page races the dialog; the call ends with the question |
 | Important: the text of a script ("Row 300" in a JSON blob) | `scroll to_text` said "in the page but not shown" and did not scroll | the walker skips script, style, noscript, template, head, svg |
 | Important: text in shadow roots and same-origin frames | "no new or changed ... text" while it changed | counted as page text; no text claim next to a frame of another origin |
@@ -289,6 +289,62 @@ Not done, in the ledger: a dialog that was open before the debugger attached can
 rewritten with the same text every 500 ms is told in every reply; a table that rewrites its rows in place can have another
 person in the row by the time the model clicks (the label is read at read time); a `display:none` copy of the text still
 stops `to_text` when the real match is a virtualized row that is not drawn yet.
+
+After the second review of Task 6C (fix round 2), extension 8c743c8. A scoped review of fix round 1 found its seven fixes
+holding, and in the lines it changed one Important and six Minor faults, plus two in code it did not touch, one of them a security
+hole. Each was reproduced, fixed with a test that failed first, and committed on its own (e42d1c1..8c743c8):
+
+| finding | what it did | what changed |
+|---|---|---|
+| O1 (older code, Important): a page could set the session's ref counter | a page that printed `[ref_99999999999999999999]` in its text, a name or a field's value moved the counter to 1e20: every element of every later listing, in every tab of the session, was given the one number `ref_100000000000000000000`, and a click on any of them went to the last; with 22 digits no ref could be used at all until the session ended | a ref is read only where the extension writes one in a listing line (after the quoted name, so a name that says `[ref_9]` is skipped), only up to the page's own text, and a number of a billion or more never counts; the two attribute values a listing printed as the page wrote them (`aria-expanded`, `aria-level`) are cut to one short line, since a newline in one could write a listing line of its own |
+| N3: a good ref refused because another tab's page quotes it | a page with `button "Save" [ref_2]` in its text (these docs, an issue, a log) made `ref_2` of the tab you are on fail with "was given in tabs A and B": a lost turn | the same change |
+| N1 (Important): a row label could be text the page does not show | a hidden id column or a tooltip became `(row "ID-90001")`, a name the agent sees nowhere, in the one place that exists to tell identical buttons apart | the first cell and the first text must be visible |
+| N5: one repeated first cell sent every label to the whole row | 40 rows with two "User 1": 2,890 characters against 1,804; with a second "User 5" appearing later every line changed, so the reply to the click was the whole listing (2,953 characters) instead of two lines | decided per row: only a row whose first cell another twin has says the whole row (60 characters); the others keep their first cell |
+| N2: a lookup by coordinates reserved one number | the page numbers things the listing does not show (a status message), so the number it gave out could lie in the range a read of another tab took meanwhile: 11 of 12 rounds shared a number (the second layer refused the click) | a lookup takes a full range, as a read does, and gives back what it did not use |
+| N7: a page script from before the ranges numbered every new page from 1 | with the script on disk older than the service worker, a ref of the page left clicked "Delete account" where "Archive invoice" was meant | content.js says `floors`; `call()` seeds a script that does not, once, after injecting it (as 2813e1b did for every script) |
+| N4: "No dialog is showing" left the tab held | every later call returned the question, and Enter and Escape "could not answer", until the tab was closed | that message ends the hold: "The confirm was already closed: the page is not waiting on it any more" |
+| O2: a confirm that opens during a screenshot | the screenshot waited the 15 s limit and failed with "behind a dialog" | the screenshot races the dialog like every page script; the question is the reply |
+
+Not fixed, in the ledger: two answers in one turn (a `read_page` and an `Escape` sent together can answer a question whose line was built
+while the key was on its way; N6/M11), index and badge first cells giving weak labels (`(row "7")`: the ruling's trade), the injection
+and `file_upload`'s DOM calls not raced against a dialog, and a read that fails keeping its range of 3,000 numbers (refs jump, never repeat).
+
+Measured. Full suite 275 of 275 (266 before the round, 9 new tests), `bench/tokens.js` 27 calls and 14,175 characters (unchanged),
+the time of a navigate with its listing 376 ms median before and after (24 loads each; the extra call of N7 is not visible). Hybrids (the
+working tree's tests, 148 of them, against a mixed extension): the previous service worker with this content script fails only the 6 tests
+of what the service worker now does (O1, N3, N2, N4, O2); this service worker with the previous content script fails 5 (the two label
+tests and the page-writes-a-line test need the new content script; two more are the seed acting on a script that takes numbers but has
+no marker, which only commits between 322ee99 and 99585f6 have); with the content script from before 6C it fails 39, all of them tests of
+what that script lacks (row labels, the text claims, the ranges). The reviewer's repro for N7 (that old script, a ref of the page the tab
+has left): "Clicked button "Delete account"" with the previous service worker, "ref_2 is stale or not found" with this one (the new page is
+numbered 4, 5, 6).
+
+The focus ladder (`bench/results/hard-after-6c-fix2.json`: members, menu, billing, 2 repeats, four models): 23 of 24 passed, 174 LLM
+calls, 847 k input tokens; per attempt 7.25 calls and 35.3 k (fix 1: 7.22 and 34.6 k; the 6C run 7.4 and 36.7 k; 6B 7.8 and 38.6 k).
+The wrong-row removal stays at 0 (members 8 of 8, Dana Whitfield asked first in all). The one failure is Haiku `menu` #2, which
+cancelled the dialog after reading its paragraph ("changes ... are published automatically") against the task's "do not publish
+anything": the 6B failure of the same cell, a task wording that a model can read both ways (Haiku has passed `menu` in 15 of its 16
+attempts since 6B).
+
+The full ladder, end of the task (`bench/results/hard-after-6c-final.json`, 4 models x 8 tasks x 2, extension 8c743c8, the last commit that
+touches `extension/`):
+
+| | passed | LLM calls | input tokens | output tokens | Haiku, 16 attempts |
+|---|---|---|---|---|---|
+| 6B (6ab5b25) | 62/64 | 486 | 2.43 M | 56.1 k | $0.0411 |
+| 6C first build (2e3974f) | 64/64 | 449 | 2.18 M | 51.0 k | $0.0356 |
+| now (8c743c8) | 64/64 | 462 | 2.25 M | 51.9 k | $0.0373 |
+
+Per model, calls / input tokens, 6B -> 6C -> now: deepseek 118 / 441 k -> 124 / 459 k -> 121 / 446 k; haiku 96 / 934 k -> 86 / 817 k -> 87 /
+830 k; glm 112 / 364 k -> 107 / 343 k -> 114 / 375 k; qwen 160 / 688 k -> 132 / 561 k -> 140 / 599 k. Per task, calls over the four models,
+6B -> 6C -> now: splash 59 -> 49 -> 48, menu 57 -> 53 -> 50, booking 64 -> 60 -> 63, upload 55 -> 46 -> 50, orders 42 -> 41 -> 47,
+members 43 -> 40 -> 39, billing 87 -> 85 -> 85, signup 79 -> 75 -> 80. The 13 calls (+3%) over the first 6C build are the spread of
+eight cells of two attempts (the largest: glm `orders` #1 tried a URL it guessed, 9 calls against 5-6; each cell moves by 1-4 either way,
+and the tasks that moved are ones the fixes do not touch: no same-named controls, no dialog, one tab); an attempt of 7 calls has about 2
+calls of spread, which makes 16 calls the spread of 64 of them. Against 6B it is still 5% fewer calls and 7% fewer input tokens, with
+the wrong-row removal gone. Tool calls 421 -> 459 (`get_page_text` 17 -> 22, `read_page` 54 -> 47; `read_page` right after a navigate
+13 -> 12). No attempt met a new message of this round ("already closed" and "could not answer" appear in none of the 64); two glm
+`billing` attempts used a ref of the invoice list in the invoice's tab, as in the runs before ("ref_27 is from tab ...").
 
 ## Every failed attempt at baseline (all four on `menu`)
 
