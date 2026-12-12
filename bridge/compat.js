@@ -48,6 +48,7 @@ async function abilities(client) {
 // fix() and a refusal of what the extension on the other side does not understand: the arguments to send.
 export async function prepare(client, tool, args) {
   const a = fix(tool, args);
+  if (tool === 'computer' && a.action === 'key' && a.text == null) throw new Error('key needs text, e.g. {action: "key", text: "Escape"}');       // (an older extension ends in a TypeError)
   const need = [...new Set([...needs(tool, a), ...(tool === 'browser_batch' ? (a.actions ?? []).flatMap(i => needs(i?.tool, i?.args ?? {})) : [])])];
   if (need.length) {
     const have = await abilities(client);

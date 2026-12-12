@@ -40,7 +40,8 @@ const CASES = {
   async js_confirm() {
     const t = await open(`${T}/javascript_alerts`);
     const r = await click(t, /button "Click for JS Confirm"/);
-    expect(/confirm dialog appeared/.test(r), 'dialog not reported');
+    expect(/dialog confirm .* is open/.test(r), 'dialog not held for the agent');
+    await call('computer', { action: 'key', text: 'Enter' });
     expect(/You clicked: Ok/.test(await call('get_page_text')), 'confirm not accepted');
   },
   async new_window() {

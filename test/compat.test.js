@@ -69,6 +69,14 @@ test('an item of a batch that names a computer action as its tool is sent as the
   ]);
 });
 
+test('a key without text is told in one line by the bridge, as an older extension would end in a TypeError', async () => {
+  got = [];
+  const r = await call('computer', { action: 'key' });
+  assert.equal(r.isError, true);
+  assert.equal(r.content[0].text, 'key needs text, e.g. {action: "key", text: "Escape"}');
+  assert.deepEqual(sent(), [], 'nothing was sent');
+});
+
 test('an argument only a newer extension understands is not sent to one that does not say it has it; once it does, it is, and asked once', async () => {
   caps = null; got = [];
   const r = await call('computer', { action: 'scroll', to_text: 'Order #10237' });

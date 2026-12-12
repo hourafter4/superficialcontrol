@@ -134,3 +134,14 @@ test('after reads in parallel, numbers go on from the highest one given, and a r
   const next = text(await A.call('navigate', { url: `${base}/form.html?x`, tabId: t1 }));
   assert.equal(Math.min(...nums(next)), Math.max(...nums(again)) + 1, 'a read on its own gives the next number, with no gap');
 });
+
+test('a ref of a page that its tab has left is stale, not "from" that tab', async () => {
+  const A = agent('Refs Ten');
+  const [t1, t2] = await twoPages(A);
+  const a = text(await A.call('read_page', { tabId: t1 }));
+  await A.call('read_page', { tabId: t2 });
+  await A.call('navigate', { url: `${base}/form.html`, tabId: t1 });          // the first tab has another page now: its old refs are gone with the old page
+  await A.call('get_page_text', { tabId: t2 });                              // the second is the current tab
+  const msg = await fails(A.call('computer', { action: 'left_click', ref: ref(a, /button "Archive invoice"/) }));
+  assert.match(msg, /is stale or not found/, msg);
+});

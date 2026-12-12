@@ -140,7 +140,10 @@ chrome.debugger.onEvent.addListener((src, method, params) => {
   if (method === 'Page.windowOpen') opened.set(src.tabId, { at: Date.now(), url: params.url });
   if (method === 'Input.dragIntercepted') st.drag?.(params.data);
   if (method === 'Page.fileChooserOpened') st.chooser?.(params);
-  if (method === 'Page.frameStartedLoading' && params.frameId === st.mainFrame) { st.loading = true; held.delete(src.tabId); }
+  if (method === 'Page.frameStartedLoading' && params.frameId === st.mainFrame) {
+    st.loading = true; held.delete(src.tabId);
+    spaceOf.get(src.tabId)?.listed.delete(src.tabId);              // the refs of the page it leaves are gone with it: they are not "from" this tab any more
+  }
   if (method === 'Page.frameStoppedLoading' && params.frameId === st.mainFrame) {
     st.loading = false;
     drove.set(src.tabId, Date.now());          // a slow load ended just now: the page may still be rendering
@@ -611,8 +614,9 @@ export const tools = {
         const asked = held.get(tabId);
         if (asked) {                                          // only an answer got through (dispatchTool): Enter accepts, Escape cancels
           const accept = answerKey(a) === 'Enter';
+          const failed = await cdp(tabId, 'Page.handleJavaScriptDialog', { accept, ...(accept && asked.type === 'prompt' ? { promptText: asked.text } : {}) }).then(() => '', e => e.message);
+          if (failed) throw new Error(`could not answer the ${asked.type}: ${failed}`);       // (it stays held: it may well be open)
           held.delete(tabId);
-          await cdp(tabId, 'Page.handleJavaScriptDialog', { accept, ...(accept && asked.type === 'prompt' ? { promptText: asked.text } : {}) }).catch(() => {});
           drove.set(tabId, Date.now());
           await settle(tabId);
           out = `Pressed ${keys}: ${accept ? 'accepted' : 'cancelled'} the ${asked.type}. Page: ${await pageInfo(tabId)}`;

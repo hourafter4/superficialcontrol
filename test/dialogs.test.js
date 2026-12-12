@@ -153,6 +153,16 @@ test('a key answers the question the agent was shown, not a later one that it wa
   assert.match(await key(A, 'Escape'), /status "Kept"/);                      // now it has seen question 2: cancels it
 });
 
+test('an answer the browser does not take is reported, not called accepted', async () => {
+  const { A, remove } = await members('Dialog Failed');
+  await A.call('computer', { action: 'left_click', ref: remove('Dana Whitfield') });
+  const id = Number(text(await A.call('tabs_context', {})).match(/tabId=(\d+)/)[1]);
+  await sw.evaluate(t => chrome.debugger.detach({ tabId: t }), id);          // the debugger is gone: what Enter has to answer with
+  const [msg, ms] = await timed(A.call('computer', { action: 'key', text: 'Enter' }).then(() => 'did not fail', e => e.message));
+  assert.match(msg, /^could not answer the confirm: /, msg);
+  assert.ok(ms < 4000, `it took ${Math.round(ms)} ms`);
+});
+
 test('an alert is still accepted at once, and said', async () => {
   const A = agent('Dialog Nine');
   const nav = text(await A.call('navigate', { url: `${base}/extras.html` }));
