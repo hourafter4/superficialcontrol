@@ -190,7 +190,7 @@ async function requestUser(s, tabId, args) {
   ov(tabId, 'clearAsk');
   const t = await chrome.tabs.get(tabId);
   if (a.result === 'declined') return `The user declined ("${a.why}"). Don't retry this; tell the user what you couldn't do.`;
-  return `The user is done ("${a.why}"). Page now: ${t.title} — ${t.url}\n${await dispatch(s, 'read_page', { tabId }).catch(() => '')}`;
+  return `The user is done ("${a.why}"). Page now: ${t.title} — ${t.url}\n${await dispatch(s, 'read_page', { tabId, full: true }).catch(() => '')}`;
 }
 
 // ---------- site permissions ----------
@@ -339,7 +339,8 @@ const CHANGES_PAGE = new Set(['left_click', 'double_click', 'triple_click', 'key
 async function withPage(s, tool, args, r) {
   const changes = tool === 'navigate' || tool === 'browser_batch' || (tool === 'computer' && CHANGES_PAGE.has(args.action));
   if (!changes || typeof r !== 'string' || busy(args.tabId ?? s.tabId)) return r;
-  try { return `${r}\n\nPage now:\n${await dispatch(s, 'read_page', { tabId: args.tabId, filter: 'viewport' })}`; } catch { return r; }
+  // After navigate, everything near the viewport; after any other action, only what is new or changed since the agent last saw the page.
+  try { return `${r}\n\n${await dispatch(s, 'read_page', { tabId: args.tabId, filter: 'viewport', now: true, full: tool === 'navigate' })}`; } catch { return r; }
 }
 
 const toContent = r => typeof r === 'string'

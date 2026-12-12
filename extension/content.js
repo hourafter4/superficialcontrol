@@ -157,11 +157,30 @@
     });
   }
 
+  // What the agent has been shown in this document, by ref (an element keeps its ref for the life of the page): so what
+  // it is shown after an action can leave out what it already has. A new document starts with nothing shown.
+  const listed = new Map();      // ref -> the line it was last listed with
+  let lastRead = null;           // { filter, text } of the last whole listing it was given
+
+  // A ref the agent was shown that can no longer be used: removed from the page, or hidden. One that merely
+  // scrolled out of view is still there.
+  const gone = ref => {
+    const e = byRef.get(ref)?.deref();
+    return !e || !e.isConnected || !visible(e);
+  };
+
+  const NEW_OR_CHANGED = "Page now: only what's new or changed since you last saw this page (earlier refs still valid):";
+  const NOTHING_NEW = 'Page now: no new or changed elements.';
+
   // filter: 'interactive' (controls + headings), 'all' (+ structure), 'viewport' (interactive, on or near screen only)
-  async function readPage(filter = 'interactive', maxChars = 40000, sinceInput) {
+  // mode: 'full' (default, and all an older service worker asks for) lists everything. 'read' does too, unless it is
+  // exactly what the last whole listing said. 'delta' answers {delta} with only what is new or changed since the agent
+  // last saw the page ("+" new, "~" changed, "-" gone), unless that would not be shorter than the whole listing.
+  async function readPage(filter = 'interactive', maxChars = 40000, sinceInput, mode = 'full') {
     await quiet(sinceInput);
     const near = filter === 'viewport';
-    const out = [];
+    const out = [], ids = [];    // the listing, and the ref each line is about (null for one that has none)
+    const add = (line, ref = null) => { out.push(line); ids.push(ref); };
     let size = 0, truncated = false;
     const walk = (root, depth) => {
       for (const el of root.children) {
@@ -174,11 +193,12 @@
         if (r && (INTERACTIVE.has(r) || r === 'heading' || (filter === 'all' && LANDMARK.has(r))) && visible(el) && (!near || onScreen(el))) {
           const n = name(el, r);
           const st = state(el, r);
+          const ref = refFor(el);
           const line = '  '.repeat(filter === 'all' ? depth : 0) +
-            `${r}${n ? ' ' + JSON.stringify(n) : ''} [${refFor(el)}]${st ? ' ' + st : ''}`;
+            `${r}${n ? ' ' + JSON.stringify(n) : ''} [${ref}]${st ? ' ' + st : ''}`;
           size += line.length + 1;
           if (size > maxChars) { truncated = true; return; }
-          out.push(line);
+          add(line, ref);
           shown = true;
         }
         // Don't descend into interactive leaves (a button's inner spans add nothing).
@@ -192,7 +212,7 @@
           else {
             const b = frameOffset(el);
             const line = `iframe (cross-origin, not readable: use a screenshot and coordinates) at x=${Math.round(b.x)} y=${Math.round(b.y)} w=${Math.round(el.offsetWidth)} h=${Math.round(el.offsetHeight)}`;
-            size += line.length + 1; out.push(line);
+            size += line.length + 1; add(line);
           }
         }
       }
@@ -206,19 +226,41 @@
       await quiet(0, 150, Math.max(0, until - performance.now()));
       walk(document.body || document.documentElement, 0);
     }
-    if (truncated) out.push(`… truncated at ${maxChars} chars; use get_page_text or scroll`);
+    const notes = [];
+    if (truncated) notes.push(`… truncated at ${maxChars} chars; use get_page_text or scroll`);
     const head = `${document.title} ${(document.body?.innerText || '').slice(0, 600)}`;
     if (/just a moment|checking your browser|verify (that )?you are (a )?human|are you a robot|attention required|captcha/i.test(head)) {
-      out.push('(This looks like a bot-check / CAPTCHA page. Waiting rarely clears it: tell the user the site is blocking automated access, or call request_user with kind "captcha" so they can solve it.)');
+      notes.push('(This looks like a bot-check / CAPTCHA page. Waiting rarely clears it: tell the user the site is blocking automated access, or call request_user with kind "captcha" so they can solve it.)');
     }
     if (document.querySelector('input[type=password]')) {
-      out.push('(This page asks for a password. Only use credentials the user gave you; otherwise call request_user with kind "login" so the user signs in.)');
+      notes.push('(This page asks for a password. Only use credentials the user gave you; otherwise call request_user with kind "login" so the user signs in.)');
     }
     if (near && document.documentElement.scrollHeight > innerHeight * 1.5) {
       const pct = Math.round(100 * (scrollY + innerHeight) / document.documentElement.scrollHeight);
-      out.push(`(showing elements near the viewport, ${Math.min(100, pct)}% of page scrolled; read_page lists everything)`);
+      notes.push(`(showing elements near the viewport, ${Math.min(100, pct)}% of page scrolled; read_page lists everything)`);
     }
-    return out.join('\n');
+
+    // Compare with what the agent has been shown, then count the whole listing as shown whatever the mode. A line with
+    // no ref (an iframe notice) carries its position, so it is always new.
+    const changes = [];
+    out.forEach((line, i) => {
+      const was = ids[i] && listed.get(ids[i]), now = line.trimStart();    // 'all' indents lines; the same element is the same line
+      if (was !== now) changes.push((was ? '~ ' : '+ ') + line);
+      if (ids[i]) listed.set(ids[i], now);
+    });
+    const here = new Set(ids);
+    for (const [ref, line] of listed) if (!here.has(ref) && gone(ref)) { changes.push('- ' + line); listed.delete(ref); }
+
+    const text = [...out, ...notes].join('\n');
+    if (mode === 'delta') {
+      const diff = changes.length ? [NEW_OR_CHANGED, ...changes] : [NOTHING_NEW];
+      if (diff.join('\n').length < out.join('\n').length) return { delta: [...diff, ...notes].join('\n') };
+    }
+    if (mode === 'read' && out.length && lastRead?.filter === filter && lastRead.text === text) {
+      return `Unchanged since your last read_page (${out.length} elements; refs still valid). Pass full: true to list everything again.`;
+    }
+    lastRead = { filter, text };
+    return text;
   }
 
   function el(ref) {

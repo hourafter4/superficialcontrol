@@ -1,7 +1,7 @@
 // Unit tests for the command language and the streaming agent loop (no browser).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseLine, lineSplitter, runAgent } from '../extension/agent.js';
+import { parseLine, lineSplitter, runAgent, observePage } from '../extension/agent.js';
 
 test('parses each command', () => {
   assert.deepEqual(parseLine('N example.com').args, { url: 'example.com' });
@@ -116,4 +116,11 @@ test('stopping skips the commands that have not started yet; the one in flight f
   await assert.rejects(run, /stopped/);
   assert.deepEqual(ran, ['ref_1']);
   assert.deepEqual(results, ['C ref_1'], 'the command that was already running reports its result');
+});
+
+// Its model sees only the latest listing and has no way to ask again, so the built-in agent is never told "unchanged".
+test('the built-in agent always reads the whole page', async () => {
+  const asked = [];
+  await observePage(async (tool, args) => { asked.push([tool, args]); return tool === 'read_page' ? 'button "Go" [ref_1]' : ''; });
+  assert.deepEqual(asked[0], ['read_page', { full: true }]);
 });

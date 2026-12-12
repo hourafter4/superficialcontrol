@@ -60,13 +60,14 @@ try {
 
   await open('form.html');                                   // the first call opens this session's tab
   await measure('tabs_context', 'tabs_context');
-  await measure('read_page interactive', 'read_page', { filter: 'interactive' });
+  // full: a repeated read of an unchanged page answers "unchanged", and it is the whole read that is timed here.
+  await measure('read_page interactive', 'read_page', { filter: 'interactive', full: true });
   await open('big.html');
-  await measure('read_page interactive', 'read_page', { filter: 'interactive' });
-  await measure('read_page viewport', 'read_page', { filter: 'viewport' });
+  await measure('read_page interactive', 'read_page', { filter: 'interactive', full: true });
+  await measure('read_page viewport', 'read_page', { filter: 'viewport', full: true });
   await measure('get_page_text', 'get_page_text');
   // The click needs a button that does not navigate. form.html's only button submits the form, so it goes to a row button of big.html.
-  const ref = text(await call('read_page', { filter: 'viewport' })).match(/^button .*\[(ref_\d+)\]/m)?.[1];
+  const ref = text(await call('read_page', { filter: 'viewport', full: true })).match(/^button .*\[(ref_\d+)\]/m)?.[1];
   if (!ref) throw new Error('no button in the viewport listing of big.html');
   await measure('computer left_click (button)', 'computer', { action: 'left_click', ref });
   await open('form.html');

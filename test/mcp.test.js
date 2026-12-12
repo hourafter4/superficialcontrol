@@ -28,6 +28,11 @@ test('lists the tool contract', async () => {
     ['browser_batch', 'computer', 'file_upload', 'form_input', 'get_page_text', 'navigate', 'read_page', 'request_user', 'tabs_close', 'tabs_context', 'tabs_create']);
 });
 
+test('read_page takes full: true, to list everything again when nothing changed', async () => {
+  const { tools } = await client.listTools();
+  assert.equal(tools.find(t => t.name === 'read_page').inputSchema.properties.full.type, 'boolean');
+});
+
 test('calls through to the browser; errors come back as isError', async () => {
   const r = await client.callTool({ name: 'navigate', arguments: { url: `${base}/list.html` } });
   assert.match(r.content[0].text, /Catalogue/);

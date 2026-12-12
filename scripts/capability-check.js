@@ -7,7 +7,7 @@ import { BrowserClient } from '../bridge/client.js';
 const T = 'https://the-internet.herokuapp.com';
 const b = new BrowserClient('capability-check', process.env.SC_SESSION || 'capability');
 const txt = c => c.filter(x => x.type === 'text').map(x => x.text).join('\n');
-const call = async (tool, args = {}) => txt(await b.call(tool, args));
+const call = async (tool, args = {}) => txt(await b.call(tool, tool === 'read_page' ? { full: true, ...args } : args));   // full: it re-reads pages it has seen, and "unchanged" would hide the listing
 const ref = (tree, re) => {
   const line = tree.split('\n').find(l => /\[ref_\d+\]/.test(l) && re.test(l));
   if (!line) throw new Error(`no element matching ${re}`);

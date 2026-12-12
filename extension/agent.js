@@ -131,7 +131,7 @@ export async function* streamText(cfg, system, messages, signal, usage = {}) {
 // controls (a confirmation or result page), because answers usually live in text, not in controls.
 export async function observePage(call) {
   let listing;
-  try { listing = await call('read_page', {}); } catch (e) { return `(could not read page: ${e.message})`; }
+  try { listing = await call('read_page', { full: true }); } catch (e) { return `(could not read page: ${e.message})`; }
   const controls = listing.split('\n').filter(l => /\[ref_\d+\]/.test(l)).length;
   if (controls >= 15) return listing;
   try {

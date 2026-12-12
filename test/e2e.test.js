@@ -38,7 +38,7 @@ test('navigate + read_page returns refs with labels and state', async () => {
 });
 
 test('browser_batch fills and submits a form with trusted input', async () => {
-  const tree = text(await A.call('read_page', {}));
+  const tree = text(await A.call('read_page', { full: true }));    // the last test read this page: without full, "unchanged"
   const out = text(await A.call('browser_batch', { actions: [
     { tool: 'computer', args: { action: 'type', ref: ref(tree, /textbox "Name"/), text: 'Ada Lovelace' } },
     { tool: 'computer', args: { action: 'type', ref: ref(tree, /textbox "Email"/), text: 'ada@example.com' } },

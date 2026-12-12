@@ -1,0 +1,19 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Preferences</title>
+<style>body{font:16px system-ui;margin:40px}[hidden]{display:none}</style></head>
+<body><h1>Preferences</h1>
+<!-- Things that change in place (a checkbox, a disclosure, a menu) and a list that is redrawn, among links that stay put:
+     what an agent is shown after each action. -->
+<label><input type="checkbox" id="sub"> Subscribe</label>
+<button id="more" aria-expanded="false">Show more</button> <button id="menuBtn" aria-haspopup="menu" aria-expanded="false">Menu</button>
+<button id="redraw">Redraw links</button>
+<div id="extra" hidden><a href="/item.html?i=A">Extra A</a> <a href="/item.html?i=B">Extra B</a></div>
+<div id="menu" role="menu" hidden><div role="menuitem" tabindex="-1">Rename</div><div role="menuitem" tabindex="-1">Delete</div></div>
+<ul id="links"></ul>
+<script>
+const draw = () => { links.innerHTML = [1, 2, 3, 4, 5, 6, 7, 8].map(n => `<li><a href="/item.html?i=Link${n}">Link ${n}</a></li>`).join(''); };
+draw();
+more.onclick = () => { extra.hidden = !extra.hidden; more.setAttribute('aria-expanded', String(!extra.hidden)); };
+menuBtn.onclick = () => { menu.hidden = !menu.hidden; menuBtn.setAttribute('aria-expanded', String(!menu.hidden)); };
+for (const item of menu.children) item.onclick = () => { menu.hidden = true; menuBtn.setAttribute('aria-expanded', 'false'); };
+redraw.onclick = draw;
+</script></body></html>

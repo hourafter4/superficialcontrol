@@ -28,15 +28,15 @@ const TOOLS = {
     inputSchema: { url: z.string(), tabId, foreground, ...about },
   },
   read_page: {
-    description: 'Read the page as an accessibility tree, one element per line: role "name" [ref_N] state. Use the ref_N handles with computer/form_input. Refs stay valid until the page navigates. filter "interactive" (default) lists controls and headings; "all" adds structure (lists, tables, landmarks).',
-    inputSchema: { filter: z.enum(['interactive', 'all']).optional(), tabId },
+    description: 'Read the page as an accessibility tree, one element per line: role "name" [ref_N] state. Use the ref_N handles with computer/form_input. Refs stay valid until the page navigates. filter "interactive" (default) lists controls and headings; "all" adds structure (lists, tables, landmarks). If nothing changed since your last read_page it says so instead of repeating the listing; pass full: true to list everything again, e.g. when you no longer have the earlier listing.',
+    inputSchema: { filter: z.enum(['interactive', 'all']).optional(), full: z.boolean().optional().describe('List everything even if nothing changed since your last read_page'), tabId },
   },
   get_page_text: {
     description: 'Visible text of the page (main/article if present). Use for reading content; use read_page to find things to click.',
     inputSchema: { tabId },
   },
   computer: {
-    description: 'Mouse and keyboard with real (trusted) input. Target with ref (preferred, from read_page) or coordinate [x,y] in screenshot pixels. Actions: left_click, double_click, triple_click, right_click, hover, left_click_drag (from start_ref or start_coordinate to ref or coordinate), type (text; with ref it clicks first, clear:true replaces existing value), key (text like "Enter", "Tab", "ctrl+a"; space-separated for a sequence), scroll (scroll_direction up/down/left/right, scroll_amount in notches), wait (duration seconds), screenshot. Clicks, keys and scrolls return the elements now near the viewport, so you rarely need read_page after them.',
+    description: 'Mouse and keyboard with real (trusted) input. Target with ref (preferred, from read_page) or coordinate [x,y] in screenshot pixels. Actions: left_click, double_click, triple_click, right_click, hover, left_click_drag (from start_ref or start_coordinate to ref or coordinate), type (text; with ref it clicks first, clear:true replaces existing value), key (text like "Enter", "Tab", "ctrl+a"; space-separated for a sequence), scroll (scroll_direction up/down/left/right, scroll_amount in notches), wait (duration seconds), screenshot. Clicks, keys and scrolls return only what is new or changed near the viewport since you last saw the page ("+" new, "~" changed, "-" gone; refs you were shown earlier stay valid unless gone), so you rarely need read_page after them.',
     inputSchema: {
       action: z.enum(ACTIONS),
       ref: z.string().optional(),
@@ -60,7 +60,7 @@ const TOOLS = {
     inputSchema: { ref: z.string(), value: z.union([z.string(), z.boolean(), z.number()]), tabId },
   },
   browser_batch: {
-    description: 'Run several actions in order in ONE call. Use it whenever you already know the next steps (e.g. fill several fields then click submit), which saves a model round trip per action. Stops at the first failure and reports which actions ran. Each item: {tool: "computer", args: {action: "left_click", ref: "ref_3"}} (the args may also be written inline: {tool: "computer", action: "left_click", ref: "ref_3"}). The updated page listing is returned after the last action.',
+    description: 'Run several actions in order in ONE call. Use it whenever you already know the next steps (e.g. fill several fields then click submit), which saves a model round trip per action. Stops at the first failure and reports which actions ran. Each item: {tool: "computer", args: {action: "left_click", ref: "ref_3"}} (the args may also be written inline: {tool: "computer", action: "left_click", ref: "ref_3"}). What is new or changed on the page is returned after the last action.',
     inputSchema: {
       actions: z.array(z.object({
         tool: z.enum(['navigate', 'read_page', 'get_page_text', 'computer', 'form_input', 'file_upload']),
