@@ -1,0 +1,12 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Late</title></head>
+<body style="font:16px system-ui;margin:40px"><h1>Late confirm</h1>
+<button id="go">Start</button> <button id="other">Other</button>
+<p id="progress"></p><p id="result" role="status"></p>
+<script>
+go.onclick = () => {
+  let n = 0;
+  const t = setInterval(() => { progress.textContent = 'Working ' + ++n; }, 50);
+  setTimeout(() => { result.textContent = confirm('Delete everything now?') ? 'Deleted.' : 'Kept.'; }, 2500);
+  setTimeout(() => { clearInterval(t); progress.textContent = ''; }, 3200);
+};
+</script></body></html>

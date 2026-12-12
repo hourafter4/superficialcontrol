@@ -175,3 +175,16 @@ test('a question the page asks after the click returned ends the listing that fo
   assert.match(answer, /^status "Archived\."$/m);
   assert.match(answer, /^heading "Files" \[ref_\d+\]/m, 'the listing the dialog interrupted was never seen: whole, not what changed');
 });
+
+// The model's own read is the call most likely to be in flight when a timer or a fetch raises a confirm: the page is blocked on it and
+// cannot answer, so the read ends with the question instead of waiting for the page's 15 s limit.
+test('a read the model makes while a timer raises a confirm answers with the question at once, and the next one is a whole listing', async () => {
+  const A = agent('Dialog Overlap');
+  const nav = text(await A.call('navigate', { url: `${base}/timer-confirm.html` }));
+  await A.call('computer', { action: 'left_click', ref: ref(nav, /button "Start"/) });
+  const [out, ms] = await timed(A.call('read_page', {}).then(text));        // the click has returned, the page is still changing, the question comes at 2.5 s
+  assert.ok(ms < 6000, `the read took ${Math.round(ms)} ms`);
+  assert.match(out, /^dialog confirm "Delete everything now\?" is open: /);
+  assert.match(await key(A, 'Escape'), /^Pressed Escape: cancelled the confirm\./);
+  assert.match(text(await A.call('read_page', {})), /^Late — http\S* ?\S*\n?[^]*heading "Late confirm"/, 'a listing the model never saw is not "unchanged"');
+});

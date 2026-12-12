@@ -85,6 +85,11 @@ export const answers = (name, a, d) => name === 'computer' && (actionOf(a) === '
 export async function release(tabId) {
   if (held.delete(tabId)) await cdp(tabId, 'Page.handleJavaScriptDialog', { accept: false }).catch(() => {});
 }
+// A call to the page that ends because the page opened a confirm or a prompt: it is blocked on it and cannot answer. The message is the dialog.
+export class DialogOpen extends Error {}
+// Tabs whose last listing was asked for and never delivered, because the page opened a dialog meanwhile: the page counts it as shown when it
+// goes on, so the next one is a whole listing.
+const unseen = new Set();
 // A wait on the page ends when the page opens a confirm or a prompt: it is blocked on it, and nothing will come until it is answered.
 export function orDialog(tabId, p) {
   let off;
@@ -96,7 +101,7 @@ export function orDialog(tabId, p) {
 }
 
 chrome.debugger.onDetach.addListener(src => { attached.delete(src.tabId); held.delete(src.tabId); });
-chrome.tabs.onRemoved.addListener(id => { held.delete(id); watching.delete(id); attached.delete(id); lastPos.delete(id); spaceOf.get(id)?.listed.delete(id); spaceOf.delete(id); notes.delete(id); opened.delete(id); drove.delete(id); told.delete(id); });
+chrome.tabs.onRemoved.addListener(id => { held.delete(id); watching.delete(id); unseen.delete(id); attached.delete(id); lastPos.delete(id); spaceOf.get(id)?.listed.delete(id); spaceOf.delete(id); notes.delete(id); opened.delete(id); drove.delete(id); told.delete(id); });
 // Notes for the next tool result in a tab (dialogs handled, popups opened, ...).
 export const notes = new Map();   // tabId -> string[]
 export function note(tabId, msg) { (notes.get(tabId) || notes.set(tabId, []).get(tabId)).push(msg); }
@@ -162,7 +167,7 @@ async function settle(tabId, startWait = 120, cap = 10000) {
 // Run a function from content.js in the tab's isolated world, injecting it first if needed.
 export async function call(tabId, path, args = []) {
   const run = async () => {
-    const [res] = await inTime(chrome.scripting.executeScript({
+    const got = await orDialog(tabId, inTime(chrome.scripting.executeScript({
       target: { tabId },
       func: async (path, args) => {
         if (!window.__sc) return { missing: true };
@@ -171,8 +176,14 @@ export async function call(tabId, path, args = []) {
         try { return { ok: true, value: await fn(...args) }; } catch (e) { return { ok: false, error: e.message }; }
       },
       args: [path, args],
-    }));
-    return res?.result;
+    })));
+    if (got === undefined) {                                 // the page opened a confirm or a prompt meanwhile, and will not answer before it is
+      const d = held.get(tabId);
+      if (!d) return run();                                  // (and it has been answered since: ask again)
+      if (path === 'readPage') unseen.add(tabId);
+      throw new DialogOpen(dialogLine(d));
+    }
+    return got[0]?.result;
   };
   let r = await run();
   if (r?.missing) {
@@ -466,7 +477,8 @@ export const tools = {
   // since its last call.
   async read_page(tabId, a, s) {
     await begin(tabId, s, 'Reading page');
-    const mode = a.full ? 'full' : a.now ? 'delta' : 'read';
+    const redo = unseen.delete(tabId);                // a listing that was never delivered: the page counts it as shown, this one is whole
+    const mode = a.full || redo ? 'full' : a.now ? 'delta' : 'read';
     // 40000 is readPage's own default size; the time since the last input, the mode, when we stop waiting, whether this is the listing
     // that follows an action (it adds the page's text) and the next ref number of the session go after it, so an older content.js ignores
     // them (and answers with the whole listing, which is read as one).
