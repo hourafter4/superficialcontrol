@@ -167,15 +167,16 @@ click, key, form_input or batch (`get_page_text`, `read_page` or a screenshot; c
 | 6C (2e3974f) | 28/28 (20 here + the 8 of the ladder) | 0 | 5.4 / 4.0 / 4.0 / 6.6 |
 | 6C after the last fix (7b60671, `hard-after-task6c-members.json`) | 20/20 | 0 | 5.2 / 4.2 / 4.2 / 6.6 |
 
-What the model sees now: the navigate reply has `button "Remove" [ref_8] (row "Dana Whitfield dana.whitfield@acme.test
-Editor")` for each of the twelve, so it clicks the button of the row it means; the click returns `dialog confirm "Remove
+What the model saw then (the first build; the label is shorter since the review, see "After the review of Task 6C" below):
+the navigate reply had `button "Remove" [ref_8] (row "Dana Whitfield dana.whitfield@acme.test Editor")` for each of the
+twelve, so it clicked the button of the row it meant; the click returns `dialog confirm "Remove
 Dana Whitfield from the team? They lose access immediately." is open: computer {action:"key", text:"Enter"} accepts,
 "Escape" cancels`; and the page's question is read before it is answered. In all 28 attempts of the first two rows the answer was Enter (or
 Return); none declined. Three attempts made one call in between (`read_page` twice, a screenshot once: each came back
 with the same dialog line at once). The confirm costs one call (Enter), and members still went from 5.4 calls per
 attempt (6B ladder, n=8) to 5.0 (focus, n=20): glm, the model that miscounted, 6.5 -> 4.0; qwen 6.0 -> 6.6 (it read
-the page right after navigating in 4 of its 7 attempts). The row text adds about 12 characters to the whole members navigate reply (1099 ->
-1111), because what a row says is no longer said again as page text. One flaw showed in the focus run: in the 3 attempts
+the page right after navigating in 4 of its 7 attempts). That build added about 12 characters to the whole members navigate reply (1099 ->
+1111), because what a row said was no longer said again as page text. One flaw showed in the focus run: in the 3 attempts
 that made a call between the click and Enter (over 3 s), the reply to Enter said "The page has not taken the input
 after 3 s: it is busy": the click's input timer was still running. Fixed in 7b60671; the last row has none of it.
 
@@ -183,8 +184,8 @@ after 3 s: it is busy": the click's input timer was still running. Fixed in 7b60
 billing 10.9 -> 9.9, all 40 attempts passed. The two 6B failures do not recur: Haiku `menu` (5/5 here) and glm `members`.
 
 What changed in the tools (Task 6C), each from something the 6B ladder or its review showed:
-- **Same-named controls carry their row** (nearest tr, [role=row] or li, minus the control's own name, 60 characters).
-  The row is part of the line, so a changed row is `~`.
+- **Same-named controls carry their row** (first build: nearest tr, [role=row] or li, minus the control's own name, 60
+  characters, so a changed row was `~`; after the review: what the row says first, 40 characters, below).
 - **`confirm()` and `prompt()` are held**, not accepted for the agent. The action that raised one ends at once, every call
   on the tab says the same until Enter or Escape answers, `type` sets a prompt's text, a batch stops at the step that
   raised it, a dialog opened late (a timer, a fetch) by a page that is still being listed ends that listing too (it
@@ -193,7 +194,8 @@ What changed in the tools (Task 6C), each from something the 6B ladder or its re
   the dialog event arrives 19-90 ms after the call in a hidden tab as in a visible one and the page stays blocked
   until `Page.handleJavaScriptDialog`; with the real extension in such a tab the click returns in 0.2 s, a read while
   the dialog is open in 2 ms, Enter in 0.8 s, and the late confirm in 1.0 s (Enter 2.0 s, whole listing).
-- **Refs name one element in one tab.** One counter per session; a ref from another tab of the session is refused with
+- **Refs name one element in one tab.** One counter per session (after the review each read takes a range of numbers of
+  its own: two tabs read in the same turn were given the same numbers); a ref from another tab of the session is refused with
   `ref_17 is from tab 1729797321 ("Billing - Acme Console"), not this call's tab 1729797322 ("INV-2207 - Acme Console", a link
   opened it). Pass tabId: 1729797321 to use it there, or read_page to list this tab's refs.` In the ladder 6 attempts
   (glm 4, deepseek, qwen) used a ref of the invoice list in the invoice's tab, as in 6B (where it was "stale or not
@@ -241,6 +243,52 @@ New slips in these runs, each one call: `browser_batch` items without `tool` (de
 `{"action":"left_click","ref":"ref_56"}` or `tool` written beside `actions`; the schema error "expected string, received
 undefined at actions[0].tool" says where but not what to do); `tabId: 1` (glm, invented, "tab 1 is not in this session; call
 tabs_context"); a stale ref after a click that navigated (haiku, glm and qwen on `billing`: 5 of 124 attempts).
+
+After the review of Task 6C (fix round 1), extension bceeb68. A review of the 6C work found two Critical and five Important
+faults; each was reproduced, fixed with a test that failed first, and committed on its own (322ee99..bceeb68).
+`bench/results/hard-after-6c-fix1.json` is `members`, `menu` and `billing` at 3 repeats on the four models: the tasks the
+fixes touch (the other five have no same-named controls, no dialog and one tab):
+
+| task | deepseek-v4.1-flash | haiku | glm-5.3-flash | qwen3.8-flash |
+|---|---|---|---|---|
+| members | PPP (5/5/5) | PPP (4/4/4) | PPP (4/4/4) | PPP (6/9/5) |
+| menu | PPP (6/7/6) | PPP (6/5/5) | PPP (5/5/6) | PPP (8/10/6) |
+| billing | PPP (11/12/13) | PPP (6/6/7) | PPP (7/11/16) | PPP (13/12/12) |
+
+36/36 passed, 260 LLM calls, 1.24 M input tokens. Per attempt on these three tasks: 7.2 calls and 34.6 k input tokens
+(the 6C run at 5 repeats: 7.1 and 34.3 k; the 6B run, 2 repeats: 7.8 and 38.6 k), so the fixes cost nothing that shows.
+The wrong-row removal does not come back: 0 of 12 members attempts (glm 4.0 calls per attempt, as before), with the label
+cut to the row's first cell. `read_page` straight after a navigate: 5 of 36 attempts.
+
+| finding | what it did | what changed |
+|---|---|---|
+| Critical: two tabs read in one turn (the calls run in parallel) were given the same ref numbers | 3 of 3 `read_page` pairs and 5 of 6 `navigate` pairs; a ref used without `tabId` then named an element in each tab and the click went to the current tab's (it pressed "Delete account") | each read takes a range of numbers from the session's counter before it asks the page (3000; 1 for a lookup by coordinates) and gives back what it did not use unless another range was taken meanwhile; a ref that two tabs were given (a page from before this numbers per tab) is refused without `tabId`, naming both |
+| Critical: a row longer than its label was marked said | "no new or changed ... text" after every Role cell of a table changed | the row is said only when the label shows all of it |
+| Important: the label cost and its stability | 40 rows of the same button: 1,275 -> 3,356 characters in the first reply, and a "last seen" cell that ticks turned every delta into the whole listing (3,223 characters against 200) | the label is what the row says first (its first cell with text, 40 characters); the whole row where the first cells do not tell the twins apart |
+| Important: a read that overlapped a confirm raised by a timer | 15 s, then "behind a dialog", though the extension knew | every call to the page races the dialog; the call ends with the question |
+| Important: the text of a script ("Row 300" in a JSON blob) | `scroll to_text` said "in the page but not shown" and did not scroll | the walker skips script, style, noscript, template, head, svg |
+| Important: text in shadow roots and same-origin frames | "no new or changed ... text" while it changed | counted as page text; no text claim next to a frame of another origin |
+| Important: a key answered a question the agent had not been shown | the user answered question 1, the page asked question 2, the agent's Enter accepted it | a dialog records that its question was put in a reply; an unseen one is shown first |
+
+The label, measured (characters of the reply; 6B had no labels, 6C is the first build, "now" the label of the review):
+
+| | first reply, 40 rows | after Next page | scroll while the cells tick | `members` page of the suite |
+|---|---|---|---|---|
+| 6B (no labels) | 1,275 | 1,256 | 200 | 1,108 |
+| 6C, whole row, 60 characters | 3,356 | 3,316 | 3,223 | 1,120 |
+| now, first cell, 40 characters | 1,885 | 1,836 | 140 | 1,353 |
+
+On the members page the rows are in the page text again, as in 6B, and each button has `(row "Dana Whitfield")`: 233
+characters more than the first build (the 8 pages of the suite, navigate replies: 4,772 -> 4,763 -> 4,996). `bench/tokens.js` is
+unchanged, 14,175 characters (its flows have no same-named controls). Hybrids: the previous service worker with this content
+script passes e2e, deltas, reading, background tabs, handoff, rows and text (95/95); this service worker with the previous
+content script passes 105 of 106 (the one failure expects the new label); with the content script from before 6C it passes 61
+of 63 (a ref number reused after a navigation, and the text claim: both are the page script's).
+
+Not done, in the ledger: a dialog that was open before the debugger attached cannot be seen or answered; a live region
+rewritten with the same text every 500 ms is told in every reply; a table that rewrites its rows in place can have another
+person in the row by the time the model clicks (the label is read at read time); a `display:none` copy of the text still
+stops `to_text` when the real match is a virtualized row that is not drawn yet.
 
 ## Every failed attempt at baseline (all four on `menu`)
 
