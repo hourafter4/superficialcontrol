@@ -112,6 +112,14 @@ test('after an action only the text that is new or changed is sent', async () =>
   assert.match(await click(ref(nav, /button "Add tip"/)), /Page now: no new or changed elements, messages or text\.$/);
 });
 
+test('a dialog that opens outside the main part of the page brings its own text, and not the header again', async () => {
+  const nav = text(await A.call('navigate', { url: `${base}/dialog.html` }));
+  assert.match(nav, /\nPage text:\nBrand Console\nRemoving the project cannot be undone by anyone, including support\.$/);
+  assert.doesNotMatch(nav.split('Page text:')[1], /Starter|Team/, 'the options of a select are its own');
+  const out = await click(ref(nav, /button "Remove project"/));
+  assert.match(out, /\+ button "Remove it" \[ref_\d+\]\nNew page text:\nRemove this project for good\? Its files are deleted at once\.$/);
+});
+
 test('a page of plain text is followed by its text', async () => {
   const nav = text(await A.call('navigate', { url: `${base}/result.html?name=Ada&email=ada@example.com` }));
   assert.match(nav, /heading "Account created" \[ref_\d+\] level=1\nPage text:\nname=Ada\nemail=ada@example\.com$/);

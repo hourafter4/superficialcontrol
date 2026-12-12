@@ -209,14 +209,6 @@
   const TEXT_CHARS = 2000, SAY_CHARS = 200, MAX_SAY = 10;
   const LIVE = '[role=alert],[role=status],[aria-live],output';
 
-  // The page's text: <main>/<article> only when it holds most of it (it drops nav/ads); otherwise footers and
-  // status lines outside it (e.g. "2 items left") would be lost.
-  const mainText = () => {
-    const body = document.body?.innerText || '';
-    const main = document.querySelector('main, article, [role=main]')?.innerText || '';
-    return (main.length >= body.length * 0.6 ? main : body).replace(/\n{3,}/g, '\n\n').trim();
-  };
-
   // filter: 'interactive' (controls + headings), 'all' (+ structure), 'viewport' (interactive, on or near screen only)
   // mode: 'full' (default, and all an older service worker asks for) lists everything. 'read' does too, unless it is
   // exactly what the last whole listing said. 'delta' answers {delta} with only what is new or changed since the agent
@@ -266,6 +258,7 @@
           add(line, ref);
           controls++;
           if (n) known.add(n);
+          if (el.tagName === 'SELECT') for (const o of el.options) if (norm(o.text)) known.add(norm(o.text));      // the options are the select's, not the page's
           shown = true;
         }
         // What is wrong with a field is listed wherever the field is: it has to be put right even if it is off screen.
@@ -321,7 +314,8 @@
     let lines = null;
     if (after && controls < FEW) {
       const have = [...known].sort((a, b) => b.length - a.length);
-      lines = mainText().slice(0, 30000).split('\n').map(norm).filter(l => {
+      // All of the body's text, not pageText()'s guess at the main part: that guess flips when a dialog opens outside it.
+      lines = (document.body?.innerText || '').slice(0, 30000).split('\n').map(norm).filter(l => {
         let rest = l;
         for (const k of have) rest = rest.split(k).join(' ');
         return /[\p{L}\p{N}]/u.test(rest);
@@ -550,7 +544,11 @@
   function unmark(token) { document.querySelector(`[data-sc-file="${token}"]`)?.removeAttribute('data-sc-file'); }
 
   function pageText(maxChars = 30000) {
-    const t = mainText();
+    // Prefer <main>/<article> only when it holds most of the text (it drops nav/ads); otherwise footers
+    // and status lines outside it (e.g. "2 items left") would be lost.
+    const body = document.body?.innerText || '';
+    const main = document.querySelector('main, article, [role=main]')?.innerText || '';
+    const t = (main.length >= body.length * 0.6 ? main : body).replace(/\n{3,}/g, '\n\n').trim();
     return t.length > maxChars ? t.slice(0, maxChars) + '\n… truncated' : t;
   }
 

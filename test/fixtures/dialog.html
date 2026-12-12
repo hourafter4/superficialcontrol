@@ -1,0 +1,8 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Dialog</title>
+<style>body{font:16px system-ui;margin:0}header{padding:10px 40px;background:#eee}main{padding:20px 40px}[hidden]{display:none}</style></head>
+<body><header>Brand Console</header>
+<!-- A dialog that opens outside <main>: its text is what the agent has to read, and the header is not news. -->
+<main><h1>Danger zone</h1><p>Removing the project cannot be undone by anyone, including support.</p><button id="rm">Remove project</button>
+<label for="plan">Plan</label> <select id="plan"><option>Starter</option><option>Team</option></select></main>
+<div id="dlg" hidden><p>Remove this project for good? Its files are deleted at once.</p><button id="no">Keep it</button> <button id="yes">Remove it</button></div>
+<script>rm.onclick = () => { dlg.hidden = false; }; no.onclick = () => { dlg.hidden = true; };</script></body></html>
