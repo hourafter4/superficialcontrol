@@ -799,8 +799,8 @@
   };
 
   // Ref numbers keep increasing across navigations in a tab, so a ref from an old page can never
-  // silently match an element on the new one, and the service worker keeps them above those of the session's other tabs: it seeds the
-  // counter on injection and gives the next number with each read (a number below the counter changes nothing).
+  // silently match an element on the new one, and the service worker keeps them apart from those of the session's other tabs: each read
+  // and each lookup by coordinates is given the first number to use, from a range of its own (a number below the counter changes nothing).
   const seed = n => { if (n > nextRef) nextRef = n; };
   window.__sc = { readPage, locate, setValue, pageText, overlay, seed, markFileInput, unmark, scrollAt, hit, seek };
 })();

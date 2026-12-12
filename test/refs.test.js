@@ -88,3 +88,49 @@ test('the page script answers a call as an older service worker makes it, withou
   await call('seed', [1]);                                         // an older service worker seeds a page once, and a lower number changes nothing
   assert.match(await call('readPage', ['interactive', 40000, 0, 'read']), /^heading "Invoices" \[ref_1\] level=1\nlink "Open invoice" \[ref_2\]/);       // the same refs: nothing renumbered
 });
+
+// Two tabs of one session that the model reads in the same turn: the calls run in parallel, and each read gives out numbers while the other
+// is still being made. They must not be given the same ones, or a ref used without tabId names an element in each and the click goes to
+// whichever tab is current.
+async function twoPages(A, first = 'parallel-a.html', second = 'parallel-b.html') {
+  const open = async url => {
+    const id = Number(text(await A.call('tabs_create', { url })).match(/tabId=(\d+)/)[1]);
+    for (let i = 0; i < 50 && await sw.evaluate(t => chrome.tabs.get(t).then(x => x.status), id) !== 'complete'; i++) await new Promise(r => setTimeout(r, 100));
+    return id;
+  };
+  return [await open(first === 'about:blank' ? first : `${base}/${first}`), await open(second === 'about:blank' ? second : `${base}/${second}`)];
+}
+
+test('two tabs read in the same turn are given different numbers, so a ref of one used where the other is current clicks nothing', async () => {
+  const A = agent('Refs Seven');
+  const [t1, t2] = await twoPages(A);
+  const [a, b] = (await Promise.all([A.call('read_page', { tabId: t1 }), A.call('read_page', { tabId: t2 })])).map(text);
+  assert.deepEqual(nums(a).filter(n => nums(b).includes(n)), [], `tab ${t1} listed ${nums(a)}, tab ${t2} ${nums(b)}`);
+  await A.call('get_page_text', { tabId: t2 });                  // the second tab is the current one
+  const archive = ref(a, /button "Archive invoice"/);
+  assert.match(await fails(A.call('computer', { action: 'left_click', ref: archive })), new RegExp(`^${archive} is from tab ${t1} `));
+  assert.equal(await titleOf(t2), 'Page B', 'nothing was clicked in the current tab');
+  assert.match(text(await A.call('computer', { action: 'left_click', ref: archive, tabId: t1 })), /^Clicked button "Archive invoice"\./);
+  assert.equal(await titleOf(t1), 'A: archived invoice');
+});
+
+test('two navigates in the same turn are given different numbers', async () => {
+  const A = agent('Refs Eight');
+  const [t1, t2] = await twoPages(A, 'about:blank', 'about:blank');
+  for (let i = 0; i < 4; i++) {
+    const [a, b] = (await Promise.all([A.call('navigate', { url: `${base}/parallel-a.html?i=${i}`, tabId: t1 }),
+      A.call('navigate', { url: `${base}/parallel-b.html?i=${i}`, tabId: t2 })])).map(text);
+    assert.deepEqual(nums(a).filter(n => nums(b).includes(n)), [], `round ${i}: tab ${t1} listed ${nums(a)}, tab ${t2} ${nums(b)}`);
+  }
+});
+
+test('after reads in parallel, numbers go on from the highest one given, and a read on its own leaves no gap', async () => {
+  const A = agent('Refs Nine');
+  const [t1, t2] = await twoPages(A);
+  const [a, b] = (await Promise.all([A.call('read_page', { tabId: t1 }), A.call('read_page', { tabId: t2 })])).map(text);
+  const top = Math.max(...nums(a), ...nums(b));
+  const again = text(await A.call('navigate', { url: `${base}/form.html`, tabId: t1 }));
+  assert.equal(Math.min(...nums(again)), top + 1, `the page after the parallel reads starts above ${top}: ${nums(again)}`);
+  const next = text(await A.call('navigate', { url: `${base}/form.html?x`, tabId: t1 }));
+  assert.equal(Math.min(...nums(next)), Math.max(...nums(again)) + 1, 'a read on its own gives the next number, with no gap');
+});
