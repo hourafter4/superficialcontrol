@@ -19,12 +19,13 @@ const drove = new Map();      // tabId -> ms
 const cdp = (tabId, method, params = {}) => {
   if (/^(Input\.|Page\.navigate|DOM\.setFileInputFiles)/.test(method)) drove.set(tabId, Date.now());
   const p = chrome.debugger.sendCommand({ tabId }, method, params);
-  return method.startsWith('Input.') ? taken(tabId, p) : p;
+  return method.startsWith('Input.') ? taken(tabId, p, params.type) : p;
 };
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const withTimeout = (p, ms) => Promise.race([p, sleep(ms)]);
 
-// Every wait on the page is bounded: a frozen or busy page (or one behind a dialog) fails fast with this, never hangs.
+// Waits on the page itself (its scripts, a screenshot, a navigation) are bounded: a frozen or busy page (or one behind a
+// dialog) fails fast with this, never hangs. Input is handed back sooner and says so instead (INPUT_WAIT).
 const PAGE_DEADLINE = 15000;
 const inTime = p => {
   let t;
@@ -34,19 +35,24 @@ const inTime = p => {
 
 // CDP answers an input event only once the page has handled it, so a page stuck in a long script holds the action
 // until the script ends. Don't wait that long: note it, and let the caller skip reading the page (the read would
-// only wait for the same script).
+// only wait for the same script). Except for a pointer move and a wheel turn: a background tab draws no frames, so its
+// page takes a move at its next frame (about 5 s on) and a wheel turn not at all until it is shown. Slow is normal there.
 const INPUT_WAIT = 3000;
 const stuck = new Map();      // tabId -> the latest input the page has not taken yet
 export const busy = tabId => stuck.has(tabId);
-function taken(tabId, p) {
-  let answered = false;
-  p.then(() => { answered = true; }, () => { answered = true; });
-  return Promise.race([p, sleep(INPUT_WAIT).then(() => {
-    if (answered) return;
-    if (!stuck.has(tabId)) note(tabId, `The page has not taken the input after ${INPUT_WAIT / 1000} s: it is busy (a long script) or frozen, so it may not have reacted yet.`);
-    stuck.set(tabId, p);
-    p.finally(() => { if (stuck.get(tabId) === p) stuck.delete(tabId); }).catch(() => {});
-  })]);
+function taken(tabId, p, type) {
+  let timer;
+  const late = new Promise(res => {
+    timer = setTimeout(() => {
+      if (type !== 'mouseMoved' && type !== 'mouseWheel') {
+        if (!stuck.has(tabId)) note(tabId, `The page has not taken the input after ${INPUT_WAIT / 1000} s: it is busy (a long script) or frozen, so it may not have reacted yet.`);
+        stuck.set(tabId, p);
+        p.finally(() => { if (stuck.get(tabId) === p) stuck.delete(tabId); }).catch(() => {});
+      }
+      res();
+    }, INPUT_WAIT);
+  });
+  return Promise.race([p, late]).finally(() => clearTimeout(timer));
 }
 
 chrome.debugger.onDetach.addListener(src => attached.delete(src.tabId));
@@ -164,12 +170,15 @@ async function target(tabId, args) {
   throw new Error('need ref or coordinate');
 }
 
-async function moveTo(tabId, loc) {
+// wait: until the page has taken the move. Only a hover needs that; whatever follows a move (a press, a wheel turn) is taken
+// after it, in order, and a background tab holds a lone move for seconds.
+async function moveTo(tabId, loc, wait = false) {
   // Smooth waits for the cursor to land; fast lets the short glide finish while the action runs.
   const shown = Promise.all([loc.rect && ov(tabId, 'highlight', [loc.rect]), ov(tabId, 'move', [loc.x, loc.y, pace === 'fast'], 800)]);
   if (pace === 'smooth') await shown;
   lastPos.set(tabId, { x: loc.x, y: loc.y });
-  await cdp(tabId, 'Input.dispatchMouseEvent', { type: 'mouseMoved', x: loc.x, y: loc.y });
+  const moved = cdp(tabId, 'Input.dispatchMouseEvent', { type: 'mouseMoved', x: loc.x, y: loc.y });
+  if (wait) await moved; else moved.catch(() => {});
 }
 
 async function click(tabId, loc, { button = 'left', clickCount = 1 } = {}) {
@@ -279,10 +288,10 @@ export const tools = {
       const h = await cdp(tabId, 'Page.getNavigationHistory');
       const e = h.entries[h.currentIndex + (url === 'back' ? -1 : 1)];
       if (!e) throw new Error(`no ${url} history`);
-      await cdp(tabId, 'Page.navigateToHistoryEntry', { entryId: e.id });
+      await inTime(cdp(tabId, 'Page.navigateToHistoryEntry', { entryId: e.id }));
     } else {
       const full = /^[a-z]+:/i.test(url) ? url : 'https://' + url;
-      const r = await cdp(tabId, 'Page.navigate', { url: full });
+      const r = await inTime(cdp(tabId, 'Page.navigate', { url: full }));
       if (r.errorText) throw new Error(`navigation failed: ${r.errorText}`);
     }
     await settle(tabId, 150, 15000);
@@ -395,7 +404,7 @@ export const tools = {
       case 'hover': {
         const loc = await target(tabId, a);
         await begin(tabId, s, `Hovering ${loc.desc}`);
-        await moveTo(tabId, loc);
+        await moveTo(tabId, loc, true);
         out = `Hovering ${loc.desc}.`;
         break;
       }
@@ -424,11 +433,17 @@ export const tools = {
         const dir = a.scroll_direction || 'down';
         const loc = (a.ref || a.coordinate) ? await target(tabId, a) : { ...(lastPos.get(tabId) || { x: 400, y: 300 }) };
         await begin(tabId, s, `Scrolling ${dir}`);
-        await moveTo(tabId, loc);
         const amt = (a.scroll_amount || 3) * 100;
         const [dx, dy] = { up: [0, -amt], down: [0, amt], left: [-amt, 0], right: [amt, 0] }[dir];
-        await cdp(tabId, 'Input.dispatchMouseEvent', { type: 'mouseWheel', x: loc.x, y: loc.y, deltaX: dx, deltaY: dy });
-        await sleep(200);
+        // A background tab never takes a wheel turn (it would scroll when the tab is shown): scroll its page from inside.
+        // (A content script from before scrollAt has no such function: it answers like a tab that is shown.)
+        const inside = await call(tabId, 'scrollAt', [loc.x, loc.y, dx, dy]).catch(e => { if (/not a function/.test(e.message)) return false; throw e; });
+        if (inside) { lastPos.set(tabId, { x: loc.x, y: loc.y }); drove.set(tabId, Date.now()); }
+        else {
+          await moveTo(tabId, loc);
+          await cdp(tabId, 'Input.dispatchMouseEvent', { type: 'mouseWheel', x: loc.x, y: loc.y, deltaX: dx, deltaY: dy });
+          await sleep(200);
+        }
         out = `Scrolled ${dir}.`;
         break;
       }

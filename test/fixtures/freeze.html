@@ -1,5 +1,7 @@
 <!doctype html><html><head><meta charset="utf-8"><title>Freeze</title></head>
 <body style="font:16px system-ui;margin:40px"><h1>Freeze</h1>
-<!-- Blocks the main thread for 25 s, like a page stuck in a long script. -->
+<!-- Blocks the main thread for 25 s, like a page stuck in a long script. It also asks before it is left, like a page with
+     unsaved work: the browser can't start a navigation away from it until the page has answered that. -->
 <button onclick="const end=Date.now()+25000;while(Date.now()<end);">Freeze</button>
+<script>addEventListener('beforeunload', e => { e.preventDefault(); e.returnValue = ''; });</script>
 </body></html>

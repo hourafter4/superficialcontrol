@@ -340,7 +340,7 @@ async function withPage(s, tool, args, r) {
   const changes = tool === 'navigate' || tool === 'browser_batch' || (tool === 'computer' && CHANGES_PAGE.has(args.action));
   if (!changes || typeof r !== 'string' || busy(args.tabId ?? s.tabId)) return r;
   // After navigate, everything near the viewport; after any other action, only what is new or changed since the agent last saw the page.
-  try { return `${r}\n\n${await dispatch(s, 'read_page', { tabId: args.tabId, filter: 'viewport', now: true, full: tool === 'navigate' })}`; } catch { return r; }
+  try { return `${r}\n\n${await dispatch(s, 'read_page', { tabId: args.tabId, filter: 'viewport', now: true, full: tool === 'navigate' })}`; } catch (e) { return `${r}\n\n(The page could not be listed after that: ${e.message})`; }
 }
 
 const toContent = r => typeof r === 'string'

@@ -1,0 +1,7 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Reveal</title></head>
+<body style="font:16px system-ui;margin:40px"><div id="splash">Loading app</div>
+<!-- The app is in the page all along and shown by an attribute, so no node is added or removed. ?ms sets when (default 600). -->
+<div id="app" hidden><button>Publish</button><button>Settings</button></div>
+<script>setTimeout(() => { splash.hidden = true; app.hidden = false; },
+  +new URLSearchParams(location.search).get('ms') || 600);</script>
+</body></html>

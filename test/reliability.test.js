@@ -65,14 +65,46 @@ test('an endless animation (a spinner) does not hold up a read', async () => {
   assert.ok(ms < 500, `read took ${Math.round(ms)} ms`);
 });
 
+test('controls that a page shows by changing an attribute are read as soon as they appear', async () => {
+  const [out, ms] = await timed(A.call('navigate', { url: `${base}/reveal.html` }));
+  assert.match(text(out), /Page now:[\s\S]*button "Publish"/);
+  assert.ok(ms < 2200, `navigate took ${Math.round(ms)} ms`);                      // not after the 3 s a page with nothing to list gets
+});
+
+test('an animation tied to the scroll position does not hold up a read', async () => {
+  await A.call('navigate', { url: `${base}/scrolltimeline.html` });
+  await new Promise(r => setTimeout(r, 1700));                    // past the wait that follows a navigation
+  const [, ms] = await timed(A.call('read_page', {}));
+  assert.ok(ms < 500, `read took ${Math.round(ms)} ms`);
+});
+
+test('when the page cannot be listed after an action, the result says why', async () => {
+  const out = text(await A.call('navigate', { url: 'about:blank' }));           // a page the extension may not read
+  assert.match(out, /^Navigated\./);
+  assert.match(out, /\(The page could not be listed after that: .+\)$/);
+});
+
+test('the items of a tree inside a tree item are listed', async () => {
+  await A.call('navigate', { url: `${base}/tree.html` });
+  const tree = text(await A.call('read_page', {}));
+  assert.match(tree, /treeitem "index\.js" \[ref_\d+\]/);
+  assert.match(tree, /treeitem "util\.js" \[ref_\d+\]/);
+  assert.match(tree, /treeitem "README\.md" \[ref_\d+\]/);
+});
+
 // Last: the frozen page keeps its renderer busy for 25 s.
-test('a frozen page fails a read with a clear error instead of hanging', async () => {
+test('a frozen page fails a read, a screenshot and a navigation with a clear error instead of hanging', async () => {
   await A.call('navigate', { url: `${base}/freeze.html` });
   const [click, clickMs] = await timed(A.call('computer', { action: 'left_click', ref: ref(text(await A.call('read_page', {})), /button "Freeze"/) }));
   assert.ok(clickMs < 5000, `the click took ${Math.round(clickMs)} ms to return`);
   assert.match(text(click), /Clicked button "Freeze"\.[\s\S]*The page has not taken the input after 3 s/);
   assert.doesNotMatch(text(click), /Page now/);
   const t0 = performance.now();
-  await assert.rejects(A.call('read_page', {}), /the page did not answer within 15 s \(it may be frozen, busy or behind a dialog\)/);
-  assert.ok(performance.now() - t0 < 16500, `the read failed after ${Math.round(performance.now() - t0)} ms`);
+  const results = await Promise.allSettled([A.call('read_page', {}), A.call('computer', { action: 'screenshot' }), A.call('navigate', { url: `${base}/form.html` })]);
+  for (const [i, r] of results.entries()) {
+    const what = ['read_page', 'screenshot', 'navigate'][i];
+    assert.equal(r.status, 'rejected', `${what} returned: ${JSON.stringify(r.value)?.slice(0, 200)}`);
+    assert.match(r.reason.message, /the page did not answer within 15 s \(it may be frozen, busy or behind a dialog\)/, what);
+  }
+  assert.ok(performance.now() - t0 < 18000, `the calls failed after ${Math.round(performance.now() - t0)} ms`);
 });

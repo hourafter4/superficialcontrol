@@ -136,9 +136,9 @@
     .observe(document, { childList: true, subtree: true, characterData: true });
 
   // A menu or date picker that opens with a CSS animation changes no DOM, and clicks land wrong until it stops.
-  // Endless ones (spinners) never stop, and our own overlay's don't count.
-  const animating = () => document.getAnimations().some(a => a.playState === 'running' &&
-    a.effect?.getComputedTiming().endTime !== Infinity && a.effect?.target?.getRootNode().host !== overlayHost);
+  // Endless ones (spinners) never stop; one tied to the scroll position has no end in time (its end is a percentage, not a
+  // number). Our own overlay's live in a shadow root, which document.getAnimations() leaves out.
+  const animating = () => document.getAnimations().some(a => a.playState === 'running' && Number.isFinite(a.effect?.getComputedTiming().endTime));
 
   // Wait until the DOM stops changing (SPAs keep rendering after "load") and nothing is animating: 150 ms quiet, 1.5 s cap.
   // Nothing to wait for if it has already been quiet that long and no input went to the tab within the cap: a page
@@ -151,7 +151,7 @@
       const check = () => {
         const now = performance.now(), calm = now - Math.max(lastChange, start);
         if ((calm >= idle && !animating()) || now - start >= cap) resolve();
-        else setTimeout(check, Math.min(Math.max(idle - calm, 50), cap - (now - start)));
+        else setTimeout(check, Math.min(calm < idle ? idle - calm : 50, cap - (now - start)));   // poll every 50 ms only while animating
       };
       setTimeout(check, idle);
     });
@@ -201,8 +201,9 @@
           add(line, ref);
           shown = true;
         }
-        // Don't descend into interactive leaves (a button's inner spans add nothing).
-        if (r && INTERACTIVE.has(r) && r !== 'listbox') continue;
+        // Don't descend into interactive leaves (a button's inner spans add nothing), except those that hold more of them:
+        // a listbox its options, a tree item the items of its subtree.
+        if (r && INTERACTIVE.has(r) && r !== 'listbox' && r !== 'treeitem') continue;
         walk(el, depth + (shown ? 1 : 0));
         if (el.shadowRoot) walk(el.shadowRoot, depth + (shown ? 1 : 0));
         if (el.tagName === 'IFRAME' && visible(el)) {
@@ -219,11 +220,10 @@
     };
     walk(document.body || document.documentElement, 0);
     // A static splash ("Loading…") reads as settled. When nothing would be listed, give the page up to 3 s more to
-    // show its controls: wait for the DOM to change, let it settle, and read again.
-    for (const until = performance.now() + 3000; !out.length && !truncated && performance.now() < until;) {
-      const seen = lastChange;
-      while (lastChange === seen && performance.now() < until) await new Promise(r => setTimeout(r, 50));
-      await quiet(0, 150, Math.max(0, until - performance.now()));
+    // show its controls, reading again after each settle: it may show them by changing an attribute, which the observer
+    // doesn't see. Only while the document is young (8 s): an old one with nothing to list is just text.
+    for (const until = performance.now() + 3000; !out.length && !truncated && performance.now() < Math.min(until, 8000);) {
+      await quiet(0, 150, until - performance.now());
       walk(document.body || document.documentElement, 0);
     }
     const notes = [];
@@ -295,6 +295,25 @@
     const r = role(e);
     return { x: b.left + b.width / 2, y: b.top + b.height / 2,
       rect: { x: b.left, y: b.top, w: b.width, h: b.height }, desc: `${r || e.tagName.toLowerCase()} ${JSON.stringify(name(e, r))}` };
+  }
+
+  // What a mouse wheel at (x, y) would do, from inside the page, for a tab that is hidden: it never takes a wheel turn (it
+  // would scroll when the tab is shown). The nearest scrollable box around that point that can still move that way, else
+  // the page. A hidden tab draws no frames either, so the scroll event its page waits for is sent here. False when shown.
+  function scrollAt(x, y, dx, dy) {
+    if (document.visibilityState !== 'hidden') return false;
+    const vertical = dy !== 0, delta = vertical ? dy : dx;
+    const moves = e => {
+      const [at, size, whole] = vertical ? [e.scrollTop, e.clientHeight, e.scrollHeight] : [e.scrollLeft, e.clientWidth, e.scrollWidth];
+      return delta < 0 ? at > 0 : at + size < whole - 1;
+    };
+    let box = document.elementFromPoint(x, y);
+    while (box && box !== document.body && box !== document.documentElement &&
+      !(/auto|scroll/.test(getComputedStyle(box)[vertical ? 'overflowY' : 'overflowX']) && moves(box))) box = box.parentElement;
+    const page = !box || box === document.body || box === document.documentElement;
+    (page ? document.scrollingElement : box).scrollBy({ left: dx, top: dy, behavior: 'instant' });
+    (page ? document : box).dispatchEvent(new Event('scroll', { bubbles: page }));
+    return true;
   }
 
   // Set a form value directly (selects, checkboxes, inputs) and fire input/change like a user would.
@@ -478,5 +497,5 @@
   // Ref numbers keep increasing across navigations in a tab, so a ref from an old page can never
   // silently match an element on the new one. The service worker seeds the counter on injection.
   const seed = n => { if (nextRef === 1 && n > 1) nextRef = n; };
-  window.__sc = { readPage, locate, setValue, pageText, overlay, seed, markFileInput, unmark };
+  window.__sc = { readPage, locate, setValue, pageText, overlay, seed, markFileInput, unmark, scrollAt };
 })();

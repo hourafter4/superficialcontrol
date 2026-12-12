@@ -1,0 +1,6 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Reading progress</title>
+<style>body{margin:0;height:3000px;font:16px system-ui}
+/* A progress bar tied to the scroll position: an animation that is running but has no end in time (its end is "100%"). */
+#bar{position:fixed;top:0;left:0;height:6px;width:100%;background:green;transform-origin:0 50%;animation:grow auto linear;animation-timeline:scroll(root)}
+@keyframes grow{from{transform:scaleX(0)}to{transform:scaleX(1)}}</style></head>
+<body><div id="bar"></div><h1 style="margin:30px">Reading progress</h1><button style="margin:30px">Go</button></body></html>
