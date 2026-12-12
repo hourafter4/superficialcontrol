@@ -1,0 +1,24 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Slider</title>
+<style>body{font:16px system-ui;margin:40px}
+#view{width:400px;overflow:hidden}
+/* Linear, so that a slide caught half way shows two colours. */
+#track{display:flex;transition:transform .6s linear}
+.slide{flex:none;width:400px;height:200px;font:700 40px/200px system-ui;text-align:center;color:#fff}
+.s1{background:#c22}.s2{background:#2a2}.s3{background:#22c}</style></head>
+<body><h1>Slider</h1>
+<div id="view"><div id="track"><div class="slide s1">One</div><div class="slide s2">Two</div><div class="slide s3">Three</div></div></div>
+<button id="next">Next slide</button> <span id="at">Slide 1</span>
+<script>
+let at = 0, moving = false;
+next.onclick = () => {
+  if (moving) return;                      // like most sliders: no new slide while one is on its way
+  moving = true;
+  at = (at + 1) % 3;
+  track.style.transform = `translateX(${-400 * at}px)`;
+  document.getElementById('at').textContent = `Moving to slide ${at + 1}…`;
+};
+track.addEventListener('transitionend', () => {
+  moving = false;
+  document.getElementById('at').textContent = `Slide ${at + 1}`;
+});
+</script></body></html>

@@ -1,0 +1,8 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Slow image</title>
+<style>body{font:16px system-ui;margin:40px}img{display:block;width:400px;height:200px;background:#bbb}</style></head>
+<body><h1>Slow image</h1>
+<img id="pic" width="400" height="200" alt="A picture on its way">
+<script>
+// The picture is asked for just after the page has loaded, from an address given in the query, which may take its time.
+setTimeout(() => { pic.src = new URLSearchParams(location.search).get('src'); }, 100);
+</script></body></html>

@@ -25,7 +25,7 @@ Claude in Chrome feels fast and smooth because of how it's built, not only becau
 
 ## What it can do
 
-- **Your real browser and logins.** It runs in your everyday Chrome, so there's no separate automation browser. Each agent gets its own coloured tab group and can only touch tabs it opened. Agent tabs open in the background, so an agent starting work doesn't pull you away from the tab you're on.
+- **Your real browser and logins.** It runs in your everyday Chrome, so there's no separate automation browser. Each agent gets its own coloured tab group and can only touch tabs it opened. Agent tabs open in the background, so an agent starting work doesn't pull you away from the tab you're on, and a background tab is drawn while the agent works on it (lazy images load, slides finish moving, screenshots are of the finished page).
 - **Real input.** Clicks, typing, keys, scrolling, hover and drag-and-drop arrive as real mouse and keyboard events through `chrome.debugger`, so websites can't tell them apart from yours.
 - **Compact page reading.** The model gets one line per element, for example `button "Search" [ref_4]`. That's 5–8× smaller than Playwright MCP's snapshots on real pages (see [Evaluation](#evaluation)). Refs stay stable until the page changes and are never reused.
 - **The awkward parts of the web, handled:**

@@ -1,6 +1,6 @@
 // Service worker: sessions, tab ownership, and the two ways in —
 // the native bridge (external harnesses via MCP/CLI) and the side panel (built-in agent).
-import { tools, notes, note, call, ov, pageOpener, busy, ACTIONS, actionOf, usage, bind, foreign, dialogOf, dialogLine, answers, release, DialogOpen } from './tools.js';
+import { tools, notes, note, call, ov, pageOpener, busy, ACTIONS, actionOf, usage, bind, foreign, dialogOf, dialogLine, answers, release, drawing, DialogOpen } from './tools.js';
 
 const HOST = 'com.superficialcontrol.bridge';
 const COLORS = [['#8958FE', 'purple'], ['#0E9AC8', 'cyan'], ['#E11D48', 'red'], ['#16A34A', 'green'], ['#F25C2A', 'orange']];
@@ -356,8 +356,9 @@ async function dispatchTool(s, name, args) {
   await foreign(s, tabId, args, s.linked);
   await checkSite(s, name === 'navigate' && !/^(back|forward)$/.test(args.url) ? fullUrl(args.url) : tab.url);
   if (asks.has(tabId) && !READ_ONLY.has(name)) throw new Error('The user is handling this tab (request_user is pending). Call request_user again to wait for them, or with user_done: true if they told you they are finished.');
+  const done = asked ? () => {} : await drawing(tabId, tab);       // (a page held by a dialog answers nothing but the dialog's answer, and the switch would wait for it)
   let r;
-  try { r = await fn(tabId, args, s); } catch (e) { if (e instanceof DialogOpen) return dialogLine(e.dialog); throw e; }       // the page opened a dialog meanwhile: that is the result
+  try { r = await fn(tabId, args, s); } catch (e) { if (e instanceof DialogOpen) return dialogLine(e.dialog); throw e; } finally { done(); }       // the page opened a dialog meanwhile: that is the result
   if (mayOpenTab(name, args)) await new Promise(res => setTimeout(res, 50));   // let tabs.onCreated land for popups
   const extra = [...(notes.get(tabId) || []), ...(s.tabId !== tabId ? notes.get(s.tabId) || [] : [])];
   notes.delete(tabId);

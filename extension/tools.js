@@ -32,9 +32,9 @@ const withTimeout = (p, ms) => Promise.race([p, sleep(ms)]);
 // Waits on the page itself (its scripts, a screenshot, a navigation) are bounded: a frozen or busy page (or one behind a
 // dialog) fails fast with this, never hangs. Input is handed back sooner and says so instead (INPUT_WAIT).
 const PAGE_DEADLINE = 15000;
-const inTime = p => {
+const inTime = (p, ms = PAGE_DEADLINE) => {
   let t;
-  const late = new Promise((_, no) => { t = setTimeout(() => no(new Error(`the page did not answer within ${PAGE_DEADLINE / 1000} s (it may be frozen, busy or behind a dialog). Try again, take a screenshot, or navigate again.`)), PAGE_DEADLINE); });
+  const late = new Promise((_, no) => { t = setTimeout(() => no(new Error(`the page did not answer within ${PAGE_DEADLINE / 1000} s (it may be frozen, busy or behind a dialog). Try again, take a screenshot, or navigate again.`)), ms); });
   return Promise.race([p, late]).finally(() => clearTimeout(t));
 };
 
@@ -101,8 +101,8 @@ export function orDialog(tabId, p) {
   return Promise.race([p, opened]).finally(() => off?.());
 }
 
-chrome.debugger.onDetach.addListener(src => { attached.delete(src.tabId); held.delete(src.tabId); });
-chrome.tabs.onRemoved.addListener(id => { held.delete(id); watching.delete(id); unseen.delete(id); attached.delete(id); lastPos.delete(id); spaceOf.get(id)?.listed.delete(id); spaceOf.delete(id); notes.delete(id); opened.delete(id); drove.delete(id); told.delete(id); });
+chrome.debugger.onDetach.addListener(src => { attached.delete(src.tabId); held.delete(src.tabId); forget(src.tabId); });
+chrome.tabs.onRemoved.addListener(id => { held.delete(id); watching.delete(id); unseen.delete(id); attached.delete(id); forget(id); lastPos.delete(id); spaceOf.get(id)?.listed.delete(id); spaceOf.delete(id); notes.delete(id); opened.delete(id); drove.delete(id); told.delete(id); });
 // Notes for the next tool result in a tab (dialogs handled, popups opened, ...).
 export const notes = new Map();   // tabId -> string[]
 export function note(tabId, msg) { (notes.get(tabId) || notes.set(tabId, []).get(tabId)).push(msg); }
@@ -161,6 +161,35 @@ async function attach(tabId) {
   return st;
 }
 
+// A tab nobody is looking at draws no frames, and the page cannot tell: its lazy images are never told they are on screen, a transition stands
+// where it was and never says it ended (a slider that waits for that stays "busy"), a click waits out the 1.5 s the page is given to settle, and
+// a screenshot is one frame forced out of a page that is half way. While a call works on such a tab, the browser is told that its page is
+// visible and focused (Emulation.setFocusEmulationEnabled, the switch Playwright throws for every page it drives). Measured on a hidden tab:
+// 2 ms to switch on, the first frame 15 ms later, then 60 a second, a pointer move taken at once (hidden: 4.5 s late) and a wheel turn taken
+// (hidden: never). The tab is not shown or activated for real, and what the user is looking at is not touched. It is switched off LINGER ms
+// after the last call on it ends: long enough for what the call started to go on a moment (an observer's image, the next batch of a list),
+// short enough that a page that animates all the time (a spinner, an ad) is drawn for a part of the time only, and an idle tab draws nothing again.
+// Per tab: how many calls are running on it, whether it is switched on (and the switching, a promise), and the timer that switches it off.
+const LINGER = 2000;
+const awake = new Map();
+const forget = tabId => { clearTimeout(awake.get(tabId)?.off); awake.delete(tabId); };
+export async function drawing(tabId, tab) {
+  if (tab.active) return () => {};                                  // the tab in front of its window draws anyway
+  const w = awake.get(tabId) || awake.set(tabId, { n: 0, on: null, ready: false, off: null }).get(tabId);
+  w.n++;
+  clearTimeout(w.off);
+  // Best effort: a page the debugger cannot reach is read as it is. One that is stuck in a long script does not answer: the call goes on after 1 s.
+  w.on ??= attach(tabId).then(() => cdp(tabId, 'Emulation.setFocusEmulationEnabled', { enabled: true })).then(() => { w.ready = true; }, () => { w.on = null; });
+  if (!w.ready) await withTimeout(w.on, 1000);
+  return () => {
+    if (--w.n > 0 || awake.get(tabId) !== w) return;
+    w.off = setTimeout(() => {
+      forget(tabId);
+      if (attached.has(tabId)) cdp(tabId, 'Emulation.setFocusEmulationEnabled', { enabled: false }).catch(() => {});
+    }, LINGER);
+  };
+}
+
 // After an action: give the page a beat to start navigating; if it did, wait for it to finish (capped).
 async function settle(tabId, startWait = 120, cap = 10000) {
   await sleep(startWait);
@@ -209,9 +238,9 @@ export async function call(tabId, path, args = []) {
 
 // A command to the page itself (a screenshot) rather than to its script: it ends, as call() does, when the page opens a confirm or a prompt, which
 // it is blocked on and cannot answer. The question is the result.
-async function inPage(tabId, method, params) {
+async function inPage(tabId, method, params, ms) {
   for (;;) {
-    const got = await orDialog(tabId, inTime(cdp(tabId, method, params)));
+    const got = await orDialog(tabId, inTime(cdp(tabId, method, params), ms));
     if (got !== undefined) return got;
     const d = held.get(tabId);
     if (d) throw new DialogOpen(d);                          // (if it has been answered since, ask again)
@@ -229,7 +258,7 @@ async function begin(tabId, session, status) {
   session.activity = status;                       // shown in the side panel's agent list
   session.activityAt = Date.now();
   session.onActivity?.();                          // tells the side panel
-  const shown = ov(tabId, 'begin', [session.label, session.color, lastPos.get(tabId), status]);
+  const shown = ov(tabId, 'begin', [session.label, session.color, lastPos.get(tabId), status, awake.has(tabId)]);       // (a tab drawn only for this call: the glow does not animate)
   if (pace === 'smooth') await shown;               // fast: the overlay catches up while the action runs
 }
 function end(tabId) {
@@ -442,10 +471,15 @@ async function scrollToText(tabId, text, loc, up) {
   }
 }
 
+// How long a screenshot lets the page finish what it is doing first (lazy images on their way, a transition under way).
+const SETTLE = 1500;
 async function screenshot(tabId) {
+  const t0 = Date.now(), left = () => Math.max(1000, PAGE_DEADLINE - (Date.now() - t0));      // the page deadline is counted from here: the wait below is part of it
+  // (An older content script has no such function; a page that does not answer, being frozen or busy, is not waited for: its screenshot fails at the deadline.)
+  await withTimeout(call(tabId, 'settled', [SETTLE]).catch(() => {}), SETTLE + 300);
   await ov(tabId, 'visible', [false]);
   try {
-    const m = await inPage(tabId, 'Page.getLayoutMetrics', {});
+    const m = await inPage(tabId, 'Page.getLayoutMetrics', {}, left());
     const vv = m.cssVisualViewport;
     // The clip is in the browser's own units, which are the CSS pixels times the page zoom (125% at 1.25), and the image comes out `scale` times as many pixels
     // as the clip has, times the display's scale factor (2 on a Retina display). One image pixel per CSS pixel, as the reply says, is scale 1 / devicePixelRatio
@@ -455,7 +489,7 @@ async function screenshot(tabId) {
     const { data } = await inPage(tabId, 'Page.captureScreenshot', {
       format: 'jpeg', quality: 60,
       clip: { x: vv.pageX * zoom, y: vv.pageY * zoom, width: vv.clientWidth * zoom, height: vv.clientHeight * zoom, scale: dpr > 0 && Number.isFinite(dpr) ? 1 / dpr : 1 },
-    });
+    }, left());
     return { data, mimeType: 'image/jpeg', width: Math.round(vv.clientWidth), height: Math.round(vv.clientHeight) };
   } finally {
     await ov(tabId, 'visible', [true]);
@@ -683,8 +717,8 @@ export const tools = {
         await begin(tabId, s, `Scrolling ${dir}`);
         const amt = (a.scroll_amount || 3) * 100;
         const [dx, dy] = { up: [0, -amt], down: [0, amt], left: [-amt, 0], right: [amt, 0] }[dir];
-        // A background tab never takes a wheel turn (it would scroll when the tab is shown): scroll its page from inside.
-        // (A content script from before scrollAt has no such function: it answers like a tab that is shown.)
+        // A tab that is hidden all the same (drawing() could not switch it on) never takes a wheel turn (it would scroll when the tab is shown):
+        // scroll its page from inside. (A content script from before scrollAt has no such function: it answers like a tab that is shown.)
         const inside = await call(tabId, 'scrollAt', [loc.x, loc.y, dx, dy]).catch(e => { if (/not a function/.test(e.message)) return false; throw e; });
         if (inside) { lastPos.set(tabId, { x: loc.x, y: loc.y }); drove.set(tabId, Date.now()); }
         else {

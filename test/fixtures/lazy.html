@@ -1,0 +1,17 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Lazy images</title>
+<style>body{font:16px system-ui;margin:0 40px}
+.gap{height:3500px;background:linear-gradient(#eef,#ccd);margin:0 -40px;padding:20px 40px}
+/* An image that has not loaded is grey. */
+img{display:block;width:400px;height:200px;background:#bbb;margin:20px 0}</style></head>
+<body><h1>Lazy images</h1>
+<div class="gap">Scroll down: two images wait below, far enough that the browser does not fetch them yet.</div>
+<!-- The browser's own lazy loading: it fetches the image when it comes near the screen. -->
+<img id="native" loading="lazy" src="/lazy-red.png" width="400" height="200" alt="Native lazy image">
+<div class="gap"></div>
+<!-- The page's own: an IntersectionObserver gives the image its address when it comes near the screen. -->
+<img id="observed" data-src="/lazy-green.png" width="400" height="200" alt="Observer-loaded image">
+<script>
+new IntersectionObserver((entries, seen) => {
+  for (const e of entries) if (e.isIntersecting) { e.target.src = e.target.dataset.src; seen.unobserve(e.target); }
+}, { rootMargin: '100px' }).observe(document.getElementById('observed'));
+</script></body></html>

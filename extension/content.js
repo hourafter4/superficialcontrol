@@ -226,6 +226,25 @@
     });
   }
 
+  // Before a screenshot: let what the page is doing now end, for `cap` ms at most. Two frames first (an observer's callbacks run on a frame, and
+  // the lazy image one of them starts is pending only after it), then until no image on or near the screen is still loading and no animation
+  // that has an end is still running (the next slide, the next image it starts is looked for again).
+  const frame = () => new Promise(r => { requestAnimationFrame(() => r()); setTimeout(r, 100); });      // a page that draws no frame answers all the same
+  const nearScreen = img => { const b = img.getBoundingClientRect(); return b.width > 0 && b.height > 0 && b.bottom > -innerHeight && b.top < 2 * innerHeight; };
+  async function settled(cap = 1500) {
+    const end = performance.now() + cap;
+    await frame(); await frame();
+    while (performance.now() < end) {
+      const pending = [
+        ...[...document.images].filter(i => !i.complete && nearScreen(i)).map(i => new Promise(r => { i.addEventListener('load', r, { once: true }); i.addEventListener('error', r, { once: true }); })),
+        ...document.getAnimations().filter(a => a.playState === 'running' && Number.isFinite(a.effect?.getComputedTiming().endTime)).map(a => a.finished.catch(() => {})),
+      ];
+      if (!pending.length) return;
+      await Promise.race([Promise.all(pending), new Promise(r => setTimeout(r, end - performance.now()))]);
+      await frame();
+    }
+  }
+
   // What the agent has been shown in this document, by ref (an element keeps its ref for the life of the page): so what
   // it is shown after an action can leave out what it already has. A new document starts with nothing shown.
   // Text lines (a live region's, a field's error) are keyed 'say:' or 'msg:' + a ref: they are new or changed like a control's line, but
@@ -724,7 +743,8 @@
     sh.innerHTML = `<style>
       :host{--c:#8958FE}
       .glow{position:fixed;inset:0;box-shadow:inset 0 0 0 2px var(--c),inset 0 0 28px 2px color-mix(in srgb,var(--c) 45%,transparent);
-        opacity:0;transition:opacity .25s;animation:breathe 2.4s ease-in-out infinite}
+        opacity:0;transition:opacity .25s}
+      .on:not(.still) .glow{animation:breathe 2.4s ease-in-out infinite}
       .on .glow{opacity:1}
       @keyframes breathe{50%{box-shadow:inset 0 0 0 2px var(--c),inset 0 0 40px 6px color-mix(in srgb,var(--c) 35%,transparent)}}
       .cur{position:fixed;left:0;top:0;opacity:0;transition:opacity .2s;will-change:transform}
@@ -741,7 +761,8 @@
         background:rgba(10,10,10,.88);color:#f4f4f6;font:500 12px/1.2 system-ui,-apple-system,"Segoe UI",sans-serif;padding:7px 12px;border-radius:999px;box-shadow:0 0 0 1px rgba(255,255,255,.08),0 8px 30px rgba(0,0,0,.2);
         max-width:70vw;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;transition:all .2s;display:flex;gap:8px;align-items:center}
       .on .pill{opacity:1;transform:translateX(-50%)}
-      .dot{width:7px;height:7px;border-radius:50%;background:var(--c);animation:blink 1s infinite;flex:none}
+      .dot{width:7px;height:7px;border-radius:50%;background:var(--c);flex:none}
+      .on:not(.still) .dot{animation:blink 1s infinite}
       @keyframes blink{50%{opacity:.3}}
       .ask{position:fixed;bottom:56px;right:16px;width:min(360px,calc(100vw - 32px));pointer-events:auto;
         background:#0a0a0a;color:#f4f4f6;border-radius:16px;padding:14px 16px;font:14px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif;
@@ -786,19 +807,22 @@
   }
 
   const overlay = {
-    show(label, color, start) {
+    // still: nobody is looking at this tab (it is drawn only because a call is working on it): the glow and the dot do not breathe and blink, which would
+    // cost a frame every 16 ms (a third of a core in a browser without a GPU) for what nobody sees. Never animated while the overlay is hidden either.
+    show(label, color, start, still) {
       const u = ensureOverlay();
       if (!overlayHost.isConnected) document.documentElement.appendChild(overlayHost);
       if (color) overlayHost.style.setProperty('--c', color);
       if (start) { pos.x = start.x; pos.y = start.y; u.cur.style.transform = `translate(${pos.x}px,${pos.y}px)`; }
       u.tag.textContent = label || 'Agent';
+      u.root.classList.toggle('still', !!still);
       u.root.classList.add('on');
     },
     hide() { if (ui) { ui.root.classList.remove('on'); ui.hl.style.opacity = 0; } },
     visible(v) { if (overlayHost) overlayHost.style.visibility = v ? 'visible' : 'hidden'; },
     status(text) { ensureOverlay().pill.textContent = text; },
     // show() then status() in one call, so starting an action costs one injection instead of two.
-    begin(label, color, start, text) { this.show(label, color, start); this.status(text); },
+    begin(label, color, start, text, still) { this.show(label, color, start, still); this.status(text); },
     highlight(rect) {
       const u = ensureOverlay();
       if (!rect) { u.hl.style.opacity = 0; return; }
@@ -849,5 +873,5 @@
   // and each lookup by coordinates is given the first number to use, from a range of its own (a number below the counter changes nothing).
   // `floors` says so: a script without it is seeded once by the service worker that injects it.
   const seed = n => { if (n > nextRef) nextRef = n; };
-  window.__sc = { readPage, locate, setValue, pageText, overlay, seed, markFileInput, unmark, scrollAt, hit, seek, floors: true };
+  window.__sc = { readPage, locate, setValue, pageText, overlay, seed, markFileInput, unmark, scrollAt, hit, seek, settled, floors: true };
 })();

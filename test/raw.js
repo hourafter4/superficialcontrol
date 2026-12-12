@@ -18,11 +18,17 @@ async function connect(url) {
   let id = 0;
   const pending = new Map();
   ws.onmessage = e => { const m = JSON.parse(e.data); pending.get(m.id)?.(m); pending.delete(m.id); };
+  const send = async (method, params) => {
+    const m = await new Promise(res => { pending.set(++id, res); ws.send(JSON.stringify({ id, method, params })); });
+    if (m.error) throw new Error(`${method}: ${m.error.message}`);
+    return m.result;
+  };
   return {
+    send,
     async eval(expression) {
-      const m = await new Promise(res => { pending.set(++id, res); ws.send(JSON.stringify({ id, method: 'Runtime.evaluate', params: { expression, awaitPromise: true, returnByValue: true } })); });
-      if (m.result?.exceptionDetails) throw new Error(m.result.exceptionDetails.exception?.description || m.result.exceptionDetails.text);
-      return m.result?.result?.value;
+      const r = await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
+      if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description || r.exceptionDetails.text);
+      return r.result?.value;
     },
     close: () => ws.close(),
   };
@@ -51,6 +57,17 @@ export async function launchRaw({ profile = '.profiles/raw', scHome, dpr = 1, pe
       if (!t) throw new Error(`no tab with ${part}`);
       const c = await connect(t.webSocketDebuggerUrl);
       try { return await c.eval(expression); } finally { c.close(); }
+    },
+    // The classes of the agent's overlay in a tab ('root on still'): it is in a closed shadow root, which the DevTools protocol can see into.
+    async overlay(part) {
+      const t = (await targets()).find(x => x.type === 'page' && x.url.includes(part));
+      const c = await connect(t.webSocketDebuggerUrl);
+      try {
+        const { root } = await c.send('DOM.getDocument', { depth: -1, pierce: true });
+        const all = (n, out = []) => { out.push(n); for (const k of [...(n.shadowRoots || []), ...(n.children || [])]) all(k, out); return out; };
+        const el = all(root).find(n => n.nodeName === 'DIV' && n.attributes?.[n.attributes.indexOf('class') + 1]?.split(' ').includes('root'));
+        return el?.attributes[el.attributes.indexOf('class') + 1].split(' ');
+      } finally { c.close(); }
     },
     async worker(expression) {
       let t;
