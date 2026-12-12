@@ -58,6 +58,64 @@ glm 15/16, 178, 0.70 M -> 16/16, 157, 0.64 M; qwen 15/16, 209, 1.21 M -> 16/16, 
 1.20 M -> 16/16, 113, 1.28 M. (Haiku's token counts include Claude Code's own system prompt and cache reads.)
 The Go models run on a subscription, so their cost isn't known per call.
 
+After Task 6B (what the page said in the reply to an action, honest errors, scroll to text), extension 6ab5b25
+(`bench/results/hard-after-task6b.json`, run on top of Task 2's deltas and Task 6A's fixes, so the comparison with
+after Task 1 includes them):
+
+| task | deepseek-v4.1-flash | haiku | glm-5.3-flash | qwen3.8-flash |
+|---|---|---|---|---|
+| splash | PP (6/6) | PP (5/5) | PP (5/5) | PP (19/8) |
+| menu | PP (6/7) | PF (6/6) | PP (5/5) | PP (10/12) |
+| booking | PP (10/9) | PP (8/6) | PP (7/5) | PP (9/10) |
+| upload | PP (8/7) | PP (6/6) | PP (7/4) | PP (7/10) |
+| orders | PP (7/4) | PP (5/5) | PP (4/4) | PP (6/7) |
+| members | PP (5/5) | PP (4/4) | PF (4/9) | PP (5/7) |
+| billing | PP (12/10) | PP (7/8) | PP (16/10) | PP (12/12) |
+| signup | PP (8/8) | PP (8/7) | PP (9/13) | PP (9/17) |
+
+| run | passed | LLM calls | input tokens | output tokens | Haiku cost |
+|---|---|---|---|---|---|
+| after Task 1 (33d3e7f) | 64/64 | 622 | 3.58 M | 65 k | $0.0475 / 16 attempts |
+| after Task 6B (6ab5b25) | 62/64 | 486 (-22%) | 2.43 M (-32%) | 56 k (-13%) | $0.0411 / 16 attempts |
+
+Per model, calls / input tokens after Task 1 -> after Task 6B: deepseek 175 / 0.78 M -> 118 / 0.44 M (-33% / -43%);
+haiku 113 / 1.28 M -> 96 / 0.93 M (-15% / -27%); glm 157 / 0.64 M -> 112 / 0.36 M (-29% / -44%); qwen 177 / 0.89 M
+-> 160 / 0.69 M (-10% / -22%). Per task, calls over all four models: orders 96 -> 42, booking 92 -> 64, signup
+114 -> 79, billing 111 -> 87, menu 62 -> 57, members 40 -> 43, upload 54 -> 55, splash 53 -> 59.
+
+Where the calls went (tool calls 633 -> 478; `get_page_text` 118 -> 32; calls that directly follow a click, key,
+form_input or batch and are a `get_page_text`, `read_page` or screenshot: 132 -> 73):
+- `orders`: `scroll` with `to_text` ("Order #10237") finds the row in one call, and the click on it returns the order's
+  page text with the tracking code (no `get_page_text`). Haiku 15/10 -> 5/5 calls, glm 13/12 -> 4/4, deepseek 11/14 -> 7/4.
+- `booking`: `form_input` on the read-only date field is refused with "use the page's own control" instead of "value
+  set". glm 22/11 -> 7/5.
+- `signup`: the validation error is in the reply to Next (`alert "Enter the phone number in ..."`). deepseek 18/15 ->
+  8/8, qwen 12/21 -> 9/17, glm 16/12 -> 9/13.
+- `billing`: the invoice's page text (with "Amount due") comes with the click that opens it. deepseek 16/16 -> 12/10.
+- `form_input` on a switch works (glm, `splash`: `switch "Email digests": checked=true`; it was `Illegal invocation`). Nobody sent a
+  bare ref, `view-source:` or `Down` this time (each is accepted or refused in one line now).
+
+The two failures, and the cells that got worse, read from their transcripts:
+- **haiku `menu` #2 (fail).** It opened the menu, chose "off", read the dialog text, which the reply to that click now
+  carries ("changes you send for review are published automatically once they are approved"), and pressed Cancel:
+  "Do not publish anything" and "published automatically" sounded like a conflict. Haiku passed `menu` #1 (6 calls) and
+  every earlier run; before, no model saw the paragraph unless it asked for the text. A task-wording ambiguity that
+  better visibility exposed (the same one the pilot run found), not a tool fault; left as is so runs stay comparable.
+- **glm `members` #2 (fail).** The page text (12 table rows) came with the listing of twelve `button "Remove"`; glm
+  counted two rows too far ("Dana Whitfield is ref_10") and the page's `confirm()` was accepted at once: Greg Olsen was
+  removed, then Dana. #1 passed in 4 calls, as did both runs after Task 1. The tool gives text lines and identical buttons
+  and leaves the mapping to the model. Fix to try: when several listed controls share a name, add their row's text
+  (`button "Remove" [ref_8] in "Dana Whitfield dana.whitfield@acme.test Editor"`).
+- glm `splash` 3/3 -> 5/5 calls: it used `form_input` on the switch (now works) and single calls instead of one
+  `browser_batch`; no tool fault. qwen `splash` #1 (19 calls): it saved correctly (`status "Saved."` came back), then
+  re-navigated and saved twice more to be sure; qwen needed 10-11 calls here before too.
+- Haiku takes more screenshots (4 -> 14 in the run) when it wants to confirm a state; they are among the reads that remain.
+
+New slips in this run, each one call: `computer {action: "key", value: "Escape"}` and `{action: "key", key: "ctrl+shift+r"}`
+(`Cannot read properties of undefined (reading 'trim')`: `key` has the `type` bug, it needs `text`), `computer
+{action: "click"}` (schema error: the action is `left_click`), a ref used in the tab that was current before a link
+opened a new one ("ref_28 is stale or not found", glm `billing` twice, 2-3 calls each: say that the current tab changed).
+
 The cheap models already finish almost every task. The difference between them, and what tool changes can still
 win, is in calls and tokens: Haiku needs ~6-7 calls per task, the flash models 9-10, and the extra calls are mostly
 the same few patterns (below). After Task 1 every cell passes, so pass/fail stops separating models; the next

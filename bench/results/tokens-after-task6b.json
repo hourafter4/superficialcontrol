@@ -1,0 +1,196 @@
+{
+  "label": "after-task6b",
+  "at": "2026-12-12T02:39:52.139Z",
+  "node": "v22.22.0",
+  "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36",
+  "total": {
+    "calls": 27,
+    "chars": 14239,
+    "images": 1
+  },
+  "flows": [
+    {
+      "name": "form fill",
+      "calls": 7,
+      "chars": 1577,
+      "images": 0,
+      "steps": [
+        {
+          "tool": "navigate",
+          "chars": 416,
+          "images": 0
+        },
+        {
+          "tool": "read_page",
+          "chars": 264,
+          "images": 0
+        },
+        {
+          "tool": "computer",
+          "action": "type",
+          "chars": 15,
+          "images": 0
+        },
+        {
+          "tool": "computer",
+          "action": "type",
+          "chars": 15,
+          "images": 0
+        },
+        {
+          "tool": "form_input",
+          "chars": 26,
+          "images": 0
+        },
+        {
+          "tool": "computer",
+          "action": "left_click",
+          "chars": 444,
+          "images": 0
+        },
+        {
+          "tool": "computer",
+          "action": "left_click",
+          "chars": 397,
+          "images": 0
+        }
+      ]
+    },
+    {
+      "name": "long list",
+      "calls": 5,
+      "chars": 9675,
+      "images": 0,
+      "steps": [
+        {
+          "tool": "navigate",
+          "chars": 2550,
+          "images": 0
+        },
+        {
+          "tool": "computer",
+          "action": "scroll",
+          "chars": 2648,
+          "images": 0
+        },
+        {
+          "tool": "computer",
+          "action": "scroll",
+          "chars": 3241,
+          "images": 0
+        },
+        {
+          "tool": "computer",
+          "action": "left_click",
+          "chars": 997,
+          "images": 0
+        },
+        {
+          "tool": "navigate",
+          "chars": 239,
+          "images": 0
+        }
+      ]
+    },
+    {
+      "name": "catalogue search",
+      "calls": 7,
+      "chars": 1509,
+      "images": 0,
+      "steps": [
+        {
+          "tool": "navigate",
+          "chars": 297,
+          "images": 0
+        },
+        {
+          "tool": "computer",
+          "action": "left_click",
+          "chars": 359,
+          "images": 0
+        },
+        {
+          "tool": "computer",
+          "action": "type",
+          "chars": 14,
+          "images": 0
+        },
+        {
+          "tool": "computer",
+          "action": "key",
+          "chars": 253,
+          "images": 0
+        },
+        {
+          "tool": "computer",
+          "action": "left_click",
+          "chars": 202,
+          "images": 0
+        },
+        {
+          "tool": "get_page_text",
+          "chars": 69,
+          "images": 0
+        },
+        {
+          "tool": "navigate",
+          "chars": 315,
+          "images": 0
+        }
+      ]
+    },
+    {
+      "name": "widgets",
+      "calls": 8,
+      "chars": 1478,
+      "images": 1,
+      "steps": [
+        {
+          "tool": "navigate",
+          "chars": 354,
+          "images": 0
+        },
+        {
+          "tool": "read_page",
+          "chars": 262,
+          "images": 0
+        },
+        {
+          "tool": "computer",
+          "action": "left_click",
+          "chars": 208,
+          "images": 0
+        },
+        {
+          "tool": "computer",
+          "action": "left_click",
+          "chars": 214,
+          "images": 0
+        },
+        {
+          "tool": "computer",
+          "action": "type",
+          "chars": 14,
+          "images": 0
+        },
+        {
+          "tool": "computer",
+          "action": "left_click",
+          "chars": 209,
+          "images": 0
+        },
+        {
+          "tool": "get_page_text",
+          "chars": 107,
+          "images": 0
+        },
+        {
+          "tool": "computer",
+          "action": "screenshot",
+          "chars": 110,
+          "images": 1
+        }
+      ]
+    }
+  ]
+}
