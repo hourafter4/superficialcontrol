@@ -633,8 +633,12 @@ export const tools = {
         if (asked) {                                          // only an answer got through (dispatchTool): Enter accepts, Escape cancels
           const accept = answerKey(a) === 'Enter';
           const failed = await cdp(tabId, 'Page.handleJavaScriptDialog', { accept, ...(accept && asked.type === 'prompt' ? { promptText: asked.text } : {}) }).then(() => '', e => e.message);
-          if (failed) throw new Error(`could not answer the ${asked.type}: ${failed}`);       // (it stays held: it may well be open)
+          if (failed && !/no dialog is showing/i.test(failed)) throw new Error(`could not answer the ${asked.type}: ${failed}`);       // (it stays held: it may well be open)
           held.delete(tabId);
+          if (failed) {                                       // the browser says none is open: it was closed where this worker did not hear it
+            out = `The ${asked.type} was already closed: the page is not waiting on it any more. Page: ${await pageInfo(tabId)}`;
+            break;
+          }
           drove.set(tabId, Date.now());
           await settle(tabId);
           out = `Pressed ${keys}: ${accept ? 'accepted' : 'cancelled'} the ${asked.type}. Page: ${await pageInfo(tabId)}`;

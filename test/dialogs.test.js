@@ -163,6 +163,22 @@ test('an answer the browser does not take is reported, not called accepted', asy
   assert.ok(ms < 4000, `it took ${Math.round(ms)} ms`);
 });
 
+// When the browser says no dialog is showing, the close event never reached the worker (it was answered where the worker does not listen): the
+// hold is stale, and keeping it would answer every call and every key on the tab with a question nobody asks any more.
+test('a key for a dialog that the browser says is not showing ends the hold and says so', async () => {
+  const { A, remove } = await members('Dialog Gone');
+  const page = ctx.pages().filter(p => p.url().includes('members.html?confirm')).at(-1);
+  const opened = new Promise(r => page.once('dialog', r));
+  await A.call('computer', { action: 'left_click', ref: remove('Dana Whitfield') });
+  const id = Number(text(await A.call('tabs_context', {})).match(/\* tabId=(\d+)/)[1]);
+  await sw.evaluate(tab => chrome.debugger.detach({ tabId: tab }), id);                              // the worker hears no more of this page's dialogs
+  await (await opened).dismiss();                                                                    // and it is closed, elsewhere
+  await sw.evaluate(tab => chrome.debugger.attach({ tabId: tab }, '1.3').then(() => chrome.debugger.sendCommand({ tabId: tab }, 'Page.enable')), id);
+  const out = await key(A, 'Enter');
+  assert.match(out, /^The confirm was already closed: the page is not waiting on it any more\./, out);
+  assert.match(text(await A.call('read_page', {})), /button "Add member"/, 'the tab is free: a listing, not the question');
+});
+
 test('an alert is still accepted at once, and said', async () => {
   const A = agent('Dialog Nine');
   const nav = text(await A.call('navigate', { url: `${base}/extras.html` }));
