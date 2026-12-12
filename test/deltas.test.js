@@ -158,6 +158,13 @@ test('a delta says when the page changed its title, which the listing of control
   assert.match(out, /Page now: only what is new[^\n]*\nPage: Preferences \(deleted\) — .*delta\.html\n~ button "Menu"/);
 });
 
+test('a click that changes the address says so once, not again in the delta', async () => {
+  const nav = text(await A.call('navigate', { url: `${base}/big.html` }));
+  const out = await click(ref(nav, /link "Item 2"/));                // a link to an anchor on the same page
+  assert.match(out, /^Clicked link "Item 2"\. Page changed: Big page — .*big\.html#r2\n\nPage now: /);
+  assert.doesNotMatch(out, /^Page: /m);
+});
+
 test('scrolling lists only the rows that came into range; scrolling back lists nothing', async () => {
   const nav = text(await A.call('navigate', { url: `${base}/big.html` }));
   const down = text(await A.call('computer', { action: 'scroll', scroll_direction: 'down', scroll_amount: 10 }));

@@ -396,7 +396,7 @@ export const tools = {
           clickCount: act === 'double_click' ? 2 : act === 'triple_click' ? 3 : 1 });
         await settle(tabId);
         const t = await chrome.tabs.get(tabId);
-        out = `Clicked ${loc.desc}.` + (t.url !== urlBefore ? ` Page changed: ${t.title} — ${t.url}` : '');
+        out = `Clicked ${loc.desc}.` + (t.url !== urlBefore ? ` Page changed: ${await pageInfo(tabId)}` : '');
         break;
       }
       case 'left_click_drag': {
@@ -432,9 +432,7 @@ export const tools = {
         await begin(tabId, s, `Pressing ${a.text}`);
         for (const k of a.text.trim().split(/\s+/)) await pressKey(tabId, k);
         await settle(tabId);
-        out = `Pressed ${a.text}.`;
-        const t = await chrome.tabs.get(tabId);
-        out += ` Page: ${t.title} — ${t.url}`;
+        out = `Pressed ${a.text}. Page: ${await pageInfo(tabId)}`;
         break;
       }
       case 'scroll': {
