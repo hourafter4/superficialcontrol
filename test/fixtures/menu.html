@@ -1,0 +1,11 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Menu</title>
+<style>body{font:16px system-ui;margin:40px}[role=menu],[role=tree]{border:1px solid #999;padding:4px;width:260px}[role^=menuitem],[role=treeitem]{padding:6px}</style></head>
+<body><h1>Menu</h1>
+<button aria-haspopup="menu" aria-expanded="true">Publishing</button>
+<div role="menu">
+  <div role="menuitemradio" aria-checked="true" tabindex="-1">Managed publishing on</div>
+  <div role="menuitemradio" aria-checked="false" tabindex="-1">Managed publishing off</div>
+  <div role="menuitemcheckbox" aria-checked="true" tabindex="-1">Email me</div>
+</div>
+<div role="tree"><div role="treeitem" aria-expanded="false" tabindex="0">Releases</div></div>
+</body></html>

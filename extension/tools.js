@@ -18,10 +18,36 @@ chrome.storage.onChanged.addListener(c => { if (c.animate) pace = toPace(c.anima
 const drove = new Map();      // tabId -> ms
 const cdp = (tabId, method, params = {}) => {
   if (/^(Input\.|Page\.navigate|DOM\.setFileInputFiles)/.test(method)) drove.set(tabId, Date.now());
-  return chrome.debugger.sendCommand({ tabId }, method, params);
+  const p = chrome.debugger.sendCommand({ tabId }, method, params);
+  return method.startsWith('Input.') ? taken(tabId, p) : p;
 };
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const withTimeout = (p, ms) => Promise.race([p, sleep(ms)]);
+
+// Every wait on the page is bounded: a frozen or busy page (or one behind a dialog) fails fast with this, never hangs.
+const PAGE_DEADLINE = 15000;
+const inTime = p => {
+  let t;
+  const late = new Promise((_, no) => { t = setTimeout(() => no(new Error(`the page did not answer within ${PAGE_DEADLINE / 1000} s (it may be frozen, busy or behind a dialog). Try again, take a screenshot, or navigate again.`)), PAGE_DEADLINE); });
+  return Promise.race([p, late]).finally(() => clearTimeout(t));
+};
+
+// CDP answers an input event only once the page has handled it, so a page stuck in a long script holds the action
+// until the script ends. Don't wait that long: note it, and let the caller skip reading the page (the read would
+// only wait for the same script).
+const INPUT_WAIT = 3000;
+const stuck = new Map();      // tabId -> the latest input the page has not taken yet
+export const busy = tabId => stuck.has(tabId);
+function taken(tabId, p) {
+  let answered = false;
+  p.then(() => { answered = true; }, () => { answered = true; });
+  return Promise.race([p, sleep(INPUT_WAIT).then(() => {
+    if (answered) return;
+    if (!stuck.has(tabId)) note(tabId, `The page has not taken the input after ${INPUT_WAIT / 1000} s: it is busy (a long script) or frozen, so it may not have reacted yet.`);
+    stuck.set(tabId, p);
+    p.finally(() => { if (stuck.get(tabId) === p) stuck.delete(tabId); }).catch(() => {});
+  })]);
+}
 
 chrome.debugger.onDetach.addListener(src => attached.delete(src.tabId));
 chrome.tabs.onRemoved.addListener(id => { attached.delete(id); lastPos.delete(id); refFloor.delete(id); notes.delete(id); opened.delete(id); drove.delete(id); });
@@ -86,7 +112,7 @@ async function settle(tabId, startWait = 120, cap = 10000) {
 // Run a function from content.js in the tab's isolated world, injecting it first if needed.
 export async function call(tabId, path, args = []) {
   const run = async () => {
-    const [res] = await chrome.scripting.executeScript({
+    const [res] = await inTime(chrome.scripting.executeScript({
       target: { tabId },
       func: async (path, args) => {
         if (!window.__sc) return { missing: true };
@@ -95,13 +121,13 @@ export async function call(tabId, path, args = []) {
         try { return { ok: true, value: await fn(...args) }; } catch (e) { return { ok: false, error: e.message }; }
       },
       args: [path, args],
-    });
+    }));
     return res?.result;
   };
   let r = await run();
   if (r?.missing) {
-    await chrome.scripting.executeScript({ target: { tabId }, files: ['content.js'] });
-    await chrome.scripting.executeScript({ target: { tabId }, func: n => window.__sc.seed(n), args: [refFloor.get(tabId) || 1] });
+    await inTime(chrome.scripting.executeScript({ target: { tabId }, files: ['content.js'] }));
+    await inTime(chrome.scripting.executeScript({ target: { tabId }, func: n => window.__sc.seed(n), args: [refFloor.get(tabId) || 1] }));
     r = await run();
   }
   if (!r) throw new Error('page did not respond (navigating, or a page extensions cannot access)');
@@ -230,12 +256,12 @@ async function drag(tabId, from, to) {
 async function screenshot(tabId) {
   await ov(tabId, 'visible', [false]);
   try {
-    const m = await cdp(tabId, 'Page.getLayoutMetrics');
+    const m = await inTime(cdp(tabId, 'Page.getLayoutMetrics'));
     const vv = m.cssVisualViewport;
-    const { data } = await cdp(tabId, 'Page.captureScreenshot', {
+    const { data } = await inTime(cdp(tabId, 'Page.captureScreenshot', {
       format: 'jpeg', quality: 60,
       clip: { x: vv.pageX, y: vv.pageY, width: vv.clientWidth, height: vv.clientHeight, scale: 1 },
-    });
+    }));
     return { data, mimeType: 'image/jpeg', width: Math.round(vv.clientWidth), height: Math.round(vv.clientHeight) };
   } finally {
     await ov(tabId, 'visible', [true]);

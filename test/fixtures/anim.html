@@ -1,0 +1,18 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Animated panel</title>
+<style>body{font:16px system-ui;margin:40px}
+/* Opens with a CSS transition only (no DOM change). Like Angular Material menus, the panel takes no clicks while it animates. */
+#panel{visibility:hidden;opacity:0;transform:translateY(300px);transition:opacity .5s linear,transform .5s linear,visibility 0s .5s}
+#panel.open{visibility:visible;opacity:1;transform:none;transition:opacity .5s linear,transform .5s linear}
+#panel.animating{pointer-events:none}
+#panel button{display:block;margin:4px 0;padding:6px 20px}
+.spin{width:16px;height:16px;border:2px solid #999;border-top-color:transparent;border-radius:50%;animation:spin 1s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}</style></head>
+<body><h1>Animated panel</h1><div class="spin"></div>
+<button id="show">Open panel</button>
+<div id="panel"><button>Alpha</button><button>Beta</button><button>Gamma</button></div>
+<p id="out"></p>
+<script>
+show.onclick = () => { panel.classList.add('open', 'animating'); };
+panel.addEventListener('transitionend', e => { if (e.propertyName === 'transform') panel.classList.remove('animating'); });
+for (const b of panel.querySelectorAll('button')) b.onclick = () => { out.textContent = 'Picked ' + b.textContent; };
+</script></body></html>

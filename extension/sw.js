@@ -1,6 +1,6 @@
 // Service worker: sessions, tab ownership, and the two ways in —
 // the native bridge (external harnesses via MCP/CLI) and the side panel (built-in agent).
-import { tools, notes, note, call, ov, pageOpener } from './tools.js';
+import { tools, notes, note, call, ov, pageOpener, busy } from './tools.js';
 
 const HOST = 'com.superficialcontrol.bridge';
 const COLORS = [['#8958FE', 'purple'], ['#0E9AC8', 'cyan'], ['#E11D48', 'red'], ['#16A34A', 'green'], ['#F25C2A', 'orange']];
@@ -334,11 +334,11 @@ async function dispatchTool(s, name, args) {
 }
 
 // For harness calls, actions that can change the page return the fresh listing too,
-// so the model doesn't spend a whole turn on read_page.
+// so the model doesn't spend a whole turn on read_page. Not while the page is still busy with the action's input.
 const CHANGES_PAGE = new Set(['left_click', 'double_click', 'triple_click', 'key', 'scroll']);
 async function withPage(s, tool, args, r) {
   const changes = tool === 'navigate' || tool === 'browser_batch' || (tool === 'computer' && CHANGES_PAGE.has(args.action));
-  if (!changes || typeof r !== 'string') return r;
+  if (!changes || typeof r !== 'string' || busy(args.tabId ?? s.tabId)) return r;
   try { return `${r}\n\nPage now:\n${await dispatch(s, 'read_page', { tabId: args.tabId, filter: 'viewport' })}`; } catch { return r; }
 }
 

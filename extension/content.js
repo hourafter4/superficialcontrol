@@ -10,7 +10,7 @@
   let nextRef = 1;
 
   const INTERACTIVE = new Set(['draggable', 'link', 'button', 'textbox', 'searchbox', 'checkbox', 'radio', 'combobox',
-    'slider', 'switch', 'tab', 'menuitem', 'option', 'spinbutton', 'listbox']);
+    'slider', 'switch', 'tab', 'menuitem', 'menuitemradio', 'menuitemcheckbox', 'treeitem', 'option', 'spinbutton', 'listbox']);
   const CONTROLS = 'a[href],button,input,select,textarea,[role=button],[role=link],[tabindex]';
   const LANDMARK = new Set(['heading', 'navigation', 'main', 'form', 'dialog', 'list', 'listitem',
     'table', 'row', 'cell', 'img', 'banner', 'contentinfo', 'region', 'article']);
@@ -91,7 +91,7 @@
 
   function state(el, r) {
     const s = [];
-    if (r === 'checkbox' || r === 'radio' || r === 'switch') {
+    if (['checkbox', 'radio', 'switch', 'menuitemradio', 'menuitemcheckbox'].includes(r)) {
       const c = el.checked ?? el.getAttribute('aria-checked') === 'true';
       if (c) s.push('checked');
     }
@@ -135,18 +135,23 @@
   new MutationObserver(records => { if (!records.every(ours)) lastChange = performance.now(); })
     .observe(document, { childList: true, subtree: true, characterData: true });
 
-  // Wait until the DOM stops changing (SPAs keep rendering after "load"): 150 ms quiet, 1.5 s cap.
+  // A menu or date picker that opens with a CSS animation changes no DOM, and clicks land wrong until it stops.
+  // Endless ones (spinners) never stop, and our own overlay's don't count.
+  const animating = () => document.getAnimations().some(a => a.playState === 'running' &&
+    a.effect?.getComputedTiming().endTime !== Infinity && a.effect?.target?.getRootNode().host !== overlayHost);
+
+  // Wait until the DOM stops changing (SPAs keep rendering after "load") and nothing is animating: 150 ms quiet, 1.5 s cap.
   // Nothing to wait for if it has already been quiet that long and no input went to the tab within the cap: a page
   // can answer a click late (fetch, then render) with no change showing yet. sinceInput is ms since the extension
   // last sent input to the tab; unknown (an older service worker) counts as recent.
   function quiet(sinceInput, idle = 150, cap = 1500) {
     const start = performance.now();
-    if (start - lastChange >= idle && sinceInput >= cap) return Promise.resolve();
+    if (start - lastChange >= idle && sinceInput >= cap && !animating()) return Promise.resolve();
     return new Promise(resolve => {
       const check = () => {
         const now = performance.now(), calm = now - Math.max(lastChange, start);
-        if (calm >= idle || now - start >= cap) resolve();
-        else setTimeout(check, Math.min(idle - calm, cap - (now - start)));
+        if ((calm >= idle && !animating()) || now - start >= cap) resolve();
+        else setTimeout(check, Math.min(Math.max(idle - calm, 50), cap - (now - start)));
       };
       setTimeout(check, idle);
     });
@@ -193,6 +198,14 @@
       }
     };
     walk(document.body || document.documentElement, 0);
+    // A static splash ("Loading…") reads as settled. When nothing would be listed, give the page up to 3 s more to
+    // show its controls: wait for the DOM to change, let it settle, and read again.
+    for (const until = performance.now() + 3000; !out.length && !truncated && performance.now() < until;) {
+      const seen = lastChange;
+      while (lastChange === seen && performance.now() < until) await new Promise(r => setTimeout(r, 50));
+      await quiet(0, 150, Math.max(0, until - performance.now()));
+      walk(document.body || document.documentElement, 0);
+    }
     if (truncated) out.push(`… truncated at ${maxChars} chars; use get_page_text or scroll`);
     const head = `${document.title} ${(document.body?.innerText || '').slice(0, 600)}`;
     if (/just a moment|checking your browser|verify (that )?you are (a )?human|are you a robot|attention required|captcha/i.test(head)) {

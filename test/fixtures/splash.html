@@ -1,0 +1,6 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Splash</title></head>
+<body style="font:16px system-ui;margin:40px"><div>Loading app</div>
+<!-- A static splash, then the app: the DOM does not change while the splash shows. ?ms sets how long (default 1000). -->
+<script>setTimeout(() => { document.body.innerHTML = '<button>Publish</button><button>Settings</button>'; },
+  +new URLSearchParams(location.search).get('ms') || 1000);</script>
+</body></html>
