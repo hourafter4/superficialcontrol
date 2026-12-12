@@ -21,9 +21,10 @@ const ref = (tree, re) => tree.split('\n').find(l => re.test(l)).match(/\[(ref_\
 const fails = p => p.then(() => 'did not fail', e => e.message);
 const titleOf = id => sw.evaluate(i => chrome.tabs.get(i).then(t => t.title), id);
 
+let ext;
 before(async () => {
   // The extension as it is, with a page script that ignores the numbers it is given (what a page from before this version runs).
-  const ext = fs.mkdtempSync(path.join(os.tmpdir(), 'sc-old-page-'));
+  ext = fs.mkdtempSync(path.join(os.tmpdir(), 'sc-old-page-'));
   fs.cpSync(path.resolve(import.meta.dirname, '../extension'), ext, { recursive: true });
   const content = fs.readFileSync(`${ext}/content.js`, 'utf8');
   const old = content.replace('const seed = n => { if (n > nextRef) nextRef = n; };', 'const seed = () => {};');
@@ -34,7 +35,7 @@ before(async () => {
   for (let i = 0; i < 50 && !(fs.existsSync(`${SC_HOME}/run`) && fs.readdirSync(`${SC_HOME}/run`).length); i++) await new Promise(r => setTimeout(r, 100));
   A = new BrowserClient('Refs Skew');
 });
-after(async () => { A?.close(); await ctx?.close(); srv?.close(); });
+after(async () => { A?.close(); await ctx?.close(); srv?.close(); if (ext) fs.rmSync(ext, { recursive: true, force: true }); });
 
 test('a ref that two tabs were given is refused without tabId, naming both, and works with it', async () => {
   const open = async file => {
