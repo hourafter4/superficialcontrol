@@ -44,6 +44,10 @@ export async function launchRaw({ profile = '.profiles/raw', scHome, dpr = 1, pe
     '--no-first-run', '--no-default-browser-check', '--use-mock-keychain', '--password-store=basic',
     `--disable-extensions-except=${ext}`, `--load-extension=${ext}`, ...(dpr !== 1 ? [`--force-device-scale-factor=${dpr}`] : []), 'about:blank'],
   { env: { ...process.env, ...(scHome ? { SC_HOME: scHome } : {}) }, stdio: 'ignore' });
+  // A run that is killed (a test timeout) never gets to close(): do not leave the browser, and the native host it started, behind.
+  const reap = () => { if (proc.exitCode === null && proc.signalCode === null) proc.kill('SIGKILL'); };
+  process.once('exit', reap);
+  for (const sig of ['SIGINT', 'SIGTERM']) process.once(sig, () => { reap(); process.exit(1); });
   let port;
   for (let i = 0; i < 100 && !port; i++) {                       // the browser writes the port it got to this file
     try { port = Number(fs.readFileSync(path.join(dir, 'DevToolsActivePort'), 'utf8').split('\n')[0]); } catch { await sleep(100); }
