@@ -43,6 +43,13 @@ test('computer takes value as text and to_text to scroll to, and browser_batch t
   assert.match(r.content[0].text, /^1\. computer wait: Waited\./);
 });
 
+test('scroll to_text goes through to an extension that says it has it', async () => {
+  await client.callTool({ name: 'navigate', arguments: { url: `${base}/list.html` } });
+  const r = await client.callTool({ name: 'computer', arguments: { action: 'scroll', to_text: 'Catalogue' } });
+  assert.notEqual(r.isError, true, r.content[0].text);
+  assert.match(r.content[0].text, /^"Catalogue" is already on screen\./);
+});
+
 test('calls through to the browser; errors come back as isError', async () => {
   const r = await client.callTool({ name: 'navigate', arguments: { url: `${base}/list.html` } });
   assert.match(r.content[0].text, /Catalogue/);

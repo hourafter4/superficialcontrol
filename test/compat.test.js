@@ -69,6 +69,28 @@ test('an item of a batch that names a computer action as its tool is sent as the
   ]);
 });
 
+test('an argument only a newer extension understands is not sent to one that does not say it has it; once it does, it is, and asked once', async () => {
+  caps = null; got = [];
+  const r = await call('computer', { action: 'scroll', to_text: 'Order #10237' });
+  assert.equal(r.isError, true);
+  assert.equal(r.content[0].text, "this browser's Superficial Control is older than this tool: reload the extension to use to_text");
+  assert.deepEqual(sent(), [], 'nothing was sent');
+  const b = await call('browser_batch', { actions: [{ tool: 'computer', args: { action: 'left_click', ref: 'ref_1' } }, { tool: 'scroll', to_text: 'x' }] });
+  assert.equal(b.isError, true);
+  assert.deepEqual(sent(), [], 'not even the first action of the batch');
+  got = [];
+  await call('computer', { action: 'scroll', scroll_direction: 'down' });
+  assert.deepEqual(got.map(c => c.tool), ['computer'], 'what an older extension understands is sent without asking it anything');
+  caps = ['to_text']; got = [];                        // the extension is reloaded
+  const ok = await call('computer', { action: 'scroll', to_text: 'x' });
+  assert.notEqual(ok.isError, true);
+  assert.deepEqual(got.map(c => c.tool), ['tabs_context', 'computer']);
+  assert.equal(sent()[0].args.to_text, 'x');
+  got = [];
+  await call('computer', { action: 'scroll', to_text: 'y' });
+  assert.deepEqual(got.map(c => c.tool), ['computer'], 'it said so once');
+});
+
 test('the schema says the actions one way and the refs as strings, whatever it takes', async () => {
   const { tools } = await client.listTools();
   const props = tools.find(t => t.name === 'computer').inputSchema.properties;

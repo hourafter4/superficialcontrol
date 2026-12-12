@@ -4,6 +4,9 @@ import { tools, notes, note, call, ov, pageOpener, busy, ACTIONS, actionOf, usag
 
 const HOST = 'com.superficialcontrol.bridge';
 const COLORS = [['#8958FE', 'purple'], ['#0E9AC8', 'cyan'], ['#E11D48', 'red'], ['#16A34A', 'green'], ['#F25C2A', 'orange']];
+// What this extension does that an older one does not, for the bridge to ask for (tabs_context with caps: true) before it sends an argument
+// that needs it: an older extension would ignore the argument and report success (bridge/compat.js).
+const CAPS = ['to_text'];
 const sessions = new Map();   // id -> { id, label, title, color, groupColor, tabs:Set, tabId, groupId }
 let colorIdx = 0;
 
@@ -298,6 +301,7 @@ async function dispatchTool(s, name, args) {
   const hint = usage(name, args);
   if (hint) throw new Error(hint);
   if (name === 'tabs_context') {
+    if (args.caps) return `sc-caps ${JSON.stringify({ caps: CAPS })}`;
     const list = await Promise.all([...s.tabs].map(id => chrome.tabs.get(id).then(t =>
       `${t.id === s.tabId ? '* ' : '  '}tabId=${t.id} ${t.title || '(untitled)'} — ${t.url}`)));
     return list.length ? list.join('\n') : 'No tabs yet. Any tool call (or tabs_create) opens one.';

@@ -8,7 +8,7 @@ import { z } from 'zod';
 import { BrowserClient } from './client.js';
 import { mcpName, who } from './identity.js';
 import { log } from './paths.js';
-import { ACTIONS, actionOf, refOf, fix } from './compat.js';
+import { ACTIONS, actionOf, refOf, prepare } from './compat.js';
 
 const server = new McpServer({ name: 'superficial-control', version: '0.1.0' },
   { instructions: 'On your first navigate or tabs_create call, also pass task and model, so the user can tell their agents apart.' });
@@ -94,7 +94,7 @@ const TOOLS = {
 for (const [name, def] of Object.entries(TOOLS)) {
   server.registerTool(name, def, async args => {
     try {
-      return { content: await browser().call(name, fix(name, args)) };
+      return { content: await browser().call(name, await prepare(browser(), name, args)) };
     } catch (e) {
       log(`mcp ${name} error: ${e.message}`);
       return { isError: true, content: [{ type: 'text', text: e.message }] };
