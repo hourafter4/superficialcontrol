@@ -212,3 +212,23 @@ test('a short page is not told anything about what its listing covers', async ()
   const nav = text(await A.call('navigate', { url: `${base}/small.html` }));
   assert.doesNotMatch(nav, /every visible control|% of the page scrolled|read_page lists everything/);
 });
+
+// ---------- text innerText does not give ----------
+
+test('text in an open shadow root and in a same-origin frame is page text too: a change in it is told, not "no new text"', async () => {
+  const nav = text(await A.call('navigate', { url: `${base}/shadowtext.html` }));
+  assert.match(nav, /\nPage text:\n[^]*Shadow status: pending/, nav);
+  assert.match(nav, /\nPage text:\n[^]*Frame status: pending/, nav);
+  const out = await click(ref(nav, /button "Ship it"/));
+  assert.doesNotMatch(out, /no new or changed/, out);
+  assert.match(out, /^(New p|P)age text:\n[^]*Shadow status: SHIPPED/m, out);       // (the whole listing is shorter than its delta here)
+  assert.match(out, /^(New p|P)age text:\n[^]*Frame status: SHIPPED/m, out);
+});
+
+test('a frame from another origin has text that is not read, so no reply says that no text changed', async () => {
+  const nav = text(await A.call('navigate', { url: `${base}/frame.html` }));
+  assert.match(nav, /^iframe \(cross-origin, not readable/m);
+  const out = await scroll(1);
+  assert.match(out, /no new or changed elements or messages \(other text is not compared: use get_page_text\)/, out);
+  assert.doesNotMatch(out, /no new or changed elements, messages or text/);
+});

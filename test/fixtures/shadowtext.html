@@ -1,0 +1,8 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Shadow</title></head>
+<body style="font:16px system-ui;margin:30px"><h1>Order</h1><button id="go">Ship it</button>
+<div id="host"></div>
+<iframe id="f" width="360" height="50" srcdoc="<p id='p' style='margin:4px;font:16px system-ui'>Frame status: pending</p>"></iframe>
+<script>
+const r = host.attachShadow({ mode: 'open' }); r.innerHTML = '<p id="s">Shadow status: pending</p>';
+go.onclick = () => { r.getElementById('s').textContent = 'Shadow status: SHIPPED'; f.contentDocument.getElementById('p').textContent = 'Frame status: SHIPPED'; };
+</script></body></html>

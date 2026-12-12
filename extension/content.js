@@ -64,6 +64,17 @@
     return s.length > n ? s.slice(0, n - 1) + '…' : s;
   };
 
+  // The text of an open shadow root, a line for each text node that is shown (innerText leaves it out of its host's), or of a frame's document.
+  function deepText(root) {
+    if (root.nodeType === 9) return root.body?.innerText || '';
+    const lines = [];
+    for (const w = root.ownerDocument.createTreeWalker(root, 4); w.nextNode();) {
+      const e = w.currentNode.parentElement, t = norm(w.currentNode.data);
+      if (t && e && !e.closest('script,style,noscript,template') && visible(e)) lines.push(t);
+    }
+    return lines.join('\n');
+  }
+
   // What a row says first: its first cell with text (a td or th, or what has a cell role), else its first text, without what its own control
   // says. '' if it says nothing else.
   function opening(row, own) {
@@ -247,7 +258,7 @@
     seed(floor);
     await quiet(sinceInput);
     const near = filter === 'viewport';
-    let out, ids, size, truncated, controls, total, named, twins, heard, known, talking;   // the listing, the key each line is about, ...
+    let out, ids, size, truncated, controls, total, named, twins, heard, known, talking, inner, blind;   // the listing, the key each line is about, ...
     const add = (line, key) => { out.push(line); ids.push(key); };
     // A line of text that is not a control: skipped when it says what the listing already has (known), or when there are enough of them.
     const speak = (depth, kind, t, key, tail = '') => {
@@ -300,12 +311,13 @@
         const was = talking;
         talking ||= hush;
         walk(el, depth + (shown ? 1 : 0));
-        if (el.shadowRoot) walk(el.shadowRoot, depth + (shown ? 1 : 0));
+        if (el.shadowRoot) { inner.push(el.shadowRoot); walk(el.shadowRoot, depth + (shown ? 1 : 0)); }
         if (el.tagName === 'IFRAME' && visible(el)) {
           let doc = null;
           try { doc = el.contentDocument; } catch { /* cross-origin */ }
-          if (doc?.body) walk(doc.documentElement, depth + 1);   // from <html> so an editable <body> is listed too
+          if (doc?.body) { inner.push(doc); walk(doc.documentElement, depth + 1); }   // from <html> so an editable <body> is listed too
           else {
+            blind = true;                                         // its text is on screen, and cannot be read
             const b = frameOffset(el);
             const line = `iframe (cross-origin, not readable: use a screenshot and coordinates) at x=${Math.round(b.x)} y=${Math.round(b.y)} w=${Math.round(el.offsetWidth)} h=${Math.round(el.offsetHeight)}`;
             size += line.length + 1; add(line, refFor(el)); controls++; total++;
@@ -318,7 +330,7 @@
     const scan = () => {
       seen(watcher.takeRecords());
       tick = ticks;
-      out = []; ids = []; size = 0; truncated = false; controls = total = 0; named = []; twins = []; heard = 0; known = new Set(); talking = false;
+      out = []; ids = []; size = 0; truncated = false; controls = total = 0; named = []; twins = []; heard = 0; known = new Set(); talking = false; inner = []; blind = false;
       walk(document.body || document.documentElement, 0);
       // Controls that share a role and a name (twelve "Remove" buttons) carry what their row says first (its first cell with text, in 40
       // characters), which is what tells the rows apart and does not change when a cell elsewhere in the row does: a clock in every row would
@@ -369,8 +381,9 @@
     // few controls (all of them, not those in the listing) and little text: null when the page has more, so that no reply says it compared it.
     let lines = null;
     if (after && total < FEW) {
-      // All of the body's text, not pageText()'s guess at the main part: that guess flips when a dialog opens outside it.
-      const body = document.body?.innerText || '';
+      // All of the body's text, not pageText()'s guess at the main part: that guess flips when a dialog opens outside it. Its innerText leaves
+      // out the text of open shadow roots and of frames of the same origin, which is on screen as well: theirs is added.
+      const body = [document.body?.innerText || '', ...inner.map(deepText)].join('\n');
       if (body.length <= TEXT_MAX) {
         for (const [e, r] of named) {         // what every control says, in the listing or not, and what a select offers
           const n = name(e, r);
@@ -415,7 +428,7 @@
     const text = [...out, ...notes, ...whole].join('\n');
     if (mode === 'delta' && !moved) {      // a sort changes no line, only their order: say it with the whole listing
       const news = fresh?.length ? ['New page text:', fresh.join('\n')] : [];
-      const diff = changes.length || news.length ? [NEW_OR_CHANGED, ...changes, ...news] : [lines ? NOTHING_NEW_TEXT : NOTHING_NEW];
+      const diff = changes.length || news.length ? [NEW_OR_CHANGED, ...changes, ...news] : [lines && !blind ? NOTHING_NEW_TEXT : NOTHING_NEW];       // (not with a frame whose text cannot be read)
       if (diff.join('\n').length < [...out, ...whole].join('\n').length) return { delta: [...diff, ...notes].join('\n') };
     }
     if (mode === 'read' && out.length && lastRead?.filter === filter && lastRead.text === text && !lastRead.told) {
