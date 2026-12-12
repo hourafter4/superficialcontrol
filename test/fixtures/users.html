@@ -1,0 +1,12 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Users</title>
+<style>body{font:16px system-ui;margin:40px}td,th{padding:4px 12px;text-align:left}</style></head>
+<body><h1>Team</h1>
+<button id="act">Promote everyone to Admin</button>
+<table><thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Last seen</th><th></th></tr></thead><tbody id="rows"></tbody></table>
+<script>
+const people = [['Dana Whitfield', 'dana.whitfield@acme-international-holdings.example.test', 'Viewer', 'last seen 3 days ago'],
+  ['Greg Olsen', 'greg.olsen@acme-international-holdings.example.test', 'Viewer', 'last seen 1 day ago'],
+  ['Iris Park', 'iris.park@acme-international-holdings.example.test', 'Viewer', 'last seen today']];
+rows.innerHTML = people.map(p => `<tr><td>${p[0]}</td><td>${p[1]}</td><td class="role">${p[2]}</td><td>${p[3]}</td><td><button>Remove</button></td></tr>`).join('');
+act.onclick = () => document.querySelectorAll('.role').forEach(td => td.textContent = 'Admin');
+</script></body></html>

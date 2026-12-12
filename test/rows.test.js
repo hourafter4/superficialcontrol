@@ -35,11 +35,11 @@ test('controls that share a role and name carry the text of their row, minus the
   assert.match(nav, /^button "Add member" \[ref_\d+\]$/m);
 });
 
-test('a row told with its button is not told again as page text', async () => {
+test('a row told with its button, all of it, is not told again as page text; one the label cuts off is', async () => {
   const nav = text(await A.call('navigate', { url: `${base}/members.html` }));
   assert.match(nav, /\(row "Dana Whitfield dana@acme\.test Admin"\)/);
   const [, said] = nav.split('\nPage text:\n');
-  assert.equal(said, 'Name Email Role', nav);
+  assert.equal(said, 'Name Email Role\nWendell Ashworth-Featherstonehaugh wendell.ashworth-featherstonehaugh@acme-international.example.test Billing contact Remove', nav);
 });
 
 test('a row is told in 60 characters at most', async () => {
@@ -71,5 +71,14 @@ test('the row is part of the line: a removed row is "-", the other buttons stay 
   let last = '';
   while (left.length > 1) last = text(await A.call('computer', { action: 'left_click', ref: left.shift() }));
   assert.match(last, /^(~ )?button "Remove" \[ref_\d+\]$/m, 'the one that is left is not one of several any more');
-  assert.doesNotMatch(last, /\(row /);
+  assert.doesNotMatch(last, /^[+~] button "Remove" \[ref_\d+\] \(row /m);
+});
+
+// What a row says that its label does not show is told as page text: a claim that nothing changed holds for all of it.
+test('a row longer than its label keeps its tail in the page text, and a change in the tail is told', async () => {
+  const nav = text(await A.call('navigate', { url: `${base}/users.html` }));
+  assert.match(nav, /\nPage text:\n[^]*Viewer/, 'the roles are on screen, so they are in the page text');
+  const out = text(await A.call('computer', { action: 'left_click', ref: ref(nav, /button "Promote everyone to Admin"/) }));
+  assert.doesNotMatch(out, /no new or changed/, out);
+  assert.match(out, /New page text:\n[^]*Admin/, out);
 });

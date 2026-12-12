@@ -318,7 +318,11 @@
       for (const t of twins) {
         const row = same.get(t.key) > 1 && t.el.closest('tr,[role=row],li');
         const said = row && norm(t.name ? norm(row.innerText).replace(t.name, ' ') : row.innerText);
-        if (said) { known.add(said); const tail = ` (row ${JSON.stringify(clip(said, 60))})`; out[t.at] += tail; size += tail.length; }       // said here: not again as page text
+        if (said) {
+          const label = clip(said, 60);
+          if (label === said) known.add(said);                // said here, all of it: not again as page text (what the label cut off still is)
+          const tail = ` (row ${JSON.stringify(label)})`; out[t.at] += tail; size += tail.length;
+        }
       }
     };
     scan();
