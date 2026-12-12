@@ -128,3 +128,12 @@ test('only the rows whose first cell another row repeats carry the whole row; a 
   ], out.slice(0, 600));
   assert.ok(out.length < 700, `the delta is ${out.length} characters`);
 });
+
+// An element with display:contents has no box of its own, but its text is on the screen, where its parent puts it: it is as shown as the
+// nearest element that has a box.
+test('text in a display:contents wrapper, or a cell that is one, is what a row says first', async () => {
+  const nav = text(await A.call('navigate', { url: `${base}/contents.html` }));
+  const labels = name => [...nav.matchAll(new RegExp(`button "${name}" \\[ref_\\d+\\] \\(row "([^"]*)"\\)`, 'g'))].map(m => m[1]);
+  assert.deepEqual(labels('Message'), ['Mia', 'Ned'], 'list items');
+  assert.deepEqual(labels('Archive'), ['Iris Park', 'Hal Jones'], 'ARIA cells');
+});
