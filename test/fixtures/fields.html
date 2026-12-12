@@ -1,0 +1,21 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Fields</title>
+<style>body{font:16px system-ui;margin:0;padding:20px}p{margin:8px 0}.at{position:absolute;left:300px;width:220px;height:40px}</style></head>
+<body><h1>Fields</h1>
+<!-- Things that look like form fields and are not, or are but refuse a value; keys; and two boxes at known coordinates. -->
+<p><label>Delivery date <input id="date" readonly value="14 Mar 2027"></label>
+  <label>Frequency <select id="freq" disabled><option>Daily</option><option>Weekly</option></select></label></p>
+<div><button id="sw" role="switch" aria-checked="false" aria-label="Digests">Digests</button>
+  <div id="cb" role="checkbox" tabindex="0" aria-checked="true" aria-label="Announcements">Announcements</div>
+  <button id="plain">Plain</button></div>
+<p><label>Name <input id="name"></label> <label>Keys <input id="keys"></label></p>
+<pre id="log"></pre>
+<button class="at" style="top:420px" id="pub">Publish changes</button>
+<div class="at" style="top:480px" id="box">Plain text box</div>
+<script>
+const flip = e => e.setAttribute('aria-checked', String(e.getAttribute('aria-checked') !== 'true'));
+sw.onclick = () => flip(sw);
+cb.onclick = () => flip(cb);
+plain.onclick = () => { log.textContent += 'plain '; };
+pub.onclick = () => { log.textContent += 'published '; };
+keys.addEventListener('keydown', e => { log.textContent += e.key + ' '; });
+</script></body></html>

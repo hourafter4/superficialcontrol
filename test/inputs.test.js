@@ -1,0 +1,148 @@
+import os from 'node:os';
+// Honest errors and forgiving inputs: a refusal says why and what to do instead; the slips models make most (a bare ref number,
+// "Down Return", {tool: "wait"}, value for text) work; a click by coordinates says what it hit.
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+
+const SC_HOME = `${os.tmpdir()}/sc-inputs`;
+fs.rmSync(SC_HOME, { recursive: true, force: true });
+process.env.SC_HOME = SC_HOME;
+const { launch } = await import('./launch.js');
+const { serve } = await import('./server.js');
+const { BrowserClient } = await import('../bridge/client.js');
+
+let ctx, sw, srv, base, A;
+const text = c => c.filter(x => x.type === 'text').map(x => x.text).join('\n');
+const ref = (tree, re) => {
+  const line = tree.split('\n').find(l => re.test(l));
+  assert.ok(line, `no line matching ${re} in:\n${tree}`);
+  return line.match(/\[(ref_\d+)\]/)[1];
+};
+const timed = async p => { const t0 = performance.now(); const r = await p; return [r, performance.now() - t0]; };
+const fields = async () => { const nav = text(await A.call('navigate', { url: `${base}/fields.html` })); return [nav, s => ref(nav, s)]; };
+const pageText = async () => text(await A.call('get_page_text', {}));
+const fails = p => p.then(() => 'did not fail', e => e.message);
+
+before(async () => {
+  ({ srv, base } = await serve());
+  ({ ctx, sw } = await launch({ scHome: SC_HOME, profile: '.profiles/inputs' }));
+  for (let i = 0; i < 50 && !(fs.existsSync(`${SC_HOME}/run`) && fs.readdirSync(`${SC_HOME}/run`).length); i++) await new Promise(r => setTimeout(r, 100));
+  A = new BrowserClient('inputs');
+});
+after(async () => { A?.close(); await ctx?.close(); srv?.close(); });
+
+// ---------- form_input ----------
+
+test('form_input on a read-only field says the page sets it through its own control', async () => {
+  const [, at] = await fields();
+  const r = at(/textbox "Delivery date"/);
+  assert.equal(await fails(A.call('form_input', { ref: r, value: '15 Mar 2027' })), `${r} is read-only; the page sets it through its own control (e.g. a date picker): use that`);
+});
+
+test('form_input on a disabled field says it is disabled', async () => {
+  const [, at] = await fields();
+  const r = at(/combobox "Frequency/);
+  assert.match(await fails(A.call('form_input', { ref: r, value: 'Weekly' })), new RegExp(`^${r} is disabled`));
+});
+
+test('form_input on a switch or a checkbox widget clicks it when its state differs, and reports the state', async () => {
+  const [, at] = await fields();
+  const sw1 = at(/switch "Digests"/), cb = at(/checkbox "Announcements"/);
+  assert.match(text(await A.call('form_input', { ref: sw1, value: true })), /switch "Digests": checked=true$/);
+  assert.match(text(await A.call('form_input', { ref: sw1, value: true })), /checked=true$/, 'already on: left as it is');
+  assert.match(text(await A.call('form_input', { ref: cb, value: false })), /checkbox "Announcements": checked=false$/);
+  const tree = text(await A.call('read_page', { full: true }));
+  assert.match(tree, /switch "Digests" \[ref_\d+\] checked/);
+  assert.doesNotMatch(tree, /checkbox "Announcements" \[ref_\d+\] checked/);
+});
+
+test('form_input on something that is not a form field says to click it', async () => {
+  const [, at] = await fields();
+  const b = at(/button "Plain"/), sw1 = at(/switch "Digests"/);
+  assert.equal(await fails(A.call('form_input', { ref: b, value: 'x' })), `${b} is a button, not a form field: click it instead`);
+  assert.equal(await fails(A.call('form_input', { ref: sw1, value: 'weekly' })), `${sw1} is a switch, not a form field: click it instead`);
+});
+
+// ---------- computer ----------
+
+test('type accepts value for text, and says what it needs when it has neither', async () => {
+  const [, at] = await fields();
+  const r = at(/textbox "Name"/);
+  assert.match(text(await A.call('computer', { action: 'type', ref: r, value: 'Ada' })), /^Typed 3 chars\./);
+  assert.match(text(await A.call('read_page', { full: true })), /textbox "Name" \[ref_\d+\] value="Ada"/);
+  assert.equal(await fails(A.call('computer', { action: 'type', ref: r })), 'type needs text');
+});
+
+test('a ref may be written as its number, or without the underscore', async () => {
+  const [, at] = await fields();
+  const n = at(/button "Plain"/).replace('ref_', '');
+  await A.call('computer', { action: 'left_click', ref: n });
+  await A.call('computer', { action: 'left_click', ref: `ref${n}` });
+  await A.call('computer', { action: 'left_click', ref: `REF_${n}` });
+  assert.match(await pageText(), /plain plain plain/);
+  assert.match(await fails(A.call('computer', { action: 'left_click', ref: 'button' })), /not a ref: refs look like ref_27/);
+  assert.match(await fails(A.call('computer', { action: 'left_click', ref: '9999' })), /ref_9999 is stale or not found/);
+});
+
+test('keys: Down, Up, Left, Right, Return, Esc, Del, PgDn, PgUp are the keys they say, and several can be given at once', async () => {
+  const [, at] = await fields();
+  await A.call('computer', { action: 'left_click', ref: at(/textbox "Keys"/) });
+  await A.call('computer', { action: 'key', text: 'Down Return' });
+  await A.call('computer', { action: 'key', text: 'Up Left Right Esc Del PgDn PgUp' });
+  assert.match(await pageText(), /ArrowDown Enter ArrowUp ArrowLeft ArrowRight Escape Delete PageDown PageUp/);
+  await assert.rejects(A.call('computer', { action: 'key', text: 'Sideways' }), /unknown key "Sideways"/);
+});
+
+test('a click by coordinates says what it hit: the nearest listed element with its ref, else its tag and text', async () => {
+  await fields();
+  const pub = text(await A.call('computer', { action: 'left_click', coordinate: [410, 440] }));
+  const m = pub.match(/^Clicked \(410, 440\) on button "Publish changes" \[(ref_\d+)\]\./);
+  assert.ok(m, pub);
+  assert.match(await pageText(), /published/);
+  await A.call('computer', { action: 'left_click', ref: m[1] });              // the ref it named is good
+  assert.match(await pageText(), /published published/);
+  assert.match(text(await A.call('computer', { action: 'left_click', coordinate: [410, 500] })), /^Clicked \(410, 500\) on <div> "Plain text box"\./);
+  assert.match(text(await A.call('computer', { action: 'left_click', coordinate: [1000, 700] })), /^Clicked \(1000, 700\) on <html>\./);
+  assert.match(text(await A.call('computer', { action: 'hover', coordinate: [410, 440] })), /^Hovering \(410, 440\) on button "Publish changes" \[ref_\d+\]\./);
+});
+
+// ---------- browser_batch ----------
+
+test('browser_batch takes a computer action as the tool: {tool: "wait"}', async () => {
+  const [, at] = await fields();
+  const out = text(await A.call('browser_batch', { actions: [
+    { tool: 'wait', duration: 0.1 },
+    { tool: 'left_click', ref: at(/button "Plain"/) },
+    { tool: 'scroll', scroll_direction: 'down' },
+    { tool: 'key', text: 'Tab' },
+  ] }));
+  assert.match(out, /^1\. computer wait: Waited\.\n2\. computer left_click: Clicked button "Plain"\.\n3\. computer scroll: Scrolled down\.\n4\. computer key: Pressed Tab\./);
+  assert.match(await pageText(), /plain/);
+});
+
+// ---------- pages an extension cannot use ----------
+
+test('pages the browser keeps to itself are refused at once, with one clear line', async () => {
+  for (const [url, says] of [[`view-source:${base}/form.html`, /view-source/], ['chrome://version', /off limits/], ['chrome-extension://abc/x.html', /off limits/],
+    ['https://chromewebstore.google.com/detail/x', /Chrome Web Store/]]) {
+    const [msg, ms] = await timed(fails(A.call('navigate', { url })));
+    assert.match(msg, says, url);
+    assert.match(msg, /off limits/, url);
+    assert.ok(ms < 1500, `${url} took ${Math.round(ms)} ms`);
+    assert.match(await fails(A.call('tabs_create', { url })), /off limits/, url);
+  }
+});
+
+test('a read on a tab that sits on such a page fails at once, saying so', async () => {
+  await A.call('navigate', { url: `${base}/form.html` });
+  const id = await sw.evaluate(async u => (await chrome.tabs.query({ url: u + '*' }))[0].id, `${base}/form.html`);
+  await sw.evaluate(([id, url]) => chrome.tabs.update(id, { url }), [id, `view-source:${base}/form.html`]);
+  await new Promise(r => setTimeout(r, 600));
+  for (const call of [() => A.call('read_page', {}), () => A.call('get_page_text', {}), () => A.call('computer', { action: 'left_click', coordinate: [5, 5] })]) {
+    const [msg, ms] = await timed(fails(call()));
+    assert.match(msg, /^extensions cannot read this page/);
+    assert.ok(ms < 1500, `took ${Math.round(ms)} ms`);
+  }
+  assert.match(text(await A.call('tabs_create', { url: `${base}/form.html` })), /Created tabId=\d+/, 'another tab is the way out');
+});

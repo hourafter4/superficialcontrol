@@ -364,9 +364,12 @@
     return text;
   }
 
+  // "27" and "ref27" are ref_27: a model that reads the listing sloppily should not have to read the page again for it.
   function el(ref) {
-    const e = byRef.get(ref)?.deref();
-    if (!e || !e.isConnected) throw new Error(`${ref} is stale or not found. Re-read the page.`);
+    const n = /^(?:ref_?)?(\d+)$/i.exec(String(ref).trim())?.[1];
+    if (!n) throw new Error(`${JSON.stringify(ref)} is not a ref: refs look like ref_27, from read_page`);
+    const e = byRef.get('ref_' + n)?.deref();
+    if (!e || !e.isConnected) throw new Error(`ref_${n} is stale or not found. Re-read the page.`);
     return e;
   }
 
@@ -386,7 +389,7 @@
 
   function locate(ref) {
     const e = el(ref);
-    if (!visible(e)) throw new Error(`${ref} is hidden now (the page no longer shows it). Re-read the page.`);
+    if (!visible(e)) throw new Error(`${refOf.get(e)} is hidden now (the page no longer shows it). Re-read the page.`);
     let b = frameOffset(e);
     if (b.y < 0 || b.y + b.h > innerHeight || b.x < 0 || b.x + b.w > innerWidth) {
       for (let w = e.ownerDocument.defaultView; w && w !== window; w = w.parent) w.frameElement?.scrollIntoView({ block: 'center', behavior: 'instant' });
@@ -397,6 +400,33 @@
     const r = role(e);
     return { x: b.left + b.width / 2, y: b.top + b.height / 2,
       rect: { x: b.left, y: b.top, w: b.width, h: b.height }, desc: `${r || e.tagName.toLowerCase()} ${JSON.stringify(name(e, r))}` };
+  }
+
+  // What a click at (x, y) lands on, for a click by coordinates to say what it hit: the nearest listed element around the point,
+  // with its ref (which is then good to use), else its tag and text.
+  function hit(x, y) {
+    let e = document.elementFromPoint(x, y);
+    for (let i = 0; e && i < 5; i++) {                  // down into same-origin frames and open shadow roots
+      let inner = null;
+      if (e.shadowRoot) inner = e.shadowRoot.elementFromPoint(x, y);
+      else if (e.tagName === 'IFRAME' && e.contentDocument) {
+        const b = e.getBoundingClientRect();
+        x -= b.left + e.clientLeft; y -= b.top + e.clientTop;
+        inner = e.contentDocument.elementFromPoint(x, y);
+      }
+      if (!inner || inner === e) break;
+      e = inner;
+    }
+    if (!e) return null;
+    for (let p = e; p; p = p.parentElement || p.getRootNode().host || p.ownerDocument.defaultView.frameElement) {
+      const r = role(p);
+      if (r && (INTERACTIVE.has(r) || r === 'heading') && visible(p)) {
+        const n = name(p, r);
+        return `${r}${n ? ' ' + JSON.stringify(n) : ''} [${refFor(p)}]`;
+      }
+    }
+    const page = e === document.documentElement || e === document.body, t = page ? '' : clip(e.innerText, 40);
+    return `<${e.tagName.toLowerCase()}>${t ? ' ' + JSON.stringify(t) : ''}`;
   }
 
   // What a mouse wheel at (x, y) would do, from inside the page, for a tab that is hidden: it never takes a wheel turn (it
@@ -420,7 +450,21 @@
 
   // Set a form value directly (selects, checkboxes, inputs) and fire input/change like a user would.
   function setValue(ref, value) {
-    const e = el(ref);
+    const e = el(ref), id = refOf.get(e), r = role(e);
+    if (e.matches(':disabled') || e.getAttribute('aria-disabled') === 'true') throw new Error(`${id} is disabled: the page has to enable it first (another control may do that)`);
+    if (e.readOnly || e.getAttribute('aria-readonly') === 'true') throw new Error(`${id} is read-only; the page sets it through its own control (e.g. a date picker): use that`);
+    const field = e.tagName === 'SELECT' || e.tagName === 'TEXTAREA' || e.isContentEditable ||
+      (e.tagName === 'INPUT' && !['button', 'submit', 'reset', 'image'].includes(e.type));
+    if (!field) {
+      // A switch or checkbox widget built from a button or a div takes true/false by being clicked when it says otherwise.
+      const yes = [true, 'true', 'on', 'checked'], no = [false, 'false', 'off', 'unchecked'];
+      if (['switch', 'checkbox', 'radio', 'menuitemcheckbox', 'menuitemradio'].includes(r) && (yes.includes(value) || no.includes(value))) {
+        const on = () => e.getAttribute('aria-checked') === 'true', want = yes.includes(value);
+        if (on() !== want) e.click();
+        return on() === want ? `checked=${on()}` : `clicked, but it still says checked=${on()} (the page may update it later)`;
+      }
+      throw new Error(`${id} is a ${r || e.tagName.toLowerCase()}, not a form field: click it instead`);
+    }
     if (e.tagName === 'SELECT') {
       const opt = [...e.options].find(o => o.value === String(value) || o.text.trim() === String(value));
       if (!opt) throw new Error(`no option ${JSON.stringify(value)}; options: ${[...e.options].map(o => o.text.trim()).join(', ')}`);
@@ -595,5 +639,5 @@
   // Ref numbers keep increasing across navigations in a tab, so a ref from an old page can never
   // silently match an element on the new one. The service worker seeds the counter on injection.
   const seed = n => { if (nextRef === 1 && n > 1) nextRef = n; };
-  window.__sc = { readPage, locate, setValue, pageText, overlay, seed, markFileInput, unmark, scrollAt };
+  window.__sc = { readPage, locate, setValue, pageText, overlay, seed, markFileInput, unmark, scrollAt, hit };
 })();

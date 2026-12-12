@@ -36,7 +36,7 @@ const TOOLS = {
     inputSchema: { tabId },
   },
   computer: {
-    description: 'Mouse and keyboard with real (trusted) input. Target with ref (preferred, from read_page) or coordinate [x,y] in screenshot pixels. Actions: left_click, double_click, triple_click, right_click, hover, left_click_drag (from start_ref or start_coordinate to ref or coordinate), type (text; with ref it clicks first, clear:true replaces existing value), key (text like "Enter", "Tab", "ctrl+a"; space-separated for a sequence), scroll (scroll_direction up/down/left/right, scroll_amount in notches), wait (duration seconds), screenshot. Clicks, keys and scrolls return only what is new or changed since you last saw the page ("+" new, "~" changed, "-" gone; earlier refs stay valid unless gone), including alerts, status messages, field errors and, on a page with few controls, its new text: you rarely need read_page or get_page_text after them.',
+    description: 'Mouse and keyboard with real (trusted) input. Target with ref (preferred, from read_page) or coordinate [x,y] in screenshot pixels (the reply names the element it hit). Actions: left_click, double_click, triple_click, right_click, hover, left_click_drag (start_ref/start_coordinate to ref/coordinate), type (text; with ref it clicks first, clear:true replaces the value), key (text like "Enter", "ctrl+a", or a sequence "Down Down Return"), scroll (scroll_direction, scroll_amount in notches), wait (duration seconds), screenshot. Clicks, keys and scrolls return only what is new or changed since you last saw the page ("+" new, "~" changed, "-" gone; earlier refs stay valid unless gone), including alerts, status messages, field errors and, on a page with few controls, its new text: you rarely need read_page or get_page_text after them.',
     inputSchema: {
       action: z.enum(ACTIONS),
       ref: z.string().optional(),
@@ -44,6 +44,7 @@ const TOOLS = {
       start_ref: z.string().optional(),
       start_coordinate: z.array(z.number()).length(2).optional(),
       text: z.string().optional(),
+      value: z.string().optional(),
       clear: z.boolean().optional(),
       scroll_direction: z.enum(['up', 'down', 'left', 'right']).optional(),
       scroll_amount: z.number().optional(),
@@ -56,14 +57,14 @@ const TOOLS = {
     inputSchema: { ref: z.string(), paths: z.array(z.string()).min(1), tabId },
   },
   form_input: {
-    description: 'Set a form control directly by ref: select option (value or visible text), checkbox/radio (true/false), or text value. Faster than typing for selects and checkboxes.',
+    description: 'Set a form control directly by ref: select option (value or visible text), checkbox/radio/switch (true/false), or text value. Faster than typing for selects and checkboxes. Read-only and disabled fields are refused: use the control the page provides (a date picker).',
     inputSchema: { ref: z.string(), value: z.union([z.string(), z.boolean(), z.number()]), tabId },
   },
   browser_batch: {
-    description: 'Run several actions in order in ONE call. Use it whenever you already know the next steps (e.g. fill several fields then click submit), which saves a model round trip per action. Stops at the first failure and reports which actions ran. Each item: {tool: "computer", args: {action: "left_click", ref: "ref_3"}} (the args may also be written inline: {tool: "computer", action: "left_click", ref: "ref_3"}). What is new or changed on the page is returned after the last action.',
+    description: 'Run several actions in order in ONE call. Use it whenever you already know the next steps (e.g. fill several fields then click submit), which saves a model round trip per action. Stops at the first failure and reports which actions ran. Each item: {tool: "computer", args: {action: "left_click", ref: "ref_3"}}; args may be written inline, and a computer action may be the tool: {tool: "wait", duration: 1}. What is new or changed on the page is returned after the last action.',
     inputSchema: {
       actions: z.array(z.object({
-        tool: z.enum(['navigate', 'read_page', 'get_page_text', 'computer', 'form_input', 'file_upload']),
+        tool: z.string(),
         args: z.record(z.string(), z.any()).optional(),
       }).passthrough()).min(1),
     },

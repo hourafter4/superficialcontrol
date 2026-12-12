@@ -167,9 +167,16 @@ async function pageInfo(tabId) {
   return info;
 }
 
+// A point named by coordinates, with what is there (the nearest listed element and its ref, else its tag and text): so a click
+// that was aimed blind says what it hit. An older content script has no hit(): the point alone.
+async function point(tabId, [x, y]) {
+  const on = await call(tabId, 'hit', [x, y]).catch(() => null);
+  return { x, y, desc: `(${x}, ${y})${on ? ` on ${on}` : ''}` };
+}
+
 async function target(tabId, args) {
   if (args.ref) return call(tabId, 'locate', [args.ref]);
-  if (args.coordinate) return { x: args.coordinate[0], y: args.coordinate[1], desc: `(${args.coordinate.join(', ')})` };
+  if (args.coordinate) return point(tabId, args.coordinate);
   throw new Error('need ref or coordinate');
 }
 
@@ -199,6 +206,12 @@ const KEYS = {
   ArrowUp: [38], ArrowDown: [40], ArrowLeft: [37], ArrowRight: [39],
   PageUp: [33], PageDown: [34], Home: [36], End: [35],
 };
+// Names models use for them (Down, Return, Esc, PgDn ...) and any spelling of the names above.
+const KEY_NAMES = {
+  ...Object.fromEntries(Object.keys(KEYS).map(k => [k.toLowerCase(), k])),
+  down: 'ArrowDown', up: 'ArrowUp', left: 'ArrowLeft', right: 'ArrowRight', return: 'Enter', esc: 'Escape', del: 'Delete',
+  pgup: 'PageUp', pgdn: 'PageDown', pgdown: 'PageDown', spacebar: 'Space',
+};
 const EDIT_COMMANDS = { a: 'selectAll', c: 'copy', v: 'paste', x: 'cut', z: 'undo' };
 const MOD = { alt: 1, ctrl: 2, control: 2, meta: 4, cmd: 4, shift: 8 };
 
@@ -207,8 +220,7 @@ async function pressKey(tabId, combo) {
   let key = parts.pop();
   let modifiers = 0;
   for (const m of parts) modifiers |= MOD[m.toLowerCase()] || 0;
-  if (key.toLowerCase() === 'return') key = 'Enter';
-  if (key.toLowerCase() === 'esc') key = 'Escape';
+  if (key.length > 1) key = KEY_NAMES[key.toLowerCase()] ?? key;
   const named = KEYS[key];
   const single = key.length === 1;
   if (!named && !single) throw new Error(`unknown key "${key}"`);
@@ -401,8 +413,7 @@ export const tools = {
         break;
       }
       case 'left_click_drag': {
-        const from = a.start_ref ? await call(tabId, 'locate', [a.start_ref])
-          : { x: a.start_coordinate[0], y: a.start_coordinate[1], desc: `(${a.start_coordinate.join(', ')})` };
+        const from = a.start_ref ? await call(tabId, 'locate', [a.start_ref]) : await point(tabId, a.start_coordinate);
         const to = await target(tabId, a);
         await begin(tabId, s, `Dragging ${from.desc} to ${to.desc}`);
         const kind = await drag(tabId, from, to);
@@ -418,15 +429,18 @@ export const tools = {
         break;
       }
       case 'type': {
+        const text = a.text ?? a.value;                       // models write value for text as often as text
+        if (text == null) throw new Error('type needs text');
         if (a.ref || a.coordinate) {
           const loc = await target(tabId, a);
           await begin(tabId, s, `Typing into ${loc.desc}`);
           await click(tabId, loc);
           if (a.clear) await pressKey(tabId, 'ctrl+a');
         } else await begin(tabId, s, 'Typing');
-        await ov(tabId, 'status', [`Typing “${a.text.length > 40 ? a.text.slice(0, 39) + '…' : a.text}”`]);
-        await typeText(tabId, a.text);
-        out = `Typed ${a.text.length} chars.`;
+        const typed = String(text);
+        await ov(tabId, 'status', [`Typing “${typed.length > 40 ? typed.slice(0, 39) + '…' : typed}”`]);
+        await typeText(tabId, typed);
+        out = `Typed ${typed.length} chars.`;
         break;
       }
       case 'key': {

@@ -132,6 +132,7 @@ async function resolveTab(s, args) {
 // ---------- handing control to the user (login, 2FA, CAPTCHA, decisions) ----------
 const asks = new Map();   // tabId -> { why, session, result, waiters: Set<fn> }
 const READ_ONLY = new Set(['tabs_context', 'read_page', 'get_page_text', 'request_user']);
+const ACTIONS = new Set(['left_click', 'double_click', 'triple_click', 'right_click', 'hover', 'left_click_drag', 'type', 'key', 'scroll', 'wait', 'screenshot']);
 
 async function showAsk(tabId, a) {
   await ov(tabId, 'show', [a.session.label, a.session.color]);
@@ -283,6 +284,15 @@ async function dispatch(s, name, args = {}) {
 const OPENS_TABS = new Set(['left_click', 'double_click', 'triple_click', 'right_click', 'key', 'left_click_drag', 'type']);
 const mayOpenTab = (name, args) => name === 'navigate' || name === 'form_input' || (name === 'computer' && OPENS_TABS.has(args.action));
 
+// Pages an extension can neither open nor read: the browser's own, view-source: and the Web Store. A read of one hangs for the
+// page deadline or fails with a raw error, and models go looking for hidden controls in view-source: first, so they are told at once.
+const OFF_LIMITS = [
+  [/^view-source:/i, 'view-source: pages are off limits: extensions cannot open or read them. Use get_page_text or read_page on the page itself'],
+  [/^(chrome|chrome-extension|devtools|chrome-untrusted):/i, 'browser and extension pages are off limits'],
+  [/^https?:\/\/(chromewebstore\.google\.com|chrome\.google\.com\/webstore)/i, 'the Chrome Web Store is off limits: extensions cannot read it'],
+];
+const offLimits = url => OFF_LIMITS.find(([re]) => re.test(url))?.[1];
+
 async function dispatchTool(s, name, args) {
   if (name === 'tabs_context') {
     const list = await Promise.all([...s.tabs].map(id => chrome.tabs.get(id).then(t =>
@@ -290,7 +300,8 @@ async function dispatchTool(s, name, args) {
     return list.length ? list.join('\n') : 'No tabs yet. Any tool call (or tabs_create) opens one.';
   }
   if (name === 'tabs_create') {
-    if (/^(chrome|chrome-extension|devtools):/i.test(args.url || '')) throw new Error('browser and extension pages are off limits');
+    const no = offLimits(args.url || '');
+    if (no) throw new Error(no);
     if (args.url) await checkSite(s, fullUrl(args.url));
     const id = await newTab(s, args.url, args.foreground);
     return `Created tabId=${id}`;
@@ -304,9 +315,11 @@ async function dispatchTool(s, name, args) {
     const lines = [];
     const actions = args.actions || [];
     for (let i = 0; i < actions.length; i++) {
-      // Accept {tool, args:{...}} and the flat {tool, action, ref, ...} that models often write.
-      const { tool, args, ...flat } = actions[i];
-      const a = { ...flat, ...(args || {}) };
+      // Accept {tool, args:{...}} and the flat {tool, action, ref, ...} that models often write, and a computer action as the tool:
+      // {tool: "wait"} is {tool: "computer", action: "wait"}.
+      let { tool, args, ...flat } = actions[i];
+      let a = { ...flat, ...(args || {}) };
+      if (tool === 'click' || ACTIONS.has(tool)) { a = { action: tool === 'click' ? 'left_click' : tool, ...a }; tool = 'computer'; }
       try {
         const r = await dispatch(s, tool, a);
         lines.push(`${i + 1}. ${tool}${a.action ? ' ' + a.action : ''}: ${typeof r === 'string' ? r : r.text}`);
@@ -321,9 +334,14 @@ async function dispatchTool(s, name, args) {
   if (name === 'request_user') return requestUser(s, await resolveTab(s, args), args);
   const fn = tools[name];
   if (!fn) throw new Error(`unknown tool "${name}"`);
+  const no = name === 'navigate' && offLimits(args.url || '');
+  if (no) throw new Error(no);
   const tabId = await resolveTab(s, args);
-  if (name === 'navigate' && /^(chrome|chrome-extension|devtools):/i.test(args.url || '')) throw new Error('browser and extension pages are off limits');
-  await checkSite(s, name === 'navigate' && !/^(back|forward)$/.test(args.url) ? fullUrl(args.url) : (await chrome.tabs.get(tabId)).url);
+  const tab = await chrome.tabs.get(tabId);
+  if (offLimits(tab.url || '') && !(name === 'computer' && args.action === 'screenshot')) {
+    throw new Error('extensions cannot read this page (a browser page, view-source: or the Web Store). Open another tab with tabs_create, or close this one with tabs_close.');
+  }
+  await checkSite(s, name === 'navigate' && !/^(back|forward)$/.test(args.url) ? fullUrl(args.url) : tab.url);
   if (asks.has(tabId) && !READ_ONLY.has(name)) throw new Error('The user is handling this tab (request_user is pending). Call request_user again to wait for them, or with user_done: true if they told you they are finished.');
   const r = await fn(tabId, args, s);
   if (mayOpenTab(name, args)) await new Promise(res => setTimeout(res, 50));   // let tabs.onCreated land for popups
