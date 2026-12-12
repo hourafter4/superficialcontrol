@@ -231,7 +231,7 @@ async function pageInfo(tabId) {
 async function point(tabId, [x, y], look = true) {
   let on = null;
   if (look) {
-    const range = take(tabId, 1);
+    const range = take(tabId, RANGE);
     const got = await withTimeout(call(tabId, 'hit', [x, y, range?.floor]).catch(() => undefined), 700);      // undefined: no answer yet, and it may still give a number out
     if (got !== undefined) { listed(tabId, got || '', range); on = got; }
   }

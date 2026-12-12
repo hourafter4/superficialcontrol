@@ -193,3 +193,21 @@ test('a ref of a billion or more cannot move the counter of the session', async 
   const other = text(await A.call('read_page', { tabId: t2, full: true }));
   assert.ok(Math.max(...nums(other)) < 10000 && new Set(nums(other)).size === nums(other).length, `the second tab is numbered as before: ${nums(other)}`);
 });
+
+// A lookup by coordinates gives out a ref as a read does. The page numbers more than it lists (a status message has a number and no ref in the
+// listing), so what it gives out can lie above the one number that was set aside for the lookup, in the range of a read of another tab.
+test('a lookup by coordinates in one tab and a read of another in the same turn are given different numbers', async () => {
+  const A = agent('Refs Fourteen');
+  const [t1, t2] = await twoPages(A, 'live-slot.html', 'parallel-b.html');
+  await A.call('read_page', { tabId: t1 });
+  await A.call('computer', { action: 'scroll', scroll_direction: 'down', tabId: t1 });                        // (the debugger is attached to it from now on)
+  await sw.evaluate(id => chrome.scripting.executeScript({ target: { tabId: id }, world: 'MAIN', func: () => {
+    slot.innerHTML = '<button style="width:200px;height:40px">Delete all</button>';                          // drawn after the page was read
+    setTimeout(() => { const t = Date.now(); while (Date.now() - t < 300); }, 0);                            // busy: it answers the lookup when the other read has begun
+  } }), t1);
+  const [hover, read] = (await Promise.all([A.call('computer', { action: 'hover', coordinate: [100, 110], tabId: t1 }),
+    new Promise(r => setTimeout(r, 80)).then(() => A.call('read_page', { tabId: t2 }))])).map(text);
+  const hit = Number(hover.match(/on button "Delete all" \[ref_(\d+)\]/)?.[1]);
+  assert.ok(hit, `the lookup says what is there: ${hover}`);
+  assert.ok(!nums(read).includes(hit), `the lookup was given ref_${hit}, the read of the other tab ${nums(read)}`);
+});
