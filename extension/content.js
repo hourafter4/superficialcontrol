@@ -64,6 +64,15 @@
     return s.length > n ? s.slice(0, n - 1) + '…' : s;
   };
 
+  // What a row says first: its first cell with text (a td or th, or what has a cell role), else its first text, without what its own control
+  // says. '' if it says nothing else.
+  function opening(row, own) {
+    const said = n => norm(n.contains(own.el) && own.name ? norm(n.innerText).replace(own.name, ' ') : n.innerText);
+    for (const c of row.matches('tr') ? row.cells : row.querySelectorAll('[role=cell],[role=gridcell],[role=rowheader],[role=columnheader]')) { const t = said(c); if (t) return t; }
+    for (const w = row.ownerDocument.createTreeWalker(row, 4); w.nextNode();) { const t = norm(w.currentNode.data); if (t && !own.el.contains(w.currentNode)) return t; }
+    return '';
+  }
+
   function name(el, r) {
     const aria = el.getAttribute('aria-label');
     if (aria) return clip(aria);
@@ -311,18 +320,24 @@
       tick = ticks;
       out = []; ids = []; size = 0; truncated = false; controls = total = 0; named = []; twins = []; heard = 0; known = new Set(); talking = false;
       walk(document.body || document.documentElement, 0);
-      // Controls that share a role and a name (twelve "Remove" buttons) carry the text of their row, minus their own name: which one is
-      // whose is in the row. A control that is in no row gets nothing more.
-      const same = new Map();
-      for (const t of twins) same.set(t.key, (same.get(t.key) || 0) + 1);
-      for (const t of twins) {
-        const row = same.get(t.key) > 1 && t.el.closest('tr,[role=row],li');
-        const said = row && norm(t.name ? norm(row.innerText).replace(t.name, ' ') : row.innerText);
-        if (said) {
-          const label = clip(said, 60);
-          if (label === said) known.add(said);                // said here, all of it: not again as page text (what the label cut off still is)
+      // Controls that share a role and a name (twelve "Remove" buttons) carry what their row says first (its first cell with text, in 40
+      // characters), which is what tells the rows apart and does not change when a cell elsewhere in the row does: a clock in every row would
+      // otherwise turn each delta into the whole listing. Where those first cells do not tell the twins apart, the label is what the whole row
+      // says, in 60. A control that is in no row gets nothing more.
+      const groups = new Map();
+      for (const t of twins) (groups.get(t.key) || groups.set(t.key, []).get(t.key)).push(t);
+      for (const group of groups.values()) {
+        if (group.length < 2) continue;
+        const rows = group.map(t => ({ t, row: t.el.closest('tr,[role=row],li') }));
+        const firsts = rows.map(({ t, row }) => row && clip(opening(row, t), 40));
+        const apart = firsts.every(Boolean) && new Set(firsts).size === firsts.length;
+        rows.forEach(({ t, row }, i) => {
+          const all = row && norm(t.name ? norm(row.innerText).replace(t.name, ' ') : row.innerText);
+          if (!all) return;
+          const label = apart ? firsts[i] : clip(all, 60);
+          if (label === all) known.add(all);                  // said here, all of it: not again as page text (what the label leaves out still is)
           const tail = ` (row ${JSON.stringify(label)})`; out[t.at] += tail; size += tail.length;
-        }
+        });
       }
     };
     scan();

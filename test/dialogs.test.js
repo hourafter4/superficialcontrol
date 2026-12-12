@@ -69,7 +69,7 @@ test('Enter accepts it: the page goes on, and the reply is what changed', async 
   await A.call('computer', { action: 'left_click', ref: remove('Dana Whitfield') });
   const out = await key(A, 'Return');
   assert.match(out, /^Pressed Return: accepted the confirm\./);
-  assert.match(out, /^- button "Remove" \[ref_\d+\] \(row "Dana Whitfield dana@acme\.test Admin"\)$/m);
+  assert.match(out, /^- button "Remove" \[ref_\d+\] \(row "Dana Whitfield"\)$/m);
   assert.match(out, /^\+ status "Dana Whitfield was removed\."$/m);
   assert.doesNotMatch(await left(), /Dana Whitfield dana@/);
 });
