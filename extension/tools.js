@@ -178,7 +178,7 @@ async function point(tabId, [x, y], look = true) {
 async function target(tabId, args, look = true) {
   if (args.ref) return call(tabId, 'locate', [args.ref]);
   if (args.coordinate) return point(tabId, args.coordinate, look);
-  throw new Error('need ref or coordinate');
+  throw new Error('need ref or coordinate');       // (usage() says so first, with the action's name)
 }
 
 // wait: until the page has taken the move. Only a hover needs that; whatever follows a move (a press, a wheel turn) is taken
@@ -317,6 +317,36 @@ async function screenshot(tabId) {
   }
 }
 
+// ---------- arguments ----------
+export const ACTIONS = ['left_click', 'double_click', 'triple_click', 'right_click', 'hover', 'left_click_drag', 'type', 'key', 'scroll', 'wait', 'screenshot'];
+// The action a call means: "click" is left_click, and any case, dash or space does for the underscore ("Double-click").
+export const actionOf = a => {
+  const k = String(a.action ?? '').trim().toLowerCase().replace(/[\s-]+/g, '_');
+  return k === 'click' ? 'left_click' : k;
+};
+// A missing or misnamed argument is told in one line with what to write, before anything is done: never a JavaScript error from inside a tool.
+export function usage(name, a) {
+  const pair = c => Array.isArray(c) && c.length === 2 && c.every(Number.isFinite);
+  switch (name) {
+    case 'navigate': return a.url ? null : 'navigate needs url, e.g. {url: "https://example.com"} (or "back", "forward")';
+    case 'form_input': return a.ref && a.value != null ? null : 'form_input needs ref and value, e.g. {ref: "ref_3", value: "text"}';
+    case 'file_upload': return a.ref && Array.isArray(a.paths) && a.paths.length ? null : 'file_upload needs ref and paths, e.g. {ref: "ref_3", paths: ["/path/to/file"]}';
+    case 'tabs_close': return a.tabId != null ? null : 'tabs_close needs tabId (tabs_context lists them)';
+    case 'browser_batch': return Array.isArray(a.actions) && a.actions.length ? null : 'browser_batch needs actions, e.g. [{tool: "computer", args: {action: "left_click", ref: "ref_3"}}]';
+    case 'computer': {
+      const act = actionOf(a);
+      if (!ACTIONS.includes(act)) return `${a.action == null ? 'computer needs action' : `unknown action ${JSON.stringify(a.action)}`}: use ${ACTIONS.join(', ')}`;
+      if ((a.coordinate != null && !pair(a.coordinate)) || (a.start_coordinate != null && !pair(a.start_coordinate))) return 'coordinate must be [x, y]: two numbers';
+      if (['left_click', 'double_click', 'triple_click', 'right_click', 'hover'].includes(act) && !a.ref && !a.coordinate) return `${act} needs ref (from read_page) or coordinate [x, y]`;
+      if (act === 'left_click_drag' && (!(a.start_ref || a.start_coordinate) || !(a.ref || a.coordinate))) return 'left_click_drag needs start_ref or start_coordinate, and ref or coordinate to drop on';
+      if (act === 'type' && (a.text ?? a.value) == null) return 'type needs text';
+      if (act === 'key' && !String(a.text ?? a.value ?? a.key ?? '').trim()) return 'key needs text, e.g. {action: "key", text: "Escape"}';
+      if (act === 'scroll' && a.scroll_direction && !['up', 'down', 'left', 'right'].includes(a.scroll_direction)) return 'scroll_direction must be up, down, left or right';
+    }
+  }
+  return null;
+}
+
 // ---------- tools ----------
 // Each returns a string, or { text, image }.
 export const tools = {
@@ -386,7 +416,6 @@ export const tools = {
   // Put local files into a file input (the ref may be the input, its label, or a wrapper around it).
   async file_upload(tabId, a, s) {
     await attach(tabId);
-    if (!a.paths?.length) throw new Error('paths is required');
     const loc = await call(tabId, 'locate', [a.ref]);
     await begin(tabId, s, `Attaching ${a.paths.length} file(s)`);
     await moveTo(tabId, loc);
@@ -423,7 +452,7 @@ export const tools = {
 
   async computer(tabId, a, s) {
     await attach(tabId);
-    const act = a.action;
+    const act = actionOf(a);
     let out = '';
     switch (act) {
       case 'left_click': case 'double_click': case 'triple_click': case 'right_click': {
@@ -455,7 +484,6 @@ export const tools = {
       }
       case 'type': {
         const text = a.text ?? a.value;                       // models write value for text as often as text
-        if (text == null) throw new Error('type needs text');
         if (a.ref || a.coordinate) {
           const loc = await target(tabId, a);
           await begin(tabId, s, `Typing into ${loc.desc}`);
@@ -469,10 +497,11 @@ export const tools = {
         break;
       }
       case 'key': {
-        await begin(tabId, s, `Pressing ${a.text}`);
-        for (const k of a.text.trim().split(/\s+/)) await pressKey(tabId, k);
+        const keys = String(a.text ?? a.value ?? a.key).trim();            // as for type: models write value, or key, for text
+        await begin(tabId, s, `Pressing ${keys}`);
+        for (const k of keys.split(/\s+/)) await pressKey(tabId, k);
         await settle(tabId);
-        out = `Pressed ${a.text}. Page: ${await pageInfo(tabId)}`;
+        out = `Pressed ${keys}. Page: ${await pageInfo(tabId)}`;
         break;
       }
       case 'scroll': {
@@ -509,7 +538,6 @@ export const tools = {
         const img = await screenshot(tabId);
         return { text: `Screenshot ${img.width}x${img.height} (viewport CSS px; use these as coordinates). ${await pageInfo(tabId)}`, image: img };
       }
-      default: throw new Error(`unknown action "${act}"`);
     }
     end(tabId);
     return out;

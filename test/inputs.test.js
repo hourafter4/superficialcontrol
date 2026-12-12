@@ -94,6 +94,46 @@ test('keys: Down, Up, Left, Right, Return, Esc, Del, PgDn, PgUp are the keys the
   await assert.rejects(A.call('computer', { action: 'key', text: 'Sideways' }), /unknown key "Sideways"/);
 });
 
+test('key takes the keys as text, value or key, and says what it needs when it has none', async () => {
+  const [, at] = await fields();
+  await A.call('computer', { action: 'left_click', ref: at(/textbox "Keys"/) });
+  assert.match(text(await A.call('computer', { action: 'key', value: 'Down' })), /^Pressed Down\./);
+  assert.match(text(await A.call('computer', { action: 'key', key: 'Return' })), /^Pressed Return\./);
+  assert.match(await pageText(), /ArrowDown Enter/);
+  const hint = 'key needs text, e.g. {action: "key", text: "Escape"}';
+  assert.equal(await fails(A.call('computer', { action: 'key' })), hint);
+  assert.equal(await fails(A.call('computer', { action: 'key', text: '  ' })), hint);
+});
+
+test('a missing or misnamed argument gets a one-line usage hint, never a JavaScript error', async () => {
+  await fields();
+  const cases = [
+    ['navigate', {}], ['form_input', {}], ['form_input', { ref: 'ref_1' }], ['file_upload', {}], ['file_upload', { ref: 'ref_1' }],
+    ['tabs_close', {}], ['browser_batch', {}], ['browser_batch', { actions: [null] }], ['browser_batch', { actions: [{}] }],
+    ['computer', {}], ['computer', { action: 'nope' }],
+    ...['left_click', 'double_click', 'triple_click', 'right_click', 'hover'].map(action => ['computer', { action }]),
+    ['computer', { action: 'left_click', coordinate: [5] }], ['computer', { action: 'left_click', coordinate: 'a' }],
+    ['computer', { action: 'left_click_drag' }], ['computer', { action: 'left_click_drag', start_coordinate: [1, 1] }],
+    ['computer', { action: 'type' }], ['computer', { action: 'key' }], ['computer', { action: 'scroll', scroll_direction: 'sideways' }],
+  ];
+  for (const [tool, args] of cases) {
+    const msg = await A.call(tool, args).then(c => `RETURNED ${text(c)}`, e => e.message);       // a batch reports what failed in its text
+    assert.doesNotMatch(msg, /Cannot read|undefined|not iterable|not a function|TypeError/, `${tool} ${JSON.stringify(args)}: ${msg}`);
+    assert.match(msg, tool === 'browser_batch' && args.actions ? /^RETURNED 1\. FAILED an action needs a tool/ : /^[a-z_]+ needs |^unknown action |^coordinate must|^scroll_direction must/, `${tool} ${JSON.stringify(args)}: ${msg}`);
+    assert.ok(msg.length < 240, `${tool} ${JSON.stringify(args)}: ${msg}`);
+  }
+  assert.match(await fails(A.call('computer', { action: 'nope' })), /left_click.*screenshot/, 'it names the actions there are');
+});
+
+test('computer takes click, double-click and Right Click for the actions they mean, and a ref as [ref_N]', async () => {
+  const [, at] = await fields();
+  const r = at(/button "Plain"/);
+  assert.match(text(await A.call('computer', { action: 'click', ref: r })), /^Clicked button "Plain"\./);
+  await A.call('computer', { action: 'double-click', ref: `[${r}]` });
+  await A.call('computer', { action: 'Right Click', ref: r });
+  assert.match(await pageText(), /plain plain plain/);
+});
+
 test('a click by coordinates says what it hit: the nearest listed element with its ref, else its tag and text', async () => {
   await fields();
   const pub = text(await A.call('computer', { action: 'left_click', coordinate: [410, 440] }));

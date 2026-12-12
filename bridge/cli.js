@@ -9,6 +9,7 @@
 import fs from 'node:fs';
 import { BrowserClient } from './client.js';
 import { identify, ancestors, who } from './identity.js';
+import { fix } from './compat.js';
 
 const [tool, ...rest] = process.argv.slice(2);
 if (!tool) { console.error('usage: sc <tool> [args]  (see header of bridge/cli.js)'); process.exit(2); }
@@ -31,7 +32,7 @@ const { SC_NAME, SC_SESSION } = process.env;
 const found = SC_NAME && SC_SESSION ? {} : identify(process.env, ancestors);
 const client = new BrowserClient(SC_NAME || found.name, SC_SESSION || found.session, who('cli'));
 try {
-  const content = await client.call(name, args);
+  const content = await client.call(name, fix(name, args));
   for (const c of content) {
     if (c.type === 'text') console.log(c.text);
     if (c.type === 'image') {

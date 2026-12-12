@@ -1,0 +1,78 @@
+import os from 'node:os';
+// The bridge and the browser extension are updated apart: the extension only when its owner reloads it. So what the bridge sends has to
+// work for an extension that is older than it (the slips models make are fixed in the bridge), and an argument only a newer extension
+// understands must not be sent to an older one, which would ignore it and report success. The extensions here are stand-ins on the
+// host's socket that write down what they get: no browser is needed, and a real older extension would answer the same.
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import net from 'node:net';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
+
+const SC_HOME = `${os.tmpdir()}/sc-compat`;
+fs.rmSync(SC_HOME, { recursive: true, force: true });
+fs.mkdirSync(`${SC_HOME}/run`, { recursive: true, mode: 0o700 });
+
+// What the stand-in answers: `caps` is what a new extension says when asked (an older one answers tabs_context with its list of tabs).
+let caps = null, got = [];
+const server = net.createServer(sock => {
+  let buf = '';
+  sock.on('data', d => {
+    buf += d;
+    for (let i; (i = buf.indexOf('\n')) >= 0;) {
+      const m = JSON.parse(buf.slice(0, i)); buf = buf.slice(i + 1);
+      if (m.hello) continue;
+      got.push({ tool: m.tool, args: m.args });
+      const text = m.tool === 'tabs_context' && m.args.caps && caps ? `sc-caps ${JSON.stringify({ caps })}` : m.tool === 'tabs_context' ? 'No tabs yet.' : `ok ${m.tool}`;
+      sock.write(JSON.stringify({ id: m.id, content: [{ type: 'text', text }] }) + '\n');
+    }
+  });
+});
+let client;
+const call = (name, args) => client.callTool({ name, arguments: args });
+const sent = () => got.filter(c => !(c.tool === 'tabs_context' && c.args.caps));
+
+before(async () => {
+  await new Promise(r => server.listen(`${SC_HOME}/run/${process.pid}.sock`, r));
+  client = new Client({ name: 'compat-test', version: '0' });
+  await client.connect(new StdioClientTransport({ command: process.execPath, args: ['bridge/mcp.js'], env: { ...process.env, SC_HOME } }));
+});
+after(async () => { await client?.close(); server.close(); });
+
+test('a click written as "click", a ref as a number, and a key as value or key reach an older extension in the form it knows', async () => {
+  got = [];
+  await call('computer', { action: 'click', ref: 27 });
+  await call('computer', { action: 'Double-Click', ref: 'ref28' });
+  await call('computer', { action: 'key', key: 'Escape' });
+  await call('computer', { action: 'key', value: 'Down' });
+  await call('computer', { action: 'type', ref: '[ref_3]', value: 'Ada' });
+  await call('form_input', { ref: 4, value: 'x' });
+  assert.deepEqual(sent().map(c => c.args).map(({ action, ref, text }) => ({ action, ref, text })), [
+    { action: 'left_click', ref: 'ref_27', text: undefined },
+    { action: 'double_click', ref: 'ref_28', text: undefined },
+    { action: 'key', ref: undefined, text: 'Escape' },
+    { action: 'key', ref: undefined, text: 'Down' },
+    { action: 'type', ref: 'ref_3', text: 'Ada' },
+    { action: undefined, ref: 'ref_4', text: undefined },
+  ]);
+});
+
+test('an item of a batch that names a computer action as its tool is sent as the computer call it is', async () => {
+  got = [];
+  await call('browser_batch', { actions: [{ tool: 'wait', duration: 0.1 }, { tool: 'click', ref: 5 }, { tool: 'computer', args: { action: 'click', ref: '6' } }, { tool: 'key', value: 'Tab' }] });
+  assert.deepEqual(sent()[0].args.actions, [
+    { tool: 'computer', args: { action: 'wait', duration: 0.1 } },
+    { tool: 'computer', args: { action: 'left_click', ref: 'ref_5' } },
+    { tool: 'computer', args: { action: 'left_click', ref: 'ref_6' } },
+    { tool: 'computer', args: { action: 'key', value: 'Tab', text: 'Tab' } },
+  ]);
+});
+
+test('the schema says the actions one way and the refs as strings, whatever it takes', async () => {
+  const { tools } = await client.listTools();
+  const props = tools.find(t => t.name === 'computer').inputSchema.properties;
+  assert.deepEqual(props.action.enum, ['left_click', 'double_click', 'triple_click', 'right_click', 'hover', 'left_click_drag', 'type', 'key', 'scroll', 'wait', 'screenshot']);
+  assert.equal(props.ref.type, 'string');
+  assert.equal(tools.find(t => t.name === 'form_input').inputSchema.properties.ref.type, 'string');
+});

@@ -393,9 +393,9 @@
     return text;
   }
 
-  // "27" and "ref27" are ref_27: a model that reads the listing sloppily should not have to read the page again for it.
+  // "27", "ref27" and "[ref_27]" (as the listing writes it) are ref_27: a model that reads the listing sloppily should not have to read the page again for it.
   function el(ref) {
-    const n = /^(?:ref_?)?(\d+)$/i.exec(String(ref).trim())?.[1];
+    const n = /^\W*(?:ref_?)?(\d+)\W*$/i.exec(String(ref).trim())?.[1];
     if (!n) throw new Error(`${JSON.stringify(ref)} is not a ref: refs look like ref_27, from read_page`);
     const e = byRef.get('ref_' + n)?.deref();
     if (!e || !e.isConnected) throw new Error(`ref_${n} is stale or not found. Re-read the page.`);

@@ -1,6 +1,6 @@
 // Service worker: sessions, tab ownership, and the two ways in —
 // the native bridge (external harnesses via MCP/CLI) and the side panel (built-in agent).
-import { tools, notes, note, call, ov, pageOpener, busy } from './tools.js';
+import { tools, notes, note, call, ov, pageOpener, busy, ACTIONS, actionOf, usage } from './tools.js';
 
 const HOST = 'com.superficialcontrol.bridge';
 const COLORS = [['#8958FE', 'purple'], ['#0E9AC8', 'cyan'], ['#E11D48', 'red'], ['#16A34A', 'green'], ['#F25C2A', 'orange']];
@@ -132,7 +132,6 @@ async function resolveTab(s, args) {
 // ---------- handing control to the user (login, 2FA, CAPTCHA, decisions) ----------
 const asks = new Map();   // tabId -> { why, session, result, waiters: Set<fn> }
 const READ_ONLY = new Set(['tabs_context', 'read_page', 'get_page_text', 'request_user']);
-const ACTIONS = new Set(['left_click', 'double_click', 'triple_click', 'right_click', 'hover', 'left_click_drag', 'type', 'key', 'scroll', 'wait', 'screenshot']);
 
 async function showAsk(tabId, a) {
   await ov(tabId, 'show', [a.session.label, a.session.color]);
@@ -294,6 +293,8 @@ const OFF_LIMITS = [
 const offLimits = url => OFF_LIMITS.find(([re]) => re.test(url))?.[1];
 
 async function dispatchTool(s, name, args) {
+  const hint = usage(name, args);
+  if (hint) throw new Error(hint);
   if (name === 'tabs_context') {
     const list = await Promise.all([...s.tabs].map(id => chrome.tabs.get(id).then(t =>
       `${t.id === s.tabId ? '* ' : '  '}tabId=${t.id} ${t.title || '(untitled)'} — ${t.url}`)));
@@ -313,13 +314,15 @@ async function dispatchTool(s, name, args) {
   }
   if (name === 'browser_batch') {
     const lines = [];
-    const actions = args.actions || [];
+    const actions = args.actions;
     for (let i = 0; i < actions.length; i++) {
+      if (!actions[i]?.tool) { lines.push(`${i + 1}. FAILED an action needs a tool, e.g. {tool: "computer", args: {action: "left_click", ref: "ref_3"}}`); break; }
       // Accept {tool, args:{...}} and the flat {tool, action, ref, ...} that models often write, and a computer action as the tool:
       // {tool: "wait"} is {tool: "computer", action: "wait"}.
       let { tool, args, ...flat } = actions[i];
       let a = { ...flat, ...(args || {}) };
-      if (tool === 'click' || ACTIONS.has(tool)) { a = { action: tool === 'click' ? 'left_click' : tool, ...a }; tool = 'computer'; }
+      const act = actionOf({ action: tool });
+      if (ACTIONS.includes(act)) { a = { action: act, ...a }; tool = 'computer'; }
       try {
         const r = await dispatch(s, tool, a);
         lines.push(`${i + 1}. ${tool}${a.action ? ' ' + a.action : ''}: ${typeof r === 'string' ? r : r.text}`);

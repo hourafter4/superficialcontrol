@@ -8,6 +8,7 @@ import { z } from 'zod';
 import { BrowserClient } from './client.js';
 import { mcpName, who } from './identity.js';
 import { log } from './paths.js';
+import { ACTIONS, actionOf, refOf, fix } from './compat.js';
 
 const server = new McpServer({ name: 'superficial-control', version: '0.1.0' },
   { instructions: 'On your first navigate or tabs_create call, also pass task and model, so the user can tell their agents apart.' });
@@ -20,7 +21,8 @@ const about = {
   model: z.string().optional().describe('First call: your model ID, e.g. claude-opus-5-5, if you know it; don\'t guess'),
 };
 const foreground = z.boolean().optional().describe('Show the new tab to the user instead of opening it in the background (default false). Only when the user should watch it.');
-const ACTIONS = ['left_click', 'double_click', 'triple_click', 'right_click', 'hover', 'left_click_drag', 'type', 'key', 'scroll', 'wait', 'screenshot'];
+// Said one way, taken in the ways models write it: the schema fixes them before it checks (compat.js), and says only the one way.
+const ref = z.preprocess(refOf, z.string());
 
 const TOOLS = {
   navigate: {
@@ -38,13 +40,14 @@ const TOOLS = {
   computer: {
     description: 'Mouse and keyboard with real (trusted) input. Target with ref (preferred, from read_page) or coordinate [x,y] in screenshot pixels (the reply names what it hit). Actions: left_click, double_click, triple_click, right_click, hover, left_click_drag (start_ref/start_coordinate to ref/coordinate), type (text; with ref it clicks first, clear:true replaces the value), key (text like "Enter", "ctrl+a", or a sequence "Down Down Return"), scroll (scroll_direction, scroll_amount in notches; or to_text: scroll until that text shows, at most 20 screens), wait (duration seconds), screenshot. Clicks, keys and scrolls return only what is new or changed since you last saw the page ("+" new, "~" changed, "-" gone; earlier refs stay valid), with alerts, status messages, field errors and, on small pages, new page text: you rarely need read_page or get_page_text after them.',
     inputSchema: {
-      action: z.enum(ACTIONS),
-      ref: z.string().optional(),
+      action: z.preprocess(actionOf, z.enum(ACTIONS)),
+      ref: ref.optional(),
       coordinate: z.array(z.number()).length(2).optional(),
-      start_ref: z.string().optional(),
+      start_ref: ref.optional(),
       start_coordinate: z.array(z.number()).length(2).optional(),
       text: z.string().optional(),
       value: z.string().optional(),
+      key: z.string().optional(),
       clear: z.boolean().optional(),
       scroll_direction: z.enum(['up', 'down', 'left', 'right']).optional(),
       scroll_amount: z.number().optional(),
@@ -55,11 +58,11 @@ const TOOLS = {
   },
   file_upload: {
     description: 'Attach local files to a file input. ref can be the input ("Choose file" button), its label, a wrapper around it, or any button that opens a file picker (e.g. an "Upload" button whose input only exists after the click); the picker never shows, the files go straight in. paths are absolute paths on this machine.',
-    inputSchema: { ref: z.string(), paths: z.array(z.string()).min(1), tabId },
+    inputSchema: { ref, paths: z.array(z.string()).min(1), tabId },
   },
   form_input: {
     description: 'Set a form control by ref: select option (value or visible text), checkbox/radio/switch (true/false) or text. Faster than typing for selects and checkboxes. Refuses read-only and disabled fields: use the page\'s own control (a date picker).',
-    inputSchema: { ref: z.string(), value: z.union([z.string(), z.boolean(), z.number()]), tabId },
+    inputSchema: { ref, value: z.union([z.string(), z.boolean(), z.number()]), tabId },
   },
   browser_batch: {
     description: 'Run several actions in order in ONE call. Use it whenever you already know the next steps (e.g. fill several fields then click submit), which saves a model round trip per action. Stops at the first failure and reports which actions ran. Each item: {tool: "computer", args: {action: "left_click", ref: "ref_3"}}; args may be written inline, and a computer action may be the tool: {tool: "wait", duration: 1}. What is new or changed on the page is returned after the last action.',
@@ -91,7 +94,7 @@ const TOOLS = {
 for (const [name, def] of Object.entries(TOOLS)) {
   server.registerTool(name, def, async args => {
     try {
-      return { content: await browser().call(name, args) };
+      return { content: await browser().call(name, fix(name, args)) };
     } catch (e) {
       log(`mcp ${name} error: ${e.message}`);
       return { isError: true, content: [{ type: 'text', text: e.message }] };
