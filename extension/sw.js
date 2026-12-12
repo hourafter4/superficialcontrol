@@ -288,8 +288,8 @@ const mayOpenTab = (name, args) => name === 'navigate' || name === 'form_input' 
 // page deadline or fails with a raw error, and models go looking for hidden controls in view-source: first, so they are told at once.
 const OFF_LIMITS = [
   [/^view-source:/i, 'view-source: pages are off limits: extensions cannot open or read them. Use get_page_text or read_page on the page itself'],
-  [/^(chrome|chrome-extension|devtools|chrome-untrusted):/i, 'browser and extension pages are off limits'],
-  [/^https?:\/\/(chromewebstore\.google\.com|chrome\.google\.com\/webstore)/i, 'the Chrome Web Store is off limits: extensions cannot read it'],
+  [/^(chrome|chrome-extension|devtools|chrome-untrusted|edge|brave):|^about:(?!blank)/i, 'browser and extension pages are off limits'],
+  [/^https?:\/\/(chromewebstore\.google\.com(?![\w.-])|chrome\.google\.com\/webstore)/i, 'the Chrome Web Store is off limits: extensions cannot read it'],
 ];
 const offLimits = url => OFF_LIMITS.find(([re]) => re.test(url))?.[1];
 
@@ -332,7 +332,7 @@ async function dispatchTool(s, name, args) {
     return lines.join('\n');
   }
   if (name === 'request_user') return requestUser(s, await resolveTab(s, args), args);
-  const fn = tools[name];
+  const fn = Object.hasOwn(tools, name) && tools[name];       // not a name every object has
   if (!fn) throw new Error(`unknown tool "${name}"`);
   const no = name === 'navigate' && offLimits(args.url || '');
   if (no) throw new Error(no);

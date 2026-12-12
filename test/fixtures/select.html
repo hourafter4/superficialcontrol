@@ -1,0 +1,10 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Select</title></head>
+<body style="font:16px system-ui;margin:40px"><h1>Select</h1><p>Pick a country.</p>
+<!-- ?n=8000 options in one select, and a line below that the click changes. -->
+<label>Country <select id="c"></select></label> <button id="go">Go</button>
+<p id="out">Nothing picked yet.</p>
+<script>
+const n = Number(new URLSearchParams(location.search).get('n') || 250);
+c.append(...Array.from({ length: n }, (_, i) => new Option(`Country ${i + 1}`)));
+go.onclick = () => { out.textContent = `Picked ${c.value}`; };
+</script></body></html>

@@ -25,6 +25,29 @@ const inView = (page, tag, words) => page.evaluate(([tag, words]) => {
   return !!b && b.top >= 0 && b.bottom <= innerHeight;
 }, [tag, words]);
 
+// Is this text, where it really is (a match in a long element, a text split over nodes, in a shadow root, in a frame), within the screen?
+const textInView = (page, words) => page.evaluate(w => {
+  const want = w.toLowerCase().replace(/\s+/g, '');
+  const look = (root, dx = 0, dy = 0) => {
+    for (const e of root.querySelectorAll('*')) {
+      if (e.shadowRoot) { const r = look(e.shadowRoot, dx, dy); if (r != null) return r; }
+      if (e.tagName === 'IFRAME' && e.contentDocument) { const b = e.getBoundingClientRect(), r = look(e.contentDocument, dx + b.left, dy + b.top); if (r != null) return r; }
+      for (const n of e.childNodes) {
+        const hay = n.data?.toLowerCase().replace(/\s+/g, '') ?? '';
+        const at = n.nodeType === 3 ? hay.indexOf(want) : -1;
+        if (at < 0) continue;
+        const raw = n.data.toLowerCase(); let seen = 0, i = 0;                // map the offset in the squeezed text back to the real one
+        for (; i < raw.length && seen < at; i++) if (!/\s/.test(raw[i])) seen++;
+        const range = e.ownerDocument.createRange(); range.setStart(n, i); range.setEnd(n, Math.min(raw.length, i + w.length));
+        const b = range.getBoundingClientRect();
+        return b.top + dy >= 0 && b.bottom + dy <= innerHeight;
+      }
+    }
+    return null;
+  };
+  return look(document);
+}, words);
+
 before(async () => {
   ({ srv, base } = await serve());
   ({ ctx, sw } = await launch({ scHome: SC_HOME, profile: '.profiles/scrollto' }));
@@ -111,4 +134,62 @@ test('works in a tab nobody is looking at: no wheel is sent, and the scroll even
   } finally {
     await sw.evaluate(() => { if (globalThis.realSend) chrome.debugger.sendCommand = globalThis.realSend; });
   }
+});
+
+// ---------- where the text really is ----------
+
+test('a match inside one very long element is where it is, not "already on screen" because the element is', async () => {
+  const page = await open('pre.html');
+  assert.match(text(await seek('log line 3 ok')), /^"log line 3 ok" is already on screen\./);
+  const [out, ms] = await timed(seek('log line 3000 ok'));
+  assert.match(text(out), /^Scrolled to "log line 3000 ok"\./);
+  assert.ok(await page.evaluate(() => scrollY) > 40000, 'the page did not go there');
+  assert.equal(await textInView(page, 'log line 3000 ok'), true, 'the line is not in view');
+  assert.ok(ms < 3000, `took ${Math.round(ms)} ms`);
+});
+
+test('text that a page draws in two nodes (Order # and the number) is found as one text', async () => {
+  const page = await open('rows.html');
+  const [out, ms] = await timed(seek('Order #10250'));
+  assert.match(text(out), /^Scrolled to "Order #10250"\./);
+  assert.equal(await textInView(page, '10250'), true);
+  assert.ok(ms < 3000, `took ${Math.round(ms)} ms`);
+  assert.match(text(await seek('10260')), /^Scrolled to "10260"\./);
+});
+
+test('text split over an inline element, in an open shadow root and in a same-origin frame is found too', async () => {
+  const page = await open('deep.html');
+  assert.match(text(await seek('Order #20481')), /^Scrolled to "Order #20481"\./);
+  assert.equal(await textInView(page, '20481'), true);
+  await page.evaluate(() => scrollTo(0, 0));
+  assert.match(text(await seek('Shadow text zebra')), /^Scrolled to "Shadow text zebra"\./);
+  assert.equal(await textInView(page, 'Shadow text zebra'), true);
+  await page.evaluate(() => scrollTo(0, 0));
+  assert.match(text(await seek('Frame text giraffe')), /^Scrolled to "Frame text giraffe"\./);
+  assert.equal(await page.evaluate(() => { const b = f.getBoundingClientRect(); return b.top >= 0 && b.bottom <= innerHeight; }), true);
+});
+
+test('text that is in the page but hidden in something collapsed says so, and not that the page ended', async () => {
+  await open('deep.html');
+  const out = text(await seek('Secret answer inside'));
+  assert.match(out, /^"Secret answer inside" is in the page but not shown/);
+  assert.doesNotMatch(out, /end of the page/);
+});
+
+test('text that is above the screen is found by a search that goes down, and the reply says which way it went', async () => {
+  const page = await open('long.html');
+  await seek('Section 70');
+  const out = text(await seek('Text of section 3.'));              // down is the default direction
+  assert.match(out, /^Scrolled up to "Text of section 3\."/);
+  assert.equal(await inView(page, 'p', 'Text of section 3.'), true);
+});
+
+test('a search that runs out of page says which way it looked, and that the other way is open', async () => {
+  const page = await open('virtual.html');
+  await seek('Row 300');
+  const out = text(await seek('Row 120'));                         // a virtualized list: it only has rows near the screen
+  assert.match(out, /^"Row 120" not found after \d+ screens?: that is the end of the page/);
+  assert.match(out, /scroll_direction "up"/);
+  assert.match(text(await A.call('computer', { action: 'scroll', to_text: 'Row 120', scroll_direction: 'up' })), /^Scrolled \d+ screens up to "Row 120"\./);
+  assert.equal(await inView(page, 'a', 'Row 120'), true);
 });

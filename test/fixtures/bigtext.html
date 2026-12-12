@@ -1,0 +1,9 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Big text</title>
+<style>body{font:16px/1.5 system-ui;margin:40px;max-width:700px}</style></head>
+<body><h1>Big text</h1><button id="go">Go</button>
+<!-- More text than the page text can carry (over 30 000 characters) before the line that the click changes. -->
+<script>
+for (let i = 1; i <= 70; i++) document.body.insertAdjacentHTML('beforeend', `<p>Chapter ${i}. ${'Words and more words fill the page up to its brim. '.repeat(10)}</p>`);
+document.body.insertAdjacentHTML('beforeend', '<p id="out">Nothing picked yet.</p>');
+go.onclick = () => { out.textContent = 'Picked Country 1'; out.scrollIntoView(); };
+</script></body></html>

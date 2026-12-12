@@ -20,6 +20,7 @@ const ref = (tree, re) => {
   return line.match(/\[(ref_\d+)\]/)[1];
 };
 const click = async r => text(await A.call('computer', { action: 'left_click', ref: r }));
+const scroll = async notches => text(await A.call('computer', { action: 'scroll', scroll_direction: 'down', scroll_amount: notches }));
 
 before(async () => {
   ({ srv, base } = await serve());
@@ -135,4 +136,60 @@ test('a page with many controls is not followed by its text, and says it does no
 test('read_page does not carry the page text: get_page_text is for that', async () => {
   await A.call('navigate', { url: `${base}/small.html` });
   assert.doesNotMatch(text(await A.call('read_page', {})), /Page text|Questions/);
+});
+
+// A claim that text was compared holds only for text that was: all of it fits a reply, and everything that was sent is marked as shown.
+
+test('a long article is not followed by its text, and no reply says that its text was compared', async () => {
+  const nav = text(await A.call('navigate', { url: `${base}/article.html` }));
+  assert.doesNotMatch(nav, /Page text/);
+  for (let i = 0; i < 3; i++) {
+    const out = await scroll(10);
+    assert.doesNotMatch(out, /page text|messages or text\./i, out);
+  }
+});
+
+test('a page of many links and a long text does not carry text on the screen where few links are in view', async () => {
+  const nav = text(await A.call('navigate', { url: `${base}/mixed.html` }));
+  assert.doesNotMatch(nav, /Page text/);
+  for (let i = 0; i < 4; i++) {
+    const out = await scroll(15);
+    assert.ok(out.length < 700, `${out.length} chars:\n${out}`);
+    assert.doesNotMatch(out, /Page text|Legal paragraph|messages or text\./, out);
+  }
+});
+
+test('a click on a page whose text is longer than a reply can carry does not say its text was compared', async () => {
+  const nav = text(await A.call('navigate', { url: `${base}/bigtext.html` }));
+  assert.doesNotMatch(nav, /Page text/);
+  const out = await click(ref(nav, /button "Go"/));
+  assert.doesNotMatch(out, /messages or text\./, out);
+});
+
+test('the options of a big select are not text, however many there are, and a result below it is still told', async () => {
+  let nav = text(await A.call('navigate', { url: `${base}/select.html?n=250` }));
+  assert.match(await click(ref(nav, /button "Go"/)), /^New page text:\nPicked Country 1$/m);
+  nav = text(await A.call('navigate', { url: `${base}/select.html?n=8000` }));
+  const out = await click(ref(nav, /button "Go"/));
+  assert.doesNotMatch(out, /messages or text\./, out);          // the options alone fill more than a reply can carry
+});
+
+// ---------- a message that comes again ----------
+
+test('a message that fires again is told again, even if it cleared itself in between and nobody read the page', async () => {
+  const nav = text(await A.call('navigate', { url: `${base}/toast.html` }));
+  const save = ref(nav, /button "Save"/);
+  assert.match(await click(save), /^(\+ )?status "Saved\."$/m);
+  await new Promise(r => setTimeout(r, 900));                     // the page clears it by itself
+  const again = await click(save);
+  assert.match(again, /^([+~] )?status "Saved\."$/m);
+  assert.doesNotMatch(again, /no new or changed/);
+});
+
+test('a message that is still up and did not fire again is not told again', async () => {
+  const nav = text(await A.call('navigate', { url: `${base}/said.html` }));
+  assert.match(await click(ref(nav, /button "Save"/)), /^\+ status "Saved\."$/m);
+  const out = await click(ref(nav, /button "Add"/));
+  assert.match(out, /^~ status "1"$/m);
+  assert.doesNotMatch(out, /Saved/);
 });

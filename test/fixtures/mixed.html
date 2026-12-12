@@ -1,0 +1,9 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Mixed</title>
+<style>body{font:16px/1.5 system-ui;margin:40px;max-width:700px}</style></head>
+<body><h1>Shop</h1>
+<!-- 40 links, then a long text: the screen that shows the text has few controls, the page does not. -->
+<script>
+for (let i = 1; i <= 40; i++) document.body.insertAdjacentHTML('beforeend', `<a href="/item.html?i=${i}">Catalogue item ${i}</a><br>`);
+for (let i = 1; i <= 30; i++) document.body.insertAdjacentHTML('beforeend', `<p>Legal paragraph ${i}. ${'The seller reserves every right not expressly granted here. '.repeat(3)}</p>`);
+document.body.insertAdjacentHTML('beforeend', '<p>Contact: sales@shop.test</p>');
+</script></body></html>

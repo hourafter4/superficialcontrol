@@ -1,0 +1,7 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Rows</title>
+<style>body{margin:0;font:16px system-ui}.r{height:40px;line-height:40px;padding-left:20px;border-bottom:1px solid #eee}</style></head>
+<body><h1>Orders</h1><div id="l"></div>
+<!-- 400 rows, all in the DOM, each text in two nodes, as a framework that renders `Order #{id}` makes it. -->
+<script>
+for (let i = 1; i <= 400; i++) { const d = document.createElement('div'); d.className = 'r'; d.append('Order #', String(10000 + i)); l.appendChild(d); }
+</script></body></html>

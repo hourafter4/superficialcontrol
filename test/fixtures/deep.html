@@ -1,0 +1,13 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Deep</title>
+<style>body{margin:0;font:16px system-ui}p{margin:0;height:40px}</style></head>
+<body><h1>Deep</h1>
+<!-- Text a long way down in a closed <details>, an open shadow root, a same-origin frame and an inline element. -->
+<details><summary>FAQ</summary><p>Secret answer inside closed details.</p></details>
+<script>for (let i = 1; i <= 120; i++) document.body.insertAdjacentHTML('beforeend', `<p>filler ${i}</p>`);</script>
+<div id="host"></div>
+<script>host.attachShadow({ mode: 'open' }).innerHTML = '<p style="margin:0;height:40px">Shadow text zebra</p>';</script>
+<iframe id="f" width="400" height="60" style="display:block" srcdoc="<p style='margin:0;font:16px system-ui'>Frame text giraffe</p>"></iframe>
+<p>Order #<b>20481</b> is in the bold.</p>
+<script>for (let i = 1; i <= 120; i++) document.body.insertAdjacentHTML('beforeend', `<p>filler again ${i}</p>`);</script>
+<p>Above the end: Paragraph tail.</p>
+</body></html>

@@ -168,15 +168,16 @@ async function pageInfo(tabId) {
 }
 
 // A point named by coordinates, with what is there (the nearest listed element and its ref, else its tag and text): so a click
-// that was aimed blind says what it hit. An older content script has no hit(): the point alone.
-async function point(tabId, [x, y]) {
-  const on = await call(tabId, 'hit', [x, y]).catch(() => null);
+// that was aimed blind says what it hit. An older content script has no hit(): the point alone. The page answers on its main thread,
+// so a busy one is not waited for (the click goes on without the name); `look` false: the name would not be used (scroll).
+async function point(tabId, [x, y], look = true) {
+  const on = look && await withTimeout(call(tabId, 'hit', [x, y]).catch(() => null), 700);
   return { x, y, desc: `(${x}, ${y})${on ? ` on ${on}` : ''}` };
 }
 
-async function target(tabId, args) {
+async function target(tabId, args, look = true) {
   if (args.ref) return call(tabId, 'locate', [args.ref]);
-  if (args.coordinate) return point(tabId, args.coordinate);
+  if (args.coordinate) return point(tabId, args.coordinate, look);
   throw new Error('need ref or coordinate');
 }
 
@@ -289,9 +290,14 @@ async function scrollToText(tabId, text, loc, up) {
       throw /not a function/.test(e.message) ? new Error('scroll to_text needs this page reloaded: it was open before the extension was updated') : e;
     });
     drove.set(tabId, Date.now());
-    if (r.found) return r.found === 'here' && !n ? `${q} is already on screen.` : `Scrolled ${n ? `${screens(n)} ${up ? 'up' : 'down'} ` : ''}to ${q}.`;
+    if (r.found) {
+      const way = r.way && r.way !== (up ? -1 : 1) ? `${r.way > 0 ? 'down' : 'up'} ` : '';          // it was the other way
+      return r.found === 'here' && !n ? `${q} is already on screen.` : `Scrolled ${n ? `${screens(n)} ${up ? 'up' : 'down'} ` : way}to ${q}.`;
+    }
+    if (r.hidden) return `${q} is in the page but not shown (inside something collapsed or hidden): open that first, then scroll to it.`;
+    const other = r.room ? ` It looked ${up ? 'up' : 'down'} only: scroll_direction "${up ? 'down' : 'up'}" looks the other way.` : '';
     if (n >= SCREENS) return `${q} not found after ${screens(n)} (the limit): scroll further, or try other words.`;
-    if (r.moved) { n++; still = 0; } else if (++still >= 2) return `${q} not found after ${screens(n)}: that is the end of the page.`;
+    if (r.moved) { n++; still = 0; } else if (++still >= 2) return `${q} not found after ${screens(n)}: that is the end of the page.${other}`;
     await sleep(r.moved ? 120 : 300);          // a page that draws its rows (or loads more) on scroll needs a moment
   }
 }
@@ -471,7 +477,7 @@ export const tools = {
       }
       case 'scroll': {
         const dir = a.scroll_direction || 'down';
-        const loc = (a.ref || a.coordinate) ? await target(tabId, a) : { ...(lastPos.get(tabId) || { x: 400, y: 300 }) };
+        const loc = (a.ref || a.coordinate) ? await target(tabId, a, false) : { ...(lastPos.get(tabId) || { x: 400, y: 300 }) };
         if (a.to_text) {
           await begin(tabId, s, `Scrolling to ${JSON.stringify(a.to_text)}`);
           out = await scrollToText(tabId, String(a.to_text), loc, dir === 'up');

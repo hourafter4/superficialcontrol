@@ -1,0 +1,5 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Toast</title></head>
+<body style="font:16px system-ui;margin:40px"><h1>Toast</h1>
+<!-- A message that clears itself: saving again says the same thing, and that is news. -->
+<button id="save">Save</button><p id="msg" role="status"></p>
+<script>save.onclick = () => { msg.textContent = 'Saved.'; setTimeout(() => { msg.textContent = ''; }, 400); };</script></body></html>

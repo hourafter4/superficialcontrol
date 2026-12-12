@@ -107,6 +107,24 @@ test('a click by coordinates says what it hit: the nearest listed element with i
   assert.match(text(await A.call('computer', { action: 'hover', coordinate: [410, 440] })), /^Hovering \(410, 440\) on button "Publish changes" \[ref_\d+\]\./);
 });
 
+test('a scroll by coordinates does not look up what is there: its reply would not use it', async () => {
+  await fields();
+  await sw.evaluate(() => {
+    const run = chrome.scripting.executeScript.bind(chrome.scripting);
+    globalThis.looked = 0;
+    globalThis.realRun = run;
+    chrome.scripting.executeScript = opts => { if (opts.args?.[0] === 'hit') looked++; return run(opts); };
+  });
+  try {
+    assert.match(text(await A.call('computer', { action: 'scroll', coordinate: [410, 440], scroll_direction: 'down' })), /^Scrolled down\./);
+    assert.equal(await sw.evaluate(() => looked), 0);
+    await A.call('computer', { action: 'hover', coordinate: [410, 440] });
+    assert.equal(await sw.evaluate(() => looked), 1, 'a hover names what is there');
+  } finally {
+    await sw.evaluate(() => { chrome.scripting.executeScript = realRun; });
+  }
+});
+
 // ---------- browser_batch ----------
 
 test('browser_batch takes a computer action as the tool: {tool: "wait"}', async () => {
@@ -132,6 +150,17 @@ test('pages the browser keeps to itself are refused at once, with one clear line
     assert.ok(ms < 1500, `${url} took ${Math.round(ms)} ms`);
     assert.match(await fails(A.call('tabs_create', { url })), /off limits/, url);
   }
+});
+
+test('only the browser\'s own pages are refused: a look-alike address is a site, and about:blank is a page', async () => {
+  for (const url of ['edge://settings', 'brave://settings', 'about:version']) assert.match(await fails(A.call('navigate', { url })), /off limits/, url);
+  assert.doesNotMatch(await fails(A.call('navigate', { url: 'https://chromewebstore.google.com.invalid/detail/x' })), /Web Store|off limits/);
+  assert.match(text(await A.call('navigate', { url: 'about:blank' })), /^Navigated\./);
+});
+
+test('a tool name that is not a tool is unknown, even when every object has it', async () => {
+  assert.equal(await fails(A.call('constructor', {})), 'unknown tool "constructor"');
+  assert.equal(await fails(A.call('toString', {})), 'unknown tool "toString"');
 });
 
 test('a read on a tab that sits on such a page fails at once, saying so', async () => {

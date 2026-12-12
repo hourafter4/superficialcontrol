@@ -92,6 +92,18 @@ test('the items of a tree inside a tree item are listed', async () => {
   assert.match(tree, /treeitem "README\.md" \[ref_\d+\]/);
 });
 
+// A click by coordinates looks up what it hits in the page, which a busy page answers late: the lookup is short, and the click goes on without it.
+test('a click by coordinates on a frozen page does not wait for the page to name what it hit', async () => {
+  const B = new BrowserClient('reliability-hit');
+  try {
+    await B.call('navigate', { url: `${base}/freeze.html` });
+    await B.call('computer', { action: 'left_click', ref: ref(text(await B.call('read_page', {})), /button "Freeze"/) });
+    const [click, ms] = await timed(B.call('computer', { action: 'left_click', coordinate: [700, 600] }));
+    assert.match(text(click), /^Clicked \(700, 600\)\./);
+    assert.ok(ms < 9000, `the click took ${Math.round(ms)} ms (the two inputs wait 3 s each)`);
+  } finally { B.close(); }
+});
+
 // Last: the frozen page keeps its renderer busy for 25 s.
 test('a frozen page fails a read, a screenshot and a navigation with a clear error instead of hanging', async () => {
   await A.call('navigate', { url: `${base}/freeze.html` });

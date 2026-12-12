@@ -153,14 +153,28 @@
     return b.width > 0 && b.height > 0;
   }
 
+  const LIVE = '[role=alert],[role=status],[aria-live],output';
+
   // One observer for the life of the page. It only notes when the DOM last changed (our own overlay doesn't
   // count), so quiet() can answer at once when nothing has moved for a while. It watches the document, not the
   // root element, so a page that swaps its root (document.open) is still seen.
-  let lastChange = performance.now();
+  // It also notes which live regions had their text written to (touched, by tick), so that a message that fires again with the
+  // same words is told again even if nobody read the page while it was gone.
+  let lastChange = performance.now(), ticks = 0;
+  const touched = new WeakMap();      // live region -> the tick of its last write
   const ours = r => overlayHost && (overlayHost.contains(r.target) ||
     (r.addedNodes.length + r.removedNodes.length === 1 && (r.addedNodes[0] || r.removedNodes[0]) === overlayHost));
-  new MutationObserver(records => { if (!records.every(ours)) lastChange = performance.now(); })
-    .observe(document, { childList: true, subtree: true, characterData: true });
+  const seen = records => {
+    if (records.every(ours)) return;
+    lastChange = performance.now();
+    ticks++;
+    for (const r of records) {
+      const live = (r.target.nodeType === 1 ? r.target : r.target.parentElement)?.closest(LIVE);
+      if (live) touched.set(live, ticks);
+    }
+  };
+  const watcher = new MutationObserver(seen);
+  watcher.observe(document, { childList: true, subtree: true, characterData: true });
 
   // A menu or date picker that opens with a CSS animation changes no DOM, and clicks land wrong until it stops.
   // Endless ones (spinners) never stop; one tied to the scroll position has no end in time (its end is a percentage, not a
@@ -191,6 +205,7 @@
   const listed = new Map();      // key -> the line it was last listed with
   let order = new Map();         // key -> its place in the last listing: a sort moves nodes and changes none of their lines
   let lastRead = null;           // { filter, text, told } of the last whole listing it was given, and whether "unchanged" was said of it
+  let readTick = 0;              // `ticks` as of the last listing it was given
   let textShown = new Set();     // the lines of the page's text it has been given
   // A page restored from the back/forward cache is the same document, but the agent has been elsewhere since: list it again.
   addEventListener('pageshow', e => { if (e.persisted) { listed.clear(); order = new Map(); lastRead = null; textShown = new Set(); } });
@@ -206,8 +221,9 @@
   const NOTHING_NEW = 'Page now: no new or changed elements or messages (other text is not compared: use get_page_text).';
   const NOTHING_NEW_TEXT = 'Page now: no new or changed elements, messages or text.';
   const FEW = 15;                // a page with fewer controls than this is followed by its text: the answer is in it, not in its controls
-  const TEXT_CHARS = 2000, SAY_CHARS = 200, MAX_SAY = 10;
-  const LIVE = '[role=alert],[role=status],[aria-live],output';
+  // Its text is compared only when all of it fits a reply (TEXT_CHARS, once what the controls say is left out) and the page's text is not
+  // more than TEXT_MAX: a claim that text was compared has to hold for all of it. SAY_CHARS: a message's length, MAX_SAY: how many.
+  const TEXT_CHARS = 2000, TEXT_MAX = 30000, SAY_CHARS = 200, MAX_SAY = 10, OPTIONS = 1000;
 
   // filter: 'interactive' (controls + headings), 'all' (+ structure), 'viewport' (interactive, on or near screen only)
   // mode: 'full' (default, and all an older service worker asks for) lists everything. 'read' does too, unless it is
@@ -221,7 +237,7 @@
     late();
     await quiet(sinceInput);
     const near = filter === 'viewport';
-    let out, ids, size, truncated, controls, heard, known, talking;   // the listing, the key each line is about, ...
+    let out, ids, size, truncated, controls, total, named, heard, known, talking;   // the listing, the key each line is about, ...
     const add = (line, key) => { out.push(line); ids.push(key); };
     // A line of text that is not a control: skipped when it says what the listing already has (known), or when there are enough of them.
     const speak = (depth, kind, t, key, tail = '') => {
@@ -247,6 +263,7 @@
         const live = !talking && !control && el.matches(LIVE) && el.getAttribute('aria-live') !== 'off';
         const vis = (listable || live) && visible(el);       // not cheap: once
         let shown = false, hush = false;
+        if (listable && vis) { total++; if (after) named.push([el, r]); }       // all of the page's, not only those in the listing
         if (listable && vis && (!near || onScreen(el))) {
           const n = name(el, r);
           const st = state(el, r);
@@ -258,7 +275,6 @@
           add(line, ref);
           controls++;
           if (n) known.add(n);
-          if (el.tagName === 'SELECT') for (const o of el.options) if (norm(o.text)) known.add(norm(o.text));      // the options are the select's, not the page's
           shown = true;
         }
         // What is wrong with a field is listed wherever the field is: it has to be put right even if it is off screen.
@@ -281,18 +297,24 @@
           else {
             const b = frameOffset(el);
             const line = `iframe (cross-origin, not readable: use a screenshot and coordinates) at x=${Math.round(b.x)} y=${Math.round(b.y)} w=${Math.round(el.offsetWidth)} h=${Math.round(el.offsetHeight)}`;
-            size += line.length + 1; add(line, refFor(el)); controls++;
+            size += line.length + 1; add(line, refFor(el)); controls++; total++;
           }
         }
         talking = was;
       }
     };
-    const scan = () => { out = []; ids = []; size = 0; truncated = false; controls = 0; heard = 0; known = new Set(); talking = false; walk(document.body || document.documentElement, 0); };
+    let tick;                         // when the page was last written to as of this listing
+    const scan = () => {
+      seen(watcher.takeRecords());
+      tick = ticks;
+      out = []; ids = []; size = 0; truncated = false; controls = total = 0; named = []; heard = 0; known = new Set(); talking = false;
+      walk(document.body || document.documentElement, 0);
+    };
     scan();
-    // A static splash ("Loading…") reads as settled. When nothing would be listed, give the page up to 3 s more to
-    // show its controls, reading again after each settle: it may show them by changing an attribute, which the observer
+    // A static splash ("Loading…") reads as settled. When the page has nothing to list (not just nothing near the screen), give it up
+    // to 3 s more to show its controls, reading again after each settle: it may show them by changing an attribute, which the observer
     // doesn't see. Only while the document is young (8 s): an old one with nothing to list is just text.
-    for (const until = performance.now() + 3000; !controls && !truncated && performance.now() < Math.min(until, 8000);) {
+    for (const until = performance.now() + 3000; !total && !truncated && performance.now() < Math.min(until, 8000);) {
       await quiet(0, 150, until - performance.now());
       scan();
     }
@@ -310,18 +332,28 @@
       notes.push(`(showing elements near the viewport, ${Math.min(100, pct)}% of page scrolled; read_page lists everything)`);
     }
 
-    // The page's text, a line at a time, leaving out lines that only say what the listing says (control names, messages).
+    // The page's text, a line at a time, leaving out lines that only say what the listing says (control names, messages). Only for a page with
+    // few controls (all of them, not those in the listing) and little text: null when the page has more, so that no reply says it compared it.
     let lines = null;
-    if (after && controls < FEW) {
-      const have = [...known].sort((a, b) => b.length - a.length);
+    if (after && total < FEW) {
       // All of the body's text, not pageText()'s guess at the main part: that guess flips when a dialog opens outside it.
-      lines = (document.body?.innerText || '').slice(0, 30000).split('\n').map(norm).filter(l => {
-        let rest = l;
-        for (const k of have) rest = rest.split(k).join(' ');
-        return /[\p{L}\p{N}]/u.test(rest);
-      });
+      const body = document.body?.innerText || '';
+      if (body.length <= TEXT_MAX) {
+        for (const [e, r] of named) {         // what every control says, in the listing or not, and what a select offers
+          const n = name(e, r);
+          if (n) known.add(n);
+          if (e.tagName === 'SELECT') for (const o of [...e.options].slice(0, OPTIONS)) if (norm(o.text)) known.add(norm(o.text));
+        }
+        const have = [...known].sort((a, b) => b.length - a.length);
+        const all = body.split('\n').map(norm).filter(l => {
+          if (!l || known.has(l)) return false;
+          let rest = l;
+          for (const k of have) rest = rest.split(k).join(' ');
+          return /[\p{L}\p{N}]/u.test(rest);
+        });
+        if (all.join('\n').length <= TEXT_CHARS) lines = all;
+      }
     }
-    const upTo = list => { const t = list.join('\n'); return t.length > TEXT_CHARS ? t.slice(0, TEXT_CHARS) + '… (more text: use get_page_text)' : t; };
 
     // Compare with what the agent has been shown, then count the whole listing as shown whatever the mode.
     late();
@@ -329,11 +361,14 @@
     for (const id of ids) if (order.has(id)) { if (order.get(id) < at) moved = true; at = order.get(id); }
     order = new Map(ids.map((id, i) => [id, i]));
     const changes = [];
+    // A message whose region was written to since the agent last read is told again, though its words are the same: it fired again.
+    const again = key => key.startsWith('say:') && touched.get(byRef.get(key.slice(4))?.deref()) > readTick;
     out.forEach((line, i) => {
       const was = listed.get(ids[i]), now = line.trimStart();    // 'all' indents lines; the same element is the same line
-      if (was !== now) changes.push((was ? '~ ' : '+ ') + line);
+      if (was !== now || again(ids[i])) changes.push((was ? '~ ' : '+ ') + line);
       listed.set(ids[i], now);
     });
+    readTick = tick;
     const here = new Set(ids);
     for (const [key, line] of listed) {
       if (here.has(key)) continue;
@@ -341,12 +376,12 @@
       else if (gone(key)) { changes.push('- ' + line); listed.delete(key); }
     }
     const fresh = lines?.filter(l => !textShown.has(l));
-    if (lines) textShown = new Set(lines);
+    textShown = new Set(lines);            // nothing, when the text was too much to compare: it is given whole when it fits again
 
-    const whole = lines?.length ? ['Page text:', upTo(lines)] : [];
+    const whole = lines?.length ? ['Page text:', lines.join('\n')] : [];
     const text = [...out, ...notes, ...whole].join('\n');
     if (mode === 'delta' && !moved) {      // a sort changes no line, only their order: say it with the whole listing
-      const news = fresh?.length ? ['New page text:', upTo(fresh)] : [];
+      const news = fresh?.length ? ['New page text:', fresh.join('\n')] : [];
       const diff = changes.length || news.length ? [NEW_OR_CHANGED, ...changes, ...news] : [lines ? NOTHING_NEW_TEXT : NOTHING_NEW];
       if (diff.join('\n').length < [...out, ...whole].join('\n').length) return { delta: [...diff, ...notes].join('\n') };
     }
@@ -370,15 +405,19 @@
   // Scroll the element into view if needed and return its centre in viewport CSS px.
   // Position of an element's box in the TOP viewport, adding up the offsets of any same-origin iframes it is in.
   function frameOffset(e) {
-    const b = e.getBoundingClientRect();
-    let x = b.left, y = b.top;
-    for (let w = e.ownerDocument.defaultView; w && w !== window; w = w.parent) {
+    const b = e.getBoundingClientRect(), o = framed(e.ownerDocument.defaultView);
+    return { x: b.left + o.x, y: b.top + o.y, w: b.width, h: b.height };
+  }
+  // Where the top-left corner of a window is in the top viewport: the offsets of the same-origin frames it is in added up.
+  function framed(win) {
+    let x = 0, y = 0;
+    for (let w = win; w && w !== window; w = w.parent) {
       const f = w.frameElement;
       if (!f) break;
       const fb = f.getBoundingClientRect();
       x += fb.left + f.clientLeft; y += fb.top + f.clientTop;
     }
-    return { x, y, w: b.width, h: b.height };
+    return { x, y };
   }
 
   function locate(ref) {
@@ -447,36 +486,96 @@
     return true;
   }
 
-  // Scroll toward text. A visible element whose own text holds it (case and spacing aside) is looked for first: one that is on
-  // screen already is where we are ('here'); the nearest one beyond the screen in the direction of travel (sign 1: down, -1: up)
-  // is brought to the middle ('there'); that covers a page that has it all in the DOM, however long. Otherwise, with `step`, scroll
-  // one screen in the box around (x, y), else the page, else the biggest box that can: a virtualized list only has the row once
-  // it has scrolled to it. Says whether anything moved. The scroll events a hidden tab does not send (a virtualized list draws
-  // its rows on them) are sent by hand, as scrollAt does.
+  // Every place the page has `needle` (case and spacing aside), as { e, range }: e is the deepest element whose text holds it, which may
+  // run over several text nodes or inline elements (a framework draws `Order #{id}` as two), and range is the match itself, so that a
+  // match inside a very long element (a <pre>) is where it is. Looks in the page, its open shadow roots and its same-origin frames.
+  function places(needle) {
+    const want = norm(needle);
+    if (!want) return [];
+    const source = want.split(' ').map(w => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('\\s*');
+    const [has, re] = [new RegExp(source, 'i'), new RegExp(source, 'gi')], found = [];
+    const holds = e => has.test(e.textContent);
+    const down = e => {
+      if (['SCRIPT', 'STYLE', 'NOSCRIPT', 'TEMPLATE', 'HEAD', 'svg'].includes(e.tagName) || !holds(e)) return false;
+      let deeper = false;
+      for (const c of e.children) deeper = down(c) || deeper;
+      if (!deeper) inside(e, re, found);
+      return true;
+    };
+    const visit = root => {
+      for (const c of root.children) down(c);
+      for (const e of root.querySelectorAll('*')) {
+        if (e.shadowRoot) visit(e.shadowRoot);
+        else if (e.tagName === 'IFRAME') { try { if (e.contentDocument?.body) visit(e.contentDocument); } catch { /* cross-origin */ } }
+      }
+    };
+    visit(document);
+    return found;
+  }
+  // The matches of re inside e as ranges (the first 300), by position in its text nodes' text.
+  function inside(e, re, found) {
+    const nodes = [], starts = [], walker = e.ownerDocument.createTreeWalker(e, 4 /* text */);
+    let sum = 0;
+    for (let n; (n = walker.nextNode());) { nodes.push(n); starts.push(sum); sum += n.data.length; }
+    const at = pos => { let lo = 0, hi = nodes.length - 1; while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (starts[mid] <= pos) lo = mid; else hi = mid - 1; } return lo; };
+    let count = 0;
+    for (const m of nodes.map(n => n.data).join('').matchAll(re)) {
+      if (!m[0] || count++ >= 300) break;
+      const [i, j] = [at(m.index), at(m.index + m[0].length - 1)], range = e.ownerDocument.createRange();
+      range.setStart(nodes[i], m.index - starts[i]);
+      range.setEnd(nodes[j], m.index + m[0].length - starts[j]);
+      found.push({ e, range });
+    }
+  }
+  // The line boxes of a match in the top viewport (none when it is not drawn: collapsed, display: none).
+  function spots({ e, range }) {
+    const o = framed(e.ownerDocument.defaultView);
+    return [...range.getClientRects()].filter(r => r.width > 0 && r.height > 0)
+      .map(r => ({ left: r.left + o.x, right: r.right + o.x, top: r.top + o.y, bottom: r.bottom + o.y }));
+  }
+  // Scroll each box that holds a match, innermost first, and then the page, until the match is in the middle of what they show. (scrollIntoView
+  // on the element would put the middle of a very tall one there.) The scroll events a hidden tab does not send, a virtualized list draws on.
+  function bring(place) {
+    for (let b = place.e; b; b = b.parentElement || b.getRootNode().host || b.ownerDocument.defaultView.frameElement) {
+      const doc = b.ownerDocument, page = b === doc.documentElement, box = page ? doc.scrollingElement : b;
+      if (!box || (!page && !/auto|scroll/.test(getComputedStyle(b).overflow))) continue;
+      const [r] = spots(place);
+      if (!r) return;
+      const o = framed(doc.defaultView), c = b.getBoundingClientRect(), win = doc.defaultView;
+      const [left, top, w, h] = page ? [o.x, o.y, win.innerWidth, win.innerHeight] : [c.left + o.x + b.clientLeft, c.top + o.y + b.clientTop, b.clientWidth, b.clientHeight];
+      if (r.top >= top && r.bottom <= top + h && r.left >= left && r.right <= left + w) continue;       // already in view in this box
+      const [x0, y0] = [box.scrollLeft, box.scrollTop];
+      box.scrollBy({ left: (r.left + r.right - 2 * left - w) / 2, top: (r.top + r.bottom - 2 * top - h) / 2, behavior: 'instant' });
+      if (box.scrollLeft !== x0 || box.scrollTop !== y0) (page ? doc : box).dispatchEvent(new Event('scroll', { bubbles: page }));
+    }
+  }
+
+  // Scroll toward text. A match that is on screen already is where we are ('here'); else the nearest one beyond the screen in the direction
+  // of travel (sign 1: down, -1: up) is brought to the middle ('there'), else the nearest the other way; that covers a page that has it all
+  // in the DOM, however long. Otherwise, with `step`, scroll one screen in the box around (x, y), else the page, else the biggest box that can:
+  // a virtualized list only has the row once it has scrolled to it. Says whether anything moved, whether the text is in the page but not
+  // shown (hidden: nothing to scroll to), and whether the other way can still scroll (room).
   function seek(needle, x, y, sign, step = true) {
-    const want = norm(needle).toLowerCase();
-    const walker = document.createTreeWalker(document.body || document.documentElement, NodeFilter.SHOW_TEXT);
-    let next = null;
-    for (let n; (n = walker.nextNode());) {
-      if (!norm(n.data).toLowerCase().includes(want)) continue;
-      const e = n.parentElement;
-      if (!e || !visible(e)) continue;
-      const b = e.getBoundingClientRect();
-      // On screen, not just inside the screen's rectangle: a box that scrolls clips it, something may cover it.
-      const x0 = Math.max(b.left, 0), x1 = Math.min(b.right, innerWidth), y0 = Math.max(b.top, 0), y1 = Math.min(b.bottom, innerHeight);
-      if (x1 > x0 && y1 > y0 && e.contains(document.elementFromPoint((x0 + x1) / 2, (y0 + y1) / 2))) return { found: 'here' };
-      const away = sign > 0 ? b.top - innerHeight : -b.bottom;
-      if (away >= 0 && (!next || away < next.away)) next = { e, away };
+    let hidden = false, ahead = null, behind = null;
+    const nearer = (a, b) => !a || b.away < a.away ? b : a;
+    for (const place of places(needle)) {
+      const rects = spots(place);
+      if (!rects.length || !visible(place.e)) { hidden = true; continue; }
+      const r = rects.find(r => r.bottom > 0 && r.top < innerHeight && r.right > 0 && r.left < innerWidth);
+      if (r) {
+        // On screen, not just inside the screen's rectangle: a box that scrolls clips it, something may cover it.
+        const [x0, x1, y0, y1] = [Math.max(r.left, 0), Math.min(r.right, innerWidth), Math.max(r.top, 0), Math.min(r.bottom, innerHeight)];
+        const o = framed(place.e.ownerDocument.defaultView);
+        if (place.e.contains(place.e.getRootNode().elementFromPoint((x0 + x1) / 2 - o.x, (y0 + y1) / 2 - o.y))) return { found: 'here' };
+        ahead = nearer(ahead, { place, away: 0, way: 0 });          // clipped or covered: scroll to it
+        continue;
+      }
+      const below = rects[0].top >= innerHeight, way = below ? 1 : -1, found = { place, away: below ? rects[0].top - innerHeight : -rects.at(-1).bottom, way };
+      if (way === sign) ahead = nearer(ahead, found); else behind = nearer(behind, found);
     }
-    if (next) {
-      const boxes = [];
-      for (let p = next.e.parentElement; p && p !== document.body && p !== document.documentElement; p = p.parentElement) boxes.push([p, p.scrollTop, p.scrollLeft]);
-      const [px, py] = [scrollX, scrollY];
-      next.e.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' });
-      for (const [p, top, left] of boxes) if (p.scrollTop !== top || p.scrollLeft !== left) p.dispatchEvent(new Event('scroll'));
-      if (scrollX !== px || scrollY !== py) document.dispatchEvent(new Event('scroll', { bubbles: true }));
-      return { found: 'there' };
-    }
+    const pick = ahead || behind;
+    if (pick) { bring(pick.place); return { found: 'there', way: pick.way }; }
+    if (hidden) return { moved: false, hidden };
     if (!step) return { moved: false };
     let box = boxAt(x, y, true, sign);
     if (!box && !moves(document.scrollingElement, true, sign)) {
@@ -489,7 +588,7 @@
     const scroller = box || document.scrollingElement, from = scroller.scrollTop;
     scroller.scrollBy({ top: sign * Math.round((box ? box.clientHeight : innerHeight) * 0.85), behavior: 'instant' });
     (box || document).dispatchEvent(new Event('scroll', { bubbles: !box }));
-    return { moved: scroller.scrollTop !== from };
+    return { moved: scroller.scrollTop !== from, room: moves(scroller, true, -sign) };
   }
 
   // Set a form value directly (selects, checkboxes, inputs) and fire input/change like a user would.

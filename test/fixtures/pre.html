@@ -1,0 +1,5 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Log</title></head>
+<body style="margin:0"><h1>Log</h1>
+<!-- One text node of 4000 lines (about 90 screens): a match is a place in it, not the element that holds it. -->
+<pre id="log"></pre>
+<script>log.textContent = Array.from({ length: 4000 }, (_, i) => `log line ${i + 1} ok`).join('\n');</script></body></html>
