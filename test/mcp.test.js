@@ -33,9 +33,11 @@ test('read_page takes full: true, to list everything again when nothing changed'
   assert.equal(tools.find(t => t.name === 'read_page').inputSchema.properties.full.type, 'boolean');
 });
 
-test('computer takes value as text, and browser_batch takes a computer action as its tool', async () => {
+test('computer takes value as text and to_text to scroll to, and browser_batch takes a computer action as its tool', async () => {
   const { tools } = await client.listTools();
-  assert.equal(tools.find(t => t.name === 'computer').inputSchema.properties.value.type, 'string');
+  const props = tools.find(t => t.name === 'computer').inputSchema.properties;
+  assert.equal(props.value.type, 'string');
+  assert.equal(props.to_text.type, 'string');
   const r = await client.callTool({ name: 'browser_batch', arguments: { actions: [{ tool: 'wait', duration: 0.1 }] } });
   assert.notEqual(r.isError, true);
   assert.match(r.content[0].text, /^1\. computer wait: Waited\./);

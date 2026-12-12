@@ -152,11 +152,11 @@ The names follow Claude's published browser toolset, so prompts and skills writt
 
 | Tool | What it does |
 |---|---|
-| `navigate` | Open a URL, or `back` / `forward`. Returns the elements near the viewport. Optional `task` and `model` tell you who is driving. |
-| `read_page` | Every control, heading and (with `filter: "all"`) structure, one per line with a `ref_N` handle. Flags password pages and cross-origin iframes. |
+| `navigate` | Open a URL, or `back` / `forward`. Returns the elements near the viewport, and the page's text when it has few controls. Optional `task` and `model` tell you who is driving. |
+| `read_page` | Every control, heading and (with `filter: "all"`) structure, one per line with a `ref_N` handle, plus alerts, status messages and field errors. Flags password pages and cross-origin iframes. |
 | `get_page_text` | The page's visible text. |
-| `computer` | `left_click`, `double_click`, `triple_click`, `right_click`, `hover`, `left_click_drag`, `type`, `key`, `scroll`, `wait`, `screenshot`. Target by `ref` or `coordinate`. |
-| `form_input` | Set a select, checkbox or field directly. |
+| `computer` | `left_click`, `double_click`, `triple_click`, `right_click`, `hover`, `left_click_drag`, `type`, `key`, `scroll` (also `to_text`: scroll until that text is on screen), `wait`, `screenshot`. Target by `ref` or `coordinate`; a click by coordinate says what it hit. After a click, key or scroll you get only what is new or changed. |
+| `form_input` | Set a select, checkbox, switch or field directly. Refuses read-only and disabled fields. |
 | `file_upload` | Attach local files to a file input, or through any button that opens a file picker (inputs built on click, inputs inside frames). |
 | `browser_batch` | Several of the above in one call; stops at the first failure. |
 | `request_user` | Hand the tab to you, for sign-in, 2FA, a CAPTCHA or a decision, and wait for your answer. |

@@ -1,0 +1,17 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Virtual</title>
+<style>body{margin:0;font:16px system-ui}#list{position:relative}.row{position:absolute;left:0;right:0;height:40px;line-height:40px;padding-left:20px}</style></head>
+<body><h1>Virtual</h1>
+<!-- A virtualized page: 400 rows, only the ones near the screen exist in the DOM, drawn when the page scrolls. -->
+<div id="list"></div>
+<script>
+const ROW = 40, N = 400, list = document.getElementById('list');
+list.style.height = N * ROW + 'px';
+function render() {
+  const top = list.getBoundingClientRect().top;
+  const first = Math.max(0, Math.floor(-top / ROW) - 5), last = Math.min(N, Math.ceil((innerHeight - top) / ROW) + 5);
+  list.innerHTML = Array.from({ length: last - first }, (_, i) => `<div class="row" style="top:${(first + i) * ROW}px"><a href="#r${first + i + 1}">Row ${first + i + 1}</a></div>`).join('');
+}
+render();
+// With ?hidden only an event a script sends draws rows: what a tab nobody looks at gives its page (no frames, no scroll events).
+addEventListener('scroll', e => { if (!location.search.includes('hidden') || !e.isTrusted) render(); }, { passive: true });
+</script></body></html>

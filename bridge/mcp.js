@@ -14,7 +14,7 @@ const server = new McpServer({ name: 'superficial-control', version: '0.1.0' },
 let client;
 const browser = () => client ??= new BrowserClient(process.env.SC_NAME || mcpName(server.server.getClientVersion()?.name || 'mcp'), undefined, who('mcp'));
 
-const tabId = z.number().int().optional().describe('Tab to act on (from tabs_context). Defaults to this session\'s current tab.');
+const tabId = z.number().optional().describe('Tab (from tabs_context); default: the current tab.');
 const about = {
   task: z.string().optional().describe('First call: what you\'re doing in 2-4 words; names your tab group'),
   model: z.string().optional().describe('First call: your model ID, e.g. claude-opus-5-5, if you know it; don\'t guess'),
@@ -36,7 +36,7 @@ const TOOLS = {
     inputSchema: { tabId },
   },
   computer: {
-    description: 'Mouse and keyboard with real (trusted) input. Target with ref (preferred, from read_page) or coordinate [x,y] in screenshot pixels (the reply names the element it hit). Actions: left_click, double_click, triple_click, right_click, hover, left_click_drag (start_ref/start_coordinate to ref/coordinate), type (text; with ref it clicks first, clear:true replaces the value), key (text like "Enter", "ctrl+a", or a sequence "Down Down Return"), scroll (scroll_direction, scroll_amount in notches), wait (duration seconds), screenshot. Clicks, keys and scrolls return only what is new or changed since you last saw the page ("+" new, "~" changed, "-" gone; earlier refs stay valid unless gone), including alerts, status messages, field errors and, on a page with few controls, its new text: you rarely need read_page or get_page_text after them.',
+    description: 'Mouse and keyboard with real (trusted) input. Target with ref (preferred, from read_page) or coordinate [x,y] in screenshot pixels (the reply names what it hit). Actions: left_click, double_click, triple_click, right_click, hover, left_click_drag (start_ref/start_coordinate to ref/coordinate), type (text; with ref it clicks first, clear:true replaces the value), key (text like "Enter", "ctrl+a", or a sequence "Down Down Return"), scroll (scroll_direction, scroll_amount in notches; or to_text: scroll until that text shows, at most 20 screens), wait (duration seconds), screenshot. Clicks, keys and scrolls return only what is new or changed since you last saw the page ("+" new, "~" changed, "-" gone; earlier refs stay valid), with alerts, status messages, field errors and, on small pages, new page text: you rarely need read_page or get_page_text after them.',
     inputSchema: {
       action: z.enum(ACTIONS),
       ref: z.string().optional(),
@@ -48,6 +48,7 @@ const TOOLS = {
       clear: z.boolean().optional(),
       scroll_direction: z.enum(['up', 'down', 'left', 'right']).optional(),
       scroll_amount: z.number().optional(),
+      to_text: z.string().optional(),
       duration: z.number().optional(),
       tabId,
     },
@@ -57,7 +58,7 @@ const TOOLS = {
     inputSchema: { ref: z.string(), paths: z.array(z.string()).min(1), tabId },
   },
   form_input: {
-    description: 'Set a form control directly by ref: select option (value or visible text), checkbox/radio/switch (true/false), or text value. Faster than typing for selects and checkboxes. Read-only and disabled fields are refused: use the control the page provides (a date picker).',
+    description: 'Set a form control by ref: select option (value or visible text), checkbox/radio/switch (true/false) or text. Faster than typing for selects and checkboxes. Refuses read-only and disabled fields: use the page\'s own control (a date picker).',
     inputSchema: { ref: z.string(), value: z.union([z.string(), z.boolean(), z.number()]), tabId },
   },
   browser_batch: {
@@ -79,7 +80,7 @@ const TOOLS = {
   },
   tabs_close: {
     description: 'Close one of this session\'s tabs.',
-    inputSchema: { tabId: z.number().int() },
+    inputSchema: { tabId: z.number() },
   },
   tabs_create: {
     description: 'Open a new tab in this session\'s tab group and make it current. It opens in the background unless foreground is true.',

@@ -1,0 +1,6 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Long</title>
+<style>body{margin:0;font:16px system-ui}section{height:600px;border-bottom:1px solid #ccc;padding:0 20px}</style></head>
+<body><h1>Long</h1>
+<!-- 80 sections, 600 px each (about 60 screens), all in the DOM. -->
+<script>for (let i = 1; i <= 80; i++) document.body.insertAdjacentHTML('beforeend', `<section><h2>Section ${i}</h2><p>Text of section ${i}.</p></section>`);</script>
+</body></html>

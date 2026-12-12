@@ -429,23 +429,73 @@
     return `<${e.tagName.toLowerCase()}>${t ? ' ' + JSON.stringify(t) : ''}`;
   }
 
+  // Can this box scroll any further that way (vertical or sideways, delta < 0: up or left)?
+  const moves = (e, vertical, delta) => {
+    const [at, size, whole] = vertical ? [e.scrollTop, e.clientHeight, e.scrollHeight] : [e.scrollLeft, e.clientWidth, e.scrollWidth];
+    return delta < 0 ? at > 0 : at + size < whole - 1;
+  };
+  // The nearest scrollable box around (x, y) that can still move that way, or null: the page.
+  function boxAt(x, y, vertical, delta) {
+    let box = document.elementFromPoint(x, y);
+    while (box && box !== document.body && box !== document.documentElement &&
+      !(/auto|scroll/.test(getComputedStyle(box)[vertical ? 'overflowY' : 'overflowX']) && moves(box, vertical, delta))) box = box.parentElement;
+    return !box || box === document.body || box === document.documentElement ? null : box;
+  }
+
   // What a mouse wheel at (x, y) would do, from inside the page, for a tab that is hidden: it never takes a wheel turn (it
   // would scroll when the tab is shown). The nearest scrollable box around that point that can still move that way, else
   // the page. A hidden tab draws no frames either, so the scroll event its page waits for is sent here. False when shown.
   function scrollAt(x, y, dx, dy) {
     if (document.visibilityState !== 'hidden') return false;
-    const vertical = dy !== 0, delta = vertical ? dy : dx;
-    const moves = e => {
-      const [at, size, whole] = vertical ? [e.scrollTop, e.clientHeight, e.scrollHeight] : [e.scrollLeft, e.clientWidth, e.scrollWidth];
-      return delta < 0 ? at > 0 : at + size < whole - 1;
-    };
-    let box = document.elementFromPoint(x, y);
-    while (box && box !== document.body && box !== document.documentElement &&
-      !(/auto|scroll/.test(getComputedStyle(box)[vertical ? 'overflowY' : 'overflowX']) && moves(box))) box = box.parentElement;
-    const page = !box || box === document.body || box === document.documentElement;
-    (page ? document.scrollingElement : box).scrollBy({ left: dx, top: dy, behavior: 'instant' });
-    (page ? document : box).dispatchEvent(new Event('scroll', { bubbles: page }));
+    const vertical = dy !== 0, box = boxAt(x, y, vertical, vertical ? dy : dx);
+    (box || document.scrollingElement).scrollBy({ left: dx, top: dy, behavior: 'instant' });
+    (box || document).dispatchEvent(new Event('scroll', { bubbles: !box }));
     return true;
+  }
+
+  // Scroll toward text. A visible element whose own text holds it (case and spacing aside) is looked for first: one that is on
+  // screen already is where we are ('here'); the nearest one beyond the screen in the direction of travel (sign 1: down, -1: up)
+  // is brought to the middle ('there'); that covers a page that has it all in the DOM, however long. Otherwise, with `step`, scroll
+  // one screen in the box around (x, y), else the page, else the biggest box that can: a virtualized list only has the row once
+  // it has scrolled to it. Says whether anything moved. The scroll events a hidden tab does not send (a virtualized list draws
+  // its rows on them) are sent by hand, as scrollAt does.
+  function seek(needle, x, y, sign, step = true) {
+    const want = norm(needle).toLowerCase();
+    const walker = document.createTreeWalker(document.body || document.documentElement, NodeFilter.SHOW_TEXT);
+    let next = null;
+    for (let n; (n = walker.nextNode());) {
+      if (!norm(n.data).toLowerCase().includes(want)) continue;
+      const e = n.parentElement;
+      if (!e || !visible(e)) continue;
+      const b = e.getBoundingClientRect();
+      // On screen, not just inside the screen's rectangle: a box that scrolls clips it, something may cover it.
+      const x0 = Math.max(b.left, 0), x1 = Math.min(b.right, innerWidth), y0 = Math.max(b.top, 0), y1 = Math.min(b.bottom, innerHeight);
+      if (x1 > x0 && y1 > y0 && e.contains(document.elementFromPoint((x0 + x1) / 2, (y0 + y1) / 2))) return { found: 'here' };
+      const away = sign > 0 ? b.top - innerHeight : -b.bottom;
+      if (away >= 0 && (!next || away < next.away)) next = { e, away };
+    }
+    if (next) {
+      const boxes = [];
+      for (let p = next.e.parentElement; p && p !== document.body && p !== document.documentElement; p = p.parentElement) boxes.push([p, p.scrollTop, p.scrollLeft]);
+      const [px, py] = [scrollX, scrollY];
+      next.e.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' });
+      for (const [p, top, left] of boxes) if (p.scrollTop !== top || p.scrollLeft !== left) p.dispatchEvent(new Event('scroll'));
+      if (scrollX !== px || scrollY !== py) document.dispatchEvent(new Event('scroll', { bubbles: true }));
+      return { found: 'there' };
+    }
+    if (!step) return { moved: false };
+    let box = boxAt(x, y, true, sign);
+    if (!box && !moves(document.scrollingElement, true, sign)) {
+      let area = 0;
+      for (const e of document.querySelectorAll('*')) {
+        if (e === document.body || e.scrollHeight <= e.clientHeight + 1 || !/auto|scroll/.test(getComputedStyle(e).overflowY) || !moves(e, true, sign)) continue;
+        if (e.clientHeight * e.clientWidth > area) { box = e; area = e.clientHeight * e.clientWidth; }
+      }
+    }
+    const scroller = box || document.scrollingElement, from = scroller.scrollTop;
+    scroller.scrollBy({ top: sign * Math.round((box ? box.clientHeight : innerHeight) * 0.85), behavior: 'instant' });
+    (box || document).dispatchEvent(new Event('scroll', { bubbles: !box }));
+    return { moved: scroller.scrollTop !== from };
   }
 
   // Set a form value directly (selects, checkboxes, inputs) and fire input/change like a user would.
@@ -639,5 +689,5 @@
   // Ref numbers keep increasing across navigations in a tab, so a ref from an old page can never
   // silently match an element on the new one. The service worker seeds the counter on injection.
   const seed = n => { if (nextRef === 1 && n > 1) nextRef = n; };
-  window.__sc = { readPage, locate, setValue, pageText, overlay, seed, markFileInput, unmark, scrollAt, hit };
+  window.__sc = { readPage, locate, setValue, pageText, overlay, seed, markFileInput, unmark, scrollAt, hit, seek };
 })();

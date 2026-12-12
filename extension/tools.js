@@ -277,6 +277,25 @@ async function drag(tabId, from, to) {
   }
 }
 
+// Scroll until `text` is on screen: first look for it in the page (a long page has it all in the DOM, and it is scrolled to at
+// once), else scroll a screen and look again (a virtualized list only has the row once it is near). Bounded by SCREENS, and it
+// stops where the page does. The page's own scroll events are sent from inside it (seek), so it works in a tab nobody is looking at.
+const SCREENS = 20;
+async function scrollToText(tabId, text, loc, up) {
+  const q = JSON.stringify(text), screens = n => `${n} screen${n === 1 ? '' : 's'}`;
+  let n = 0, still = 0;
+  for (;;) {
+    const r = await call(tabId, 'seek', [text, loc.x, loc.y, up ? -1 : 1, n < SCREENS]).catch(e => {      // the last look only looks
+      throw /not a function/.test(e.message) ? new Error('scroll to_text needs this page reloaded: it was open before the extension was updated') : e;
+    });
+    drove.set(tabId, Date.now());
+    if (r.found) return r.found === 'here' && !n ? `${q} is already on screen.` : `Scrolled ${n ? `${screens(n)} ${up ? 'up' : 'down'} ` : ''}to ${q}.`;
+    if (n >= SCREENS) return `${q} not found after ${screens(n)} (the limit): scroll further, or try other words.`;
+    if (r.moved) { n++; still = 0; } else if (++still >= 2) return `${q} not found after ${screens(n)}: that is the end of the page.`;
+    await sleep(r.moved ? 120 : 300);          // a page that draws its rows (or loads more) on scroll needs a moment
+  }
+}
+
 async function screenshot(tabId) {
   await ov(tabId, 'visible', [false]);
   try {
@@ -453,6 +472,12 @@ export const tools = {
       case 'scroll': {
         const dir = a.scroll_direction || 'down';
         const loc = (a.ref || a.coordinate) ? await target(tabId, a) : { ...(lastPos.get(tabId) || { x: 400, y: 300 }) };
+        if (a.to_text) {
+          await begin(tabId, s, `Scrolling to ${JSON.stringify(a.to_text)}`);
+          out = await scrollToText(tabId, String(a.to_text), loc, dir === 'up');
+          lastPos.set(tabId, { x: loc.x, y: loc.y });
+          break;
+        }
         await begin(tabId, s, `Scrolling ${dir}`);
         const amt = (a.scroll_amount || 3) * 100;
         const [dx, dy] = { up: [0, -amt], down: [0, amt], left: [-amt, 0], right: [amt, 0] }[dir];
