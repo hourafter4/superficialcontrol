@@ -123,7 +123,7 @@ test('a dialog that opens outside the main part of the page brings its own text,
 
 test('a page of plain text is followed by its text', async () => {
   const nav = text(await A.call('navigate', { url: `${base}/result.html?name=Ada&email=ada@example.com` }));
-  assert.match(nav, /heading "Account created" \[ref_\d+\] level=1\n\(every visible control is listed above\)\nPage text:\nname=Ada\nemail=ada@example\.com$/);
+  assert.match(nav, /heading "Account created" \[ref_\d+\] level=1\nPage text:\nname=Ada\nemail=ada@example\.com$/);
 });
 
 test('a page with many controls is not followed by its text, and says it does not compare it', async () => {
@@ -196,18 +196,19 @@ test('a message that is still up and did not fire again is not told again', asyn
 
 // ---------- what a listing covers ----------
 
-test('the reply to a navigate says when it lists every control, so that nobody reads the page to find out; a click does not say it again', async () => {
-  const nav = text(await A.call('navigate', { url: `${base}/small.html` }));
-  assert.match(nav, /^\(every visible control is listed above\)$/m);
-  const out = await click(ref(nav, /button "Add tip"/));
-  assert.doesNotMatch(out, /every visible control/, 'only the whole listing says it');
-});
-
-test('a long page whose few controls are all near the screen says so, and a page with more below the screen does not', async () => {
+test('a long page whose controls are all near the screen says so and does not promise that read_page lists more; one with more below does', async () => {
   const article = text(await A.call('navigate', { url: `${base}/article.html` }));
   assert.match(article, /^\(every visible control is listed above; \d+% of the page scrolled\)$/m);
   assert.doesNotMatch(article, /read_page lists everything/, 'it would list the same');
+  const out = await scroll(3);
+  assert.match(out, /^\(\d+% of the page scrolled\)$/m, 'what changed is not every control');
+  assert.doesNotMatch(out, /every visible control|read_page lists everything/);
   const long = text(await A.call('navigate', { url: `${base}/form.html` }));
   assert.match(long, /showing elements near the viewport, \d+% of page scrolled; read_page lists everything/);
   assert.doesNotMatch(long, /every visible control/);
+});
+
+test('a short page is not told anything about what its listing covers', async () => {
+  const nav = text(await A.call('navigate', { url: `${base}/small.html` }));
+  assert.doesNotMatch(nav, /every visible control|% of the page scrolled|read_page lists everything/);
 });
