@@ -11,7 +11,7 @@ import { log } from './paths.js';
 import { ACTIONS, actionOf, refOf, prepare } from './compat.js';
 
 const server = new McpServer({ name: 'superficial-control', version: '0.1.0' },
-  { instructions: 'On your first navigate or tabs_create call, also pass task and model, so the user can tell their agents apart.' });
+  { instructions: 'On your first navigate or tabs_create call, also pass task and model, so the user can tell their agents apart. When your task is done, close the tabs you opened (tabs_close).' });
 let client;
 const browser = () => client ??= new BrowserClient(process.env.SC_NAME || mcpName(server.server.getClientVersion()?.name || 'mcp'), undefined, who('mcp'));
 
@@ -26,7 +26,7 @@ const ref = z.preprocess(refOf, z.string());
 
 const TOOLS = {
   navigate: {
-    description: 'Open a URL in the session tab (or "back"/"forward"; within the same page that lists only what changed, like a click). Returns title, final URL and a listing of elements near the viewport (same format as read_page), plus the page\'s text when it has few controls. Opens a tab in this session\'s tab group on first use. The first time this session uses a site, the browser may ask the user to allow it; the call waits for their answer.',
+    description: 'Open a URL in the session tab (or "back"/"forward"; within the same page that lists only what changed, like a click). Returns title, final URL and a listing of elements near the viewport (same format as read_page), plus the page\'s text when it has few controls. Opens a tab in this session\'s tab group on first use (close it with tabs_close when your task is done). The first time this session uses a site, the browser may ask the user to allow it; the call waits for their answer.',
     inputSchema: { url: z.string(), tabId, foreground, ...about },
   },
   read_page: {
@@ -82,11 +82,11 @@ const TOOLS = {
     inputSchema: {},
   },
   tabs_close: {
-    description: 'Close one of this session\'s tabs.',
+    description: 'Close one of this session\'s tabs. Close the tabs you opened when your task is done.',
     inputSchema: { tabId: z.number() },
   },
   tabs_create: {
-    description: 'Open a new tab in this session\'s tab group and make it current. It opens in the background unless foreground is true.',
+    description: 'Open a new tab in this session\'s tab group and make it current. It opens in the background unless foreground is true. Close it with tabs_close when your task is done.',
     inputSchema: { url: z.string().optional(), foreground, ...about },
   },
 };

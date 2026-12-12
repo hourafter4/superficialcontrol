@@ -6,6 +6,7 @@
 //   sc screenshot out.jpg
 //   sc <tool> '<json args>' (any tool, raw)
 // Calls from one agent share tabs. SC_SESSION, SC_NAME, SC_MODEL and SC_TASK override or add to what is detected.
+// A CLI session has no end the browser can see: when your task is done, close your tabs (sc tabs_context lists them, sc tabs_close '{"tabId":N}').
 import fs from 'node:fs';
 import { BrowserClient } from './client.js';
 import { identify, ancestors, who } from './identity.js';

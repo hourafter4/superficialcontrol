@@ -197,13 +197,23 @@ test('when the dialog is closed some other way, as when the user answers it, the
   assert.match(text(await A.call('read_page', {})), /button "Add member"/);
 });
 
-test('the session ending dismisses a dialog that is still open, so the page is not left frozen', async () => {
+test('the session ending dismisses a dialog that is still open in a tab the user keeps, so the page is not left frozen', async () => {
   const { A, remove } = await members('Dialog Eleven');
   await A.call('computer', { action: 'left_click', ref: remove('Dana Whitfield') });
   const page = ctx.pages().filter(p => p.url().includes('members.html?confirm')).at(-1);
+  await page.bringToFront();                               // the user has gone to the tab: it is theirs now, and stays when the session ends
   A.close();
   const log = await page.evaluate(() => document.querySelector('tbody').rows.length);        // answered once the dialog is closed
   assert.equal(log, 7, 'nobody was removed: it was dismissed');
+});
+
+test('a tab that is not kept closes with the session even with a dialog open in it', async () => {
+  const { A, remove } = await members('Dialog Twelve');
+  await A.call('computer', { action: 'left_click', ref: remove('Dana Whitfield') });
+  const page = ctx.pages().filter(p => p.url().includes('members.html?confirm')).at(-1);
+  const closed = page.waitForEvent('close', { timeout: 5000 });
+  A.close();
+  await closed;
 });
 
 test('a question the page asks after the click returned ends the listing that follows it, instead of waiting for the 15 s limit; the next listing is whole', async () => {

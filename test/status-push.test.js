@@ -190,7 +190,7 @@ describe('the panel against the current service worker', () => {
       await within(400, 'the new title', async () => (await look(panel, 'Cursor'))?.tab === 'Renamed by the page');
       await page.close();
       await within(400, 'the card of an agent with no tab left to go', async () => !(await look(panel, 'Cursor')));
-      C.close();                                                  // its tab stays open, but the session is over
+      C.close();                                                  // the session is over, and its tab goes with it
       await within(400, 'the card of the agent that left', async () => !(await look(panel, 'Codex')));
     } finally { B.close(); C.close(); }
   });

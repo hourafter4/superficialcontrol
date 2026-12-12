@@ -28,6 +28,12 @@ test('lists the tool contract', async () => {
     ['browser_batch', 'computer', 'file_upload', 'form_input', 'get_page_text', 'navigate', 'read_page', 'request_user', 'tabs_close', 'tabs_context', 'tabs_create']);
 });
 
+test('the agent is told to close its tabs when its task is done: in the server\'s instructions and where it opens and closes them', async () => {
+  assert.match(client.getInstructions(), /close the tabs you opened \(tabs_close\)/);
+  const { tools } = await client.listTools();
+  for (const name of ['navigate', 'tabs_create', 'tabs_close']) assert.match(tools.find(t => t.name === name).description, /close .*when your task is done/i, name);
+});
+
 test('read_page takes full: true, to list everything again when nothing changed', async () => {
   const { tools } = await client.listTools();
   assert.equal(tools.find(t => t.name === 'read_page').inputSchema.properties.full.type, 'boolean');

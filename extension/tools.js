@@ -82,9 +82,12 @@ const answerKey = a => {
 };
 // Is this call an answer to the held dialog d (what a call on its tab may do while it is open)?
 export const answers = (name, a, d) => name === 'computer' && (actionOf(a) === 'key' ? !!answerKey(a) : d.type === 'prompt' && actionOf(a) === 'type' && !a.ref && !a.coordinate);
-// Dismiss a dialog that is still open (its session ended): a page left on one is frozen.
+// A session is over and its tab stays with the user. Dismiss a dialog that is still open (a page left on one is frozen), and let go of the
+// debugger: its bar goes from the tab, and what it switched on (a background tab drawing) with it.
 export async function release(tabId) {
   if (held.delete(tabId)) await cdp(tabId, 'Page.handleJavaScriptDialog', { accept: false }).catch(() => {});
+  forget(tabId);
+  if (attached.delete(tabId)) await chrome.debugger.detach({ tabId }).catch(() => {});
 }
 // A call to the page that ends because the page opened a confirm or a prompt: it is blocked on it and cannot answer. The message is the dialog.
 export class DialogOpen extends Error { constructor(dialog) { super('the page opened a dialog'); this.dialog = dialog; } }

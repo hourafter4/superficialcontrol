@@ -18,6 +18,7 @@ function session(id, label) {
     const [color, groupColor] = COLORS[colorIdx++ % COLORS.length];
     s = { id, label: clean(label, 40) || id, color, groupColor, tabs: new Set(), tabId: null, who: {}, said: {}, title: '',
       busy: 0, actions: 0, activity: '', activityAt: 0, error: null, stopped: false, since: Date.now(),
+      kept: new Set(), grouped: new Set(), collapsed: false,   // see "the end of a session"
       onActivity: pushStatus };   // tools.js calls it when `activity` changes
     sessions.set(id, s);
   }
@@ -105,10 +106,12 @@ async function group(s, tabId) {
   try {
     if (s.groupId && await chrome.tabGroups.get(s.groupId).catch(() => null)) {
       await chrome.tabs.group({ tabIds: [tabId], groupId: s.groupId });
+      s.grouped.add(tabId);
       return;
     }
     const { windowId } = await chrome.tabs.get(tabId);   // without it Chrome uses the focused window, even a popup
     s.groupId = await chrome.tabs.group({ tabIds: [tabId], createProperties: { windowId } });
+    s.grouped.add(tabId);
     await chrome.tabGroups.update(s.groupId, { title: s.title, color: s.groupColor });
     // A new group starts at the far left, after pinned tabs. After that its place is the user's to choose.
     const pinned = await chrome.tabs.query({ windowId, pinned: true });
@@ -119,6 +122,7 @@ async function group(s, tabId) {
 // Agent tabs open in the background so they don't pull the user away, unless the agent asks for the front.
 async function newTab(s, url = 'about:blank', foreground = false) {
   const t = await chrome.tabs.create({ url, active: !!foreground });
+  if (foreground) s.kept.add(t.id);                     // opened for the user to watch: the end of the session does not close it
   await adopt(s, t.id);
   return t.id;
 }
@@ -171,6 +175,7 @@ async function requestUser(s, tabId, args) {
     a = { why: args.reason || 'Please take over in this tab.', session: s, result: null, waiters: new Set(), start: Date.now(), seen: 0 };
     asks.set(tabId, a);
     pushStatus();
+    s.kept.add(tabId);                                   // handed over: it stays when the session ends
     const tab = await chrome.tabs.update(tabId, { active: true });
     chrome.windows.update(tab.windowId, { focused: true, drawAttention: true }).catch(() => {});
     chrome.notifications?.create(`ask-${tabId}`, { type: 'basic', iconUrl: 'icon128.png', priority: 2, requireInteraction: true,
@@ -265,6 +270,7 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
 async function dispatch(s, name, args = {}) {
   if (s.stopped && name !== 'tabs_context') throw new Error(`The user paused ${s.label} in the browser's side panel. Stop and tell the user; they can resume it there.`);
   s.busy++;
+  if (s.collapsed) expand(s);
   if (name === 'navigate' || name === 'tabs_create') learn(s.said, { task: args.task, model: args.model });
   retitle(s);
   pushStatus();
@@ -386,6 +392,63 @@ const toContent = r => typeof r === 'string'
   ? [{ type: 'text', text: r }]
   : [{ type: 'text', text: r.text }, { type: 'image', data: r.image.data, mimeType: r.image.mimeType }];
 
+// ---------- the end of a session ----------
+// A session ends when its harness is gone: the MCP client exits (the host tells us with session_end) or the bridge goes (the host, and every
+// client's connection with it). A Claude Code session is one MCP client for as long as Claude Code runs, so most never end by themselves
+// while the user works: an idle one has its group collapsed instead, and the agent is told to close its tabs when its task is done.
+// The tabs of a session that ends are closed, and with the last one the group. Not closed, but ungrouped and left to the user: a tab somebody
+// has taken over (opened in front, handed over with request_user, activated since by the user or by Chrome), one the user dragged out of
+// the group, and the tab each window is showing right now. The user never loses a tab they are looking at.
+const IDLE_MS = 10 * 60 * 1000;      // a model's turn or a test run between two browser calls is a minute or three; ten is a task that has been left
+
+chrome.tabs.onActivated.addListener(({ tabId }) => { for (const s of sessions.values()) if (s.tabs.has(tabId)) s.kept.add(tabId); });
+
+async function wrapUp(s) {
+  sessions.delete(s.id);
+  pushStatus();
+  for (const tabId of s.tabs) dropAsk(tabId);
+  for (const p of [...prompts.values()]) if (p.s === s && !p.choice) answer(p, 'deny');
+  const tabs = (await Promise.all([...s.tabs].map(id => chrome.tabs.get(id).catch(() => null)))).filter(Boolean);
+  const shown = new Set((await chrome.tabs.query({ active: true })).map(t => t.id));
+  const away = t => s.grouped.has(t.id) && t.groupId !== s.groupId;          // the user took it out of the group
+  const mine = tabs.filter(t => s.kept.has(t.id) || shown.has(t.id) || away(t));
+  const rest = tabs.filter(t => !mine.includes(t));
+  await Promise.all(mine.map(t => { ov(t.id, 'hide'); return release(t.id); }));              // (the glow, the cursor and the status line an agent leaves in a tab that stays)
+  const inGroup = mine.filter(t => t.groupId !== -1 && t.groupId === s.groupId).map(t => t.id);
+  if (inGroup.length) await chrome.tabs.ungroup(inGroup).catch(() => {});
+  if (rest.length) await chrome.tabs.remove(rest.map(t => t.id)).catch(() => {});
+  pushStatus();
+}
+
+// A card in a tab for an agent that is gone: the tab stays with the user, the question goes.
+function dropAsk(tabId) {
+  const a = asks.get(tabId);
+  if (!a) return;
+  a.result = 'declined';
+  for (const w of a.waiters) w();
+  asks.delete(tabId);
+  chrome.notifications?.clear(`ask-${tabId}`);
+  ov(tabId, 'clearAsk');
+}
+
+// A session that has made no call for IDLE_MS has its group collapsed: out of the way, not closed, and open again by the agent's next call.
+// Not one waiting for the user, and never a group with the tab a window is showing: Chrome would take the user to another tab to hide it.
+async function collapseIdle() {
+  const now = Date.now();
+  const shown = new Set((await chrome.tabs.query({ active: true })).map(t => t.id));
+  for (const s of sessions.values()) {
+    if (s.id === 'panel' || !s.groupId || s.collapsed || s.busy || now - Math.max(s.activityAt, s.since) < IDLE_MS) continue;
+    if ([...asks.values()].some(a => a.session === s) || [...prompts.values()].some(p => p.s === s && !p.choice)) continue;
+    if ([...s.tabs].some(id => shown.has(id))) continue;
+    s.collapsed = true;
+    chrome.tabGroups.update(s.groupId, { collapsed: true }).catch(() => { s.collapsed = false; });
+  }
+}
+function expand(s) {
+  s.collapsed = false;
+  if (s.groupId) chrome.tabGroups.update(s.groupId, { collapsed: false }).catch(() => {});
+}
+
 // ---------- native bridge ----------
 let port = null;
 const bridge = { connected: false, error: null };    // shown on the welcome page and in the side panel
@@ -394,7 +457,7 @@ function connect() {
   port = chrome.runtime.connectNative(HOST);
   port.onMessage.addListener(async msg => {
     if (msg.type === 'hello') { bridge.connected = true; bridge.error = null; pushStatus(); return; }
-    if (msg.type === 'session_end') { for (const id of sessions.get(msg.session)?.tabs ?? []) release(id); sessions.delete(msg.session); pushStatus(); return; }
+    if (msg.type === 'session_end') { const gone = sessions.get(msg.session); if (gone) await wrapUp(gone); return; }
     const s = session(msg.session, msg.name);
     if (msg.who) { learn(s.who, msg.who); s.who.via = msg.who.via || s.who.via; }
     try {
@@ -408,6 +471,7 @@ function connect() {
     console.log('bridge disconnected:', chrome.runtime.lastError?.message);
     bridge.connected = false;
     bridge.error = chrome.runtime.lastError?.message || null;
+    for (const gone of [...sessions.values()]) if (/^c\d+$/.test(gone.id)) wrapUp(gone);       // the host took every client's connection with it (named ones, the CLI's, reconnect by name)
     pushStatus();
     port = null;
     setTimeout(connect, 2000);
@@ -485,7 +549,7 @@ chrome.runtime.onInstalled.addListener(d => { if (d.reason === 'install') chrome
 // a periodic message resets the idle timer, and an alarm wakes a stopped worker so it reconnects.
 setInterval(() => { try { port?.postMessage({ type: 'ping' }); } catch { /* reconnect handles it */ } }, 20000);
 chrome.alarms.create('bridge-heartbeat', { periodInMinutes: 0.5 });
-chrome.alarms.onAlarm.addListener(a => { if (a.name === 'bridge-heartbeat') connect(); });
+chrome.alarms.onAlarm.addListener(a => { if (a.name === 'bridge-heartbeat') { connect(); collapseIdle().catch(() => {}); } });
 
 // ---------- side panel ----------
 chrome.runtime.onConnect.addListener(p => {
