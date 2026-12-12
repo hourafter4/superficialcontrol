@@ -238,7 +238,7 @@
     seed(floor);
     await quiet(sinceInput);
     const near = filter === 'viewport';
-    let out, ids, size, truncated, controls, total, named, heard, known, talking;   // the listing, the key each line is about, ...
+    let out, ids, size, truncated, controls, total, named, twins, heard, known, talking;   // the listing, the key each line is about, ...
     const add = (line, key) => { out.push(line); ids.push(key); };
     // A line of text that is not a control: skipped when it says what the listing already has (known), or when there are enough of them.
     const speak = (depth, kind, t, key, tail = '') => {
@@ -276,6 +276,7 @@
           add(line, ref);
           controls++;
           if (n) known.add(n);
+          if (control) twins.push({ at: out.length - 1, key: `${r} ${n}`, el, name: n });
           shown = true;
         }
         // What is wrong with a field is listed wherever the field is: it has to be put right even if it is off screen.
@@ -308,8 +309,17 @@
     const scan = () => {
       seen(watcher.takeRecords());
       tick = ticks;
-      out = []; ids = []; size = 0; truncated = false; controls = total = 0; named = []; heard = 0; known = new Set(); talking = false;
+      out = []; ids = []; size = 0; truncated = false; controls = total = 0; named = []; twins = []; heard = 0; known = new Set(); talking = false;
       walk(document.body || document.documentElement, 0);
+      // Controls that share a role and a name (twelve "Remove" buttons) carry the text of their row, minus their own name: which one is
+      // whose is in the row. A control that is in no row gets nothing more.
+      const same = new Map();
+      for (const t of twins) same.set(t.key, (same.get(t.key) || 0) + 1);
+      for (const t of twins) {
+        const row = same.get(t.key) > 1 && t.el.closest('tr,[role=row],li');
+        const said = row && norm(t.name ? norm(row.innerText).replace(t.name, ' ') : row.innerText);
+        if (said) { known.add(said); const tail = ` (row ${JSON.stringify(clip(said, 60))})`; out[t.at] += tail; size += tail.length; }       // said here: not again as page text
+      }
     };
     scan();
     // A static splash ("Loading…") reads as settled. When the page has nothing to list (not just nothing near the screen), give it up

@@ -1,0 +1,20 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Members</title>
+<style>body{font:16px system-ui;margin:40px}td,th{padding:4px 12px;text-align:left}</style></head>
+<body><h1>Team members</h1>
+<!-- Twelve rows of the same button: which Remove is whose is only in the row. ?confirm: the page asks before it removes. -->
+<button id="add">Add member</button>
+<table><thead><tr><th>Name</th><th>Email</th><th>Role</th><th></th></tr></thead><tbody id="rows"></tbody></table>
+<p id="msg" role="status"></p>
+<script>
+const people = [['Dana Whitfield', 'dana@acme.test', 'Admin'], ['Dana Whitman', 'dana.whitman@acme.test', 'Editor'], ['Greg Olsen', 'greg@acme.test', 'Viewer'],
+  ['Iris Park', 'iris@acme.test', 'Editor'], ['Sam Rivera', 'sam@acme.test', 'Viewer'], ['Priya Nair', 'priya@acme.test', 'Admin'],
+  ['Wendell Ashworth-Featherstonehaugh', 'wendell.ashworth-featherstonehaugh@acme-international.example.test', 'Billing contact']];
+rows.innerHTML = people.map(p => `<tr><td>${p[0]}</td><td>${p[1]}</td><td>${p[2]}</td><td><button class="rm">Remove</button></td></tr>`).join('');
+const ask = location.search.includes('confirm');
+document.querySelectorAll('.rm').forEach(b => b.onclick = () => {
+  const tr = b.closest('tr'), name = tr.cells[0].textContent;
+  if (ask && !confirm(`Remove ${name} from the team? They lose access immediately.`)) return;
+  tr.remove();
+  msg.textContent = `${name} was removed.`;
+});
+</script></body></html>
