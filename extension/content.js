@@ -160,7 +160,10 @@
   // What the agent has been shown in this document, by ref (an element keeps its ref for the life of the page): so what
   // it is shown after an action can leave out what it already has. A new document starts with nothing shown.
   const listed = new Map();      // ref -> the line it was last listed with
-  let lastRead = null;           // { filter, text } of the last whole listing it was given
+  let order = new Map();         // ref -> its place in the last listing: a sort moves nodes and changes none of their lines
+  let lastRead = null;           // { filter, text, told } of the last whole listing it was given, and whether "unchanged" was said of it
+  // A page restored from the back/forward cache is the same document, but the agent has been elsewhere since: list it again.
+  addEventListener('pageshow', e => { if (e.persisted) { listed.clear(); order = new Map(); lastRead = null; } });
 
   // A ref the agent was shown that can no longer be used: removed from the page, or hidden. One that merely
   // scrolled out of view is still there.
@@ -169,18 +172,21 @@
     return !e || !e.isConnected || !visible(e);
   };
 
-  const NEW_OR_CHANGED = "Page now: only what's new or changed since you last saw this page (earlier refs still valid):";
-  const NOTHING_NEW = 'Page now: no new or changed elements.';
+  const NEW_OR_CHANGED = 'Page now: only what is new (+), changed (~) or gone (-) since you last saw this page (earlier refs still valid):';
+  const NOTHING_NEW = 'Page now: no new or changed elements (page text is not compared: use get_page_text).';
 
   // filter: 'interactive' (controls + headings), 'all' (+ structure), 'viewport' (interactive, on or near screen only)
   // mode: 'full' (default, and all an older service worker asks for) lists everything. 'read' does too, unless it is
   // exactly what the last whole listing said. 'delta' answers {delta} with only what is new or changed since the agent
   // last saw the page ("+" new, "~" changed, "-" gone), unless that would not be shorter than the whole listing.
-  async function readPage(filter = 'interactive', maxChars = 40000, sinceInput, mode = 'full') {
+  // by: when the caller stops waiting. A busy page may get to this late, and what it lists then was never delivered, so it must not count as shown.
+  async function readPage(filter = 'interactive', maxChars = 40000, sinceInput, mode = 'full', by) {
+    const late = () => { if (by && Date.now() > by) throw new Error('the page was too busy to read in time'); };
+    late();
     await quiet(sinceInput);
     const near = filter === 'viewport';
-    const out = [], ids = [];    // the listing, and the ref each line is about (null for one that has none)
-    const add = (line, ref = null) => { out.push(line); ids.push(ref); };
+    const out = [], ids = [];    // the listing, and the ref each line is about
+    const add = (line, ref) => { out.push(line); ids.push(ref); };
     let size = 0, truncated = false;
     const walk = (root, depth) => {
       for (const el of root.children) {
@@ -213,7 +219,7 @@
           else {
             const b = frameOffset(el);
             const line = `iframe (cross-origin, not readable: use a screenshot and coordinates) at x=${Math.round(b.x)} y=${Math.round(b.y)} w=${Math.round(el.offsetWidth)} h=${Math.round(el.offsetHeight)}`;
-            size += line.length + 1; add(line);
+            size += line.length + 1; add(line, refFor(el));
           }
         }
       }
@@ -240,24 +246,28 @@
       notes.push(`(showing elements near the viewport, ${Math.min(100, pct)}% of page scrolled; read_page lists everything)`);
     }
 
-    // Compare with what the agent has been shown, then count the whole listing as shown whatever the mode. A line with
-    // no ref (an iframe notice) carries its position, so it is always new.
+    // Compare with what the agent has been shown, then count the whole listing as shown whatever the mode.
+    late();
+    let moved = false, at = -1;       // the refs this listing shares with the last come in the same order, unless the page moved them
+    for (const id of ids) if (order.has(id)) { if (order.get(id) < at) moved = true; at = order.get(id); }
+    order = new Map(ids.map((id, i) => [id, i]));
     const changes = [];
     out.forEach((line, i) => {
-      const was = ids[i] && listed.get(ids[i]), now = line.trimStart();    // 'all' indents lines; the same element is the same line
+      const was = listed.get(ids[i]), now = line.trimStart();    // 'all' indents lines; the same element is the same line
       if (was !== now) changes.push((was ? '~ ' : '+ ') + line);
-      if (ids[i]) listed.set(ids[i], now);
+      listed.set(ids[i], now);
     });
     const here = new Set(ids);
     for (const [ref, line] of listed) if (!here.has(ref) && gone(ref)) { changes.push('- ' + line); listed.delete(ref); }
 
     const text = [...out, ...notes].join('\n');
-    if (mode === 'delta') {
+    if (mode === 'delta' && !moved) {      // a sort changes no line, only their order: say it with the whole listing
       const diff = changes.length ? [NEW_OR_CHANGED, ...changes] : [NOTHING_NEW];
       if (diff.join('\n').length < out.join('\n').length) return { delta: [...diff, ...notes].join('\n') };
     }
-    if (mode === 'read' && out.length && lastRead?.filter === filter && lastRead.text === text) {
-      return `Unchanged since your last read_page (${out.length} elements; refs still valid). Pass full: true to list everything again.`;
+    if (mode === 'read' && out.length && lastRead?.filter === filter && lastRead.text === text && !lastRead.told) {
+      lastRead.told = true;           // asked again at once: whatever it reads through cannot pass full, so it gets the listing this time
+      return `Unchanged since your last read_page (${out.length} elements; refs still valid; page text is not compared). Pass full: true to list everything again.`;
     }
     lastRead = { filter, text };
     return text;
@@ -285,6 +295,7 @@
 
   function locate(ref) {
     const e = el(ref);
+    if (!visible(e)) throw new Error(`${ref} is hidden now (the page no longer shows it). Re-read the page.`);
     let b = frameOffset(e);
     if (b.y < 0 || b.y + b.h > innerHeight || b.x < 0 || b.x + b.w > innerWidth) {
       for (let w = e.ownerDocument.defaultView; w && w !== window; w = w.parent) w.frameElement?.scrollIntoView({ block: 'center', behavior: 'instant' });

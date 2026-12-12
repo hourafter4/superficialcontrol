@@ -56,7 +56,7 @@ function taken(tabId, p, type) {
 }
 
 chrome.debugger.onDetach.addListener(src => attached.delete(src.tabId));
-chrome.tabs.onRemoved.addListener(id => { attached.delete(id); lastPos.delete(id); refFloor.delete(id); notes.delete(id); opened.delete(id); drove.delete(id); });
+chrome.tabs.onRemoved.addListener(id => { attached.delete(id); lastPos.delete(id); refFloor.delete(id); notes.delete(id); opened.delete(id); drove.delete(id); told.delete(id); });
 // Notes for the next tool result in a tab (dialogs handled, popups opened, ...).
 export const notes = new Map();   // tabId -> string[]
 export function note(tabId, msg) { (notes.get(tabId) || notes.set(tabId, []).get(tabId)).push(msg); }
@@ -159,9 +159,12 @@ function end(tabId) {
   hideTimers.set(tabId, setTimeout(() => ov(tabId, 'hide'), 4000));
 }
 
+const told = new Map();       // tabId -> the "title — address" line the agent was last given for the tab
 async function pageInfo(tabId) {
   const t = await chrome.tabs.get(tabId);
-  return `${t.title || '(untitled)'} — ${t.url}`;
+  const info = `${t.title || '(untitled)'} — ${t.url}`;
+  told.set(tabId, info);
+  return info;
 }
 
 async function target(tabId, args) {
@@ -306,15 +309,20 @@ export const tools = {
   async read_page(tabId, a, s) {
     await begin(tabId, s, 'Reading page');
     const mode = a.full ? 'full' : a.now ? 'delta' : 'read';
-    // 40000 is readPage's own default size; the time since the last input and the mode go after it, so an older content.js
-    // ignores them (and answers with the whole listing, which is read as one).
-    const r = await call(tabId, 'readPage', [a.filter || 'interactive', 40000, Date.now() - (drove.get(tabId) || 0), mode]);
+    // 40000 is readPage's own default size; the time since the last input, the mode and when we stop waiting go after it, so an
+    // older content.js ignores them (and answers with the whole listing, which is read as one).
+    const r = await call(tabId, 'readPage', [a.filter || 'interactive', 40000, Date.now() - (drove.get(tabId) || 0), mode, Date.now() + PAGE_DEADLINE]);
     const tree = r.delta ?? r;
     const max = Math.max(0, ...[...tree.matchAll(/\[ref_(\d+)\]/g)].map(m => Number(m[1])));
     if (max >= (refFloor.get(tabId) || 1)) refFloor.set(tabId, max + 1);
     end(tabId);
-    if (r.delta) return tree;
-    const page = `${await pageInfo(tabId)}\n${tree || '(no interactive elements found)'}`;
+    const was = told.get(tabId), info = await pageInfo(tabId);
+    if (r.delta) {                      // a delta lists controls only: say when the title or address is not what the agent was last given
+      if (info === was) return tree;
+      const [head, ...rest] = tree.split('\n');
+      return [head, `Page: ${info}`, ...rest].join('\n');
+    }
+    const page = `${info}\n${tree || '(no interactive elements found)'}`;
     return a.now ? `Page now:\n${page}` : page;
   },
 

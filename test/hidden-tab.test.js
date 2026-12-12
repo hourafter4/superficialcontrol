@@ -59,6 +59,6 @@ test('in a hidden tab the page is scrolled from inside, since it never takes a w
   const [out, ms] = await timed(A.call('computer', { action: 'scroll', scroll_direction: 'down', scroll_amount: 10 }));
   assert.ok(ms < 2500, `the scroll took ${Math.round(ms)} ms`);
   assert.doesNotMatch(await sent().then(s => s.join()), /mouseWheel/);
-  assert.match(text(out), /^Scrolled down\.\n\nPage now: only what's new or changed[\s\S]*link "Item \d+"/);
+  assert.match(text(out), /^Scrolled down\.\n\nPage now: only what is new[\s\S]*link "Item \d+"/);
   assert.ok(await ctx.pages().find(p => p.url().includes('big.html')).evaluate(() => scrollY) >= 900, 'the page did not scroll');
 });

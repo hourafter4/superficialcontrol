@@ -340,7 +340,9 @@ async function withPage(s, tool, args, r) {
   const changes = tool === 'navigate' || tool === 'browser_batch' || (tool === 'computer' && CHANGES_PAGE.has(args.action));
   if (!changes || typeof r !== 'string' || busy(args.tabId ?? s.tabId)) return r;
   // After navigate, everything near the viewport; after any other action, only what is new or changed since the agent last saw the page.
-  try { return `${r}\n\n${await dispatch(s, 'read_page', { tabId: args.tabId, filter: 'viewport', now: true, full: tool === 'navigate' })}`; } catch (e) { return `${r}\n\n(The page could not be listed after that: ${e.message})`; }
+  // Going back or forward is such an action when the page is the same document (a single-page app's own history): a new one is listed whole by itself.
+  const whole = tool === 'navigate' && !/^(back|forward)$/.test(args.url);
+  try { return `${r}\n\n${await dispatch(s, 'read_page', { tabId: args.tabId, filter: 'viewport', now: true, full: whole })}`; } catch (e) { return `${r}\n\n(The page could not be listed after that: ${e.message})`; }
 }
 
 const toContent = r => typeof r === 'string'

@@ -15,7 +15,7 @@ if (!tool) { console.error('usage: sc <tool> [args]  (see header of bridge/cli.j
 
 const shorthand = {
   navigate: ([url]) => ['navigate', { url }],
-  read_page: ([filter]) => ['read_page', { filter }],
+  read_page: ([filter]) => ['read_page', { filter, full: true }],      // each call is read on its own: never "unchanged"
   click: ([ref]) => ['computer', { action: 'left_click', ref }],
   type: ([ref, ...t]) => ['computer', { action: 'type', ref, text: t.join(' '), clear: true }],
   key: (k) => ['computer', { action: 'key', text: k.join(' ') }],

@@ -1,0 +1,13 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Router</title>
+<style>body{font:16px system-ui;margin:40px}[hidden]{display:none}</style></head>
+<body><h1>Router</h1>
+<!-- A page that changes with the history, as single-page apps do: the Back button closes the details without loading a document. -->
+<button id="more">Open details</button>
+<section id="details" hidden><a href="/item.html?i=D1">Detail 1</a> <a href="/item.html?i=D2">Detail 2</a></section>
+<ul><li><a href="/item.html?i=Link1">Link 1</a></li><li><a href="/item.html?i=Link2">Link 2</a></li><li><a href="/item.html?i=Link3">Link 3</a></li>
+<li><a href="/item.html?i=Link4">Link 4</a></li><li><a href="/item.html?i=Link5">Link 5</a></li><li><a href="/item.html?i=Link6">Link 6</a></li></ul>
+<script>
+const show = () => { details.hidden = location.hash !== '#details'; };
+more.onclick = () => { history.pushState({}, '', '#details'); show(); };
+addEventListener('popstate', show);
+</script></body></html>

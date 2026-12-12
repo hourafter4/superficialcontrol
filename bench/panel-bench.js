@@ -35,7 +35,7 @@ async function streamDesign(b, task) {
   const r = await runAgent({
     task: task.prompt, cfg, maxSteps: 15,
     exec: async (tool, args) => txt(await b.call(tool, args)).split('\n\nPage now:')[0],
-    observe: async () => txt(await b.call('read_page', {})),
+    observe: async () => txt(await b.call('read_page', { full: true })),
     emit: e => { if (e.type === 'timing') { calls++; inTok += e.usage?.input || 0; } },
   });
   return { answer: r.answer, calls, inTok };
@@ -53,7 +53,7 @@ const TOOLS = [
 async function toolsDesign(b, task) {
   const messages = [
     { role: 'system', content: 'You control a browser tab. The page is shown as an accessibility tree with [ref_N] handles. Use exactly one tool per turn. Call finish with the answer when done; read results from the page, never invent them.' },
-    { role: 'user', content: `Task: ${task.prompt}\n\nCurrent page:\n${txt(await b.call('read_page', {}))}` },
+    { role: 'user', content: `Task: ${task.prompt}\n\nCurrent page:\n${txt(await b.call('read_page', { full: true }))}` },
   ];
   let calls = 0, inTok = 0;
   for (let step = 0; step < 15; step++) {
@@ -80,7 +80,7 @@ async function toolsDesign(b, task) {
         press_key: ['computer', { action: 'key', text: a.key }],
       }[call.function.name];
       const r = txt(await b.call(...map)).split('\n\nPage now:')[0];
-      out = `${r}\n\nCurrent page:\n${txt(await b.call('read_page', {}))}`;
+      out = `${r}\n\nCurrent page:\n${txt(await b.call('read_page', { full: true }))}`;
     } catch (e) { out = `ERROR ${e.message}`; }
     messages.push({ role: 'tool', tool_call_id: call.id, content: out });
   }

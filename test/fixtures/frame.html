@@ -1,0 +1,9 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Frame</title></head>
+<body style="font:16px system-ui;margin:40px"><h1>Frame</h1>
+<label><input type="checkbox" id="agree"> Agree</label>
+<!-- A page from another origin (localhost, not 127.0.0.1): the extension cannot read inside it and only says where it is. -->
+<iframe id="inner" width="300" height="60"></iframe>
+<ul><li><a href="/item.html?i=One">One</a></li><li><a href="/item.html?i=Two">Two</a></li><li><a href="/item.html?i=Three">Three</a></li>
+<li><a href="/item.html?i=Four">Four</a></li><li><a href="/item.html?i=Five">Five</a></li></ul>
+<script>inner.src = `http://localhost:${location.port}/item.html?i=Inner`;</script>
+</body></html>
