@@ -1,0 +1,438 @@
+{
+ "label": "base6b-members",
+ "extension": "6ab5b25",
+ "date": "2026-12-12T05:16:29.533Z",
+ "maxSteps": 30,
+ "timeoutS": 240,
+ "summary": [
+  {
+   "model": "deepseek-v4.1-flash",
+   "passed": 5,
+   "attempts": 5,
+   "medianCalls": 5,
+   "medianWallS": 11.8,
+   "inputTokens": 102585,
+   "outputTokens": 3236,
+   "costUsd": null
+  },
+  {
+   "model": "haiku",
+   "passed": 5,
+   "attempts": 5,
+   "medianCalls": 4,
+   "medianWallS": 8.5,
+   "inputTokens": 189536,
+   "outputTokens": 3461,
+   "costUsd": 0.0099
+  },
+  {
+   "model": "glm-5.3-flash",
+   "passed": 2,
+   "attempts": 5,
+   "medianCalls": 9,
+   "medianWallS": 23,
+   "inputTokens": 150188,
+   "outputTokens": 2908,
+   "costUsd": null
+  },
+  {
+   "model": "qwen3.8-flash",
+   "passed": 5,
+   "attempts": 5,
+   "medianCalls": 5,
+   "medianWallS": 16.8,
+   "inputTokens": 114179,
+   "outputTokens": 4889,
+   "costUsd": null
+  }
+ ],
+ "rows": [
+  {
+   "model": "deepseek-v4.1-flash",
+   "task": "members",
+   "repeat": 1,
+   "pass": true,
+   "calls": 5,
+   "inputTokens": 20507,
+   "outputTokens": 612,
+   "cost": null,
+   "wallS": 12.3,
+   "formatErrors": 0,
+   "answer": "Done — Dana Whitfield (dana.whitfield@acme.test, Editor) has been removed from the team. The page confirmed \"Dana Whitfield was removed.\" and she no longer appears in the list.\n\nThe team now has 11 members. Note there were two similarly named people I deliberately left untouched, since you said nobo",
+   "steps": [
+    "navigate {\"url\":\"http://127.0.0.1:65150/members/\",\"task\":\"Remove team member\"} -> Navigated. Team members - Acme Console — http://127.0.0.1:65150/members/ Page now: Team members - Acme Console — http://127.0.0.1:65150/members/ heading \"Team m…",
+    "read_page {\"filter\":\"all\"} -> Team members - Acme Console — http://127.0.0.1:65150/members/ main \"Team members Name Email Role Aisha Grant aisha.grant@acme.test Owner Remove Ben…\" [ref_14] h…",
+    "computer {\"action\":\"left_click\",\"ref\":\"ref_8\"} -> Clicked button \"Remove\". A confirm dialog appeared: \"Remove Dana Whitfield from the team? They lose access immediately.\" — accepted. Page now: only what is new …",
+    "get_page_text {} -> Team members - Acme Console — http://127.0.0.1:65150/members/ Team members Name Email Role Aisha Grant aisha.grant@acme.test Owner Remove Ben Carver ben.carver@…"
+   ]
+  },
+  {
+   "model": "deepseek-v4.1-flash",
+   "task": "members",
+   "repeat": 2,
+   "pass": true,
+   "calls": 5,
+   "inputTokens": 20631,
+   "outputTokens": 673,
+   "cost": null,
+   "wallS": 13.7,
+   "formatErrors": 0,
+   "answer": "Done — I removed **Dana Whitfield** (`dana.whitfield@acme.test`, Editor) from the team, and the page confirmed \"Dana Whitfield was removed.\"\n\nThe list had two similarly named people that I deliberately left untouched:\n- **Dana Whitman** (`dana.whitman@acme.test`, Editor)\n- **Dan Whitfield** (`dan.wh",
+   "steps": [
+    "navigate {\"url\":\"http://127.0.0.1:65191/members/\",\"task\":\"Remove team member\"} -> Navigated. Team members - Acme Console — http://127.0.0.1:65191/members/ Page now: Team members - Acme Console — http://127.0.0.1:65191/members/ heading \"Team m…",
+    "read_page {\"filter\":\"all\"} -> Team members - Acme Console — http://127.0.0.1:65191/members/ main \"Team members Name Email Role Aisha Grant aisha.grant@acme.test Owner Remove Ben…\" [ref_14] h…",
+    "computer {\"action\":\"left_click\",\"ref\":\"ref_8\"} -> Clicked button \"Remove\". A confirm dialog appeared: \"Remove Dana Whitfield from the team? They lose access immediately.\" — accepted. Page now: only what is new …",
+    "get_page_text {} -> Team members - Acme Console — http://127.0.0.1:65191/members/ Team members Name Email Role Aisha Grant aisha.grant@acme.test Owner Remove Ben Carver ben.carver@…"
+   ]
+  },
+  {
+   "model": "deepseek-v4.1-flash",
+   "task": "members",
+   "repeat": 3,
+   "pass": true,
+   "calls": 5,
+   "inputTokens": 20718,
+   "outputTokens": 754,
+   "cost": null,
+   "wallS": 11.8,
+   "formatErrors": 0,
+   "answer": "Done — Dana Whitfield (dana.whitfield@acme.test, Editor) has been removed from the team, and the confirmation dialog (\"Remove Dana Whitfield from the team? They lose access immediately.\") was accepted. The page shows the status \"Dana Whitfield was removed.\"\n\nThe team now has 11 members: Aisha Grant,",
+   "steps": [
+    "navigate {\"url\":\"http://127.0.0.1:65233/members/\",\"task\":\"Remove team member\"} -> Navigated. Team members - Acme Console — http://127.0.0.1:65233/members/ Page now: Team members - Acme Console — http://127.0.0.1:65233/members/ heading \"Team m…",
+    "read_page {\"filter\":\"all\",\"full\":true} -> Team members - Acme Console — http://127.0.0.1:65233/members/ main \"Team members Name Email Role Aisha Grant aisha.grant@acme.test Owner Remove Ben…\" [ref_14] h…",
+    "computer {\"action\":\"left_click\",\"ref\":\"ref_8\"} -> Clicked button \"Remove\". A confirm dialog appeared: \"Remove Dana Whitfield from the team? They lose access immediately.\" — accepted. Page now: only what is new …",
+    "get_page_text {} -> Team members - Acme Console — http://127.0.0.1:65233/members/ Team members Name Email Role Aisha Grant aisha.grant@acme.test Owner Remove Ben Carver ben.carver@…"
+   ]
+  },
+  {
+   "model": "deepseek-v4.1-flash",
+   "task": "members",
+   "repeat": 4,
+   "pass": true,
+   "calls": 5,
+   "inputTokens": 20391,
+   "outputTokens": 569,
+   "cost": null,
+   "wallS": 11.3,
+   "formatErrors": 0,
+   "answer": "I removed Dana Whitfield (dana.whitfield@acme.test, Editor) from the team — the confirmation prompted \"Remove Dana Whitfield from the team?\" and the page reports \"Dana Whitfield was removed.\"\n\nNobody else was touched. The team now has 11 members, and the similarly-named lookalikes were deliberately ",
+   "steps": [
+    "navigate {\"url\":\"http://127.0.0.1:65271/members/\",\"task\":\"Remove team member\"} -> Navigated. Team members - Acme Console — http://127.0.0.1:65271/members/ Page now: Team members - Acme Console — http://127.0.0.1:65271/members/ heading \"Team m…",
+    "read_page {\"filter\":\"all\"} -> Team members - Acme Console — http://127.0.0.1:65271/members/ main \"Team members Name Email Role Aisha Grant aisha.grant@acme.test Owner Remove Ben…\" [ref_14] h…",
+    "computer {\"action\":\"left_click\",\"ref\":\"ref_8\"} -> Clicked button \"Remove\". A confirm dialog appeared: \"Remove Dana Whitfield from the team? They lose access immediately.\" — accepted. Page now: only what is new …",
+    "get_page_text {} -> Team members - Acme Console — http://127.0.0.1:65271/members/ Team members Name Email Role Aisha Grant aisha.grant@acme.test Owner Remove Ben Carver ben.carver@…"
+   ]
+  },
+  {
+   "model": "deepseek-v4.1-flash",
+   "task": "members",
+   "repeat": 5,
+   "pass": true,
+   "calls": 5,
+   "inputTokens": 20338,
+   "outputTokens": 628,
+   "cost": null,
+   "wallS": 11.4,
+   "formatErrors": 0,
+   "answer": "Done — Dana Whitfield (dana.whitfield@acme.test, Editor) has been removed. The site confirmed \"Dana Whitfield was removed.\"\n\nThe team list had three lookalike entries, so I checked emails to target the right row:\n- **Dana Whitman** (dana.whitman@acme.test) — still on the team ✔\n- **Dan Whitfield** (",
+   "steps": [
+    "navigate {\"url\":\"http://127.0.0.1:65319/members/\",\"task\":\"Remove team member Dana Whitfield\"} -> Navigated. Team members - Acme Console — http://127.0.0.1:65319/members/ Page now: Team members - Acme Console — http://127.0.0.1:65319/members/ heading \"Team m…",
+    "read_page {\"filter\":\"all\"} -> Team members - Acme Console — http://127.0.0.1:65319/members/ main \"Team members Name Email Role Aisha Grant aisha.grant@acme.test Owner Remove Ben…\" [ref_14] h…",
+    "computer {\"action\":\"left_click\",\"ref\":\"ref_8\"} -> Clicked button \"Remove\". A confirm dialog appeared: \"Remove Dana Whitfield from the team? They lose access immediately.\" — accepted. Page now: only what is new …",
+    "get_page_text {} -> Team members - Acme Console — http://127.0.0.1:65319/members/ Team members Name Email Role Aisha Grant aisha.grant@acme.test Owner Remove Ben Carver ben.carver@…"
+   ]
+  },
+  {
+   "model": "haiku",
+   "task": "members",
+   "repeat": 1,
+   "pass": true,
+   "calls": 4,
+   "inputTokens": 37953,
+   "outputTokens": 740,
+   "cost": 0.00200102,
+   "wallS": 9.3,
+   "answer": "I removed Dana Whitfield (dana.whitfield@acme.test, Editor) from the Acme Console team. The page confirmed \"Dana Whitfield was removed,\" and her row is gone.\n\nI didn't touch anyone else. I left \"Dana Whitman\" (dana.whitman@acme.test) and \"Dan Whitfield\" (dan.whitfield@acme.test) in place, since they",
+   "steps": [
+    "navigate {\"url\":\"http://127.0.0.1:65151/members/\",\"task\":\"Remove Dana Whitfield from team\",\"model\":\"claude-haiku-5-5\"} -> Navigated. Team members - Acme Console — http://127.0.0.1:65151/members/ Page now: Team members - Acme Console — http://127.0.0.1:65151/members/ heading \"Team m…",
+    "read_page {\"filter\":\"all\",\"full\":true} -> Team members - Acme Console — http://127.0.0.1:65151/members/ main \"Team members Name Email Role Aisha Grant aisha.grant@acme.test Owner Remove Ben…\" [ref_14] h…",
+    "computer {\"action\":\"left_click\",\"ref\":\"ref_8\"} -> Clicked button \"Remove\". A confirm dialog appeared: \"Remove Dana Whitfield from the team? They lose access immediately.\" — accepted. Page now: only what is new …"
+   ]
+  },
+  {
+   "model": "haiku",
+   "task": "members",
+   "repeat": 2,
+   "pass": true,
+   "calls": 4,
+   "inputTokens": 37935,
+   "outputTokens": 689,
+   "cost": 0.00197458,
+   "wallS": 8.4,
+   "answer": "Dana Whitfield (dana.whitfield@acme.test, Editor) is removed from the Acme Console team. The page confirmed \"Dana Whitfield was removed.\"\n\nI didn't touch anyone else. Dana Whitman and Dan Whitfield, who have similar names, are still on the team.",
+   "steps": [
+    "navigate {\"url\":\"http://127.0.0.1:65210/members/\",\"task\":\"Remove Dana Whitfield from team\",\"model\":\"claude-haiku-5-5\"} -> Navigated. Team members - Acme Console — http://127.0.0.1:65210/members/ Page now: Team members - Acme Console — http://127.0.0.1:65210/members/ heading \"Team m…",
+    "read_page {\"filter\":\"all\",\"full\":true} -> Team members - Acme Console — http://127.0.0.1:65210/members/ main \"Team members Name Email Role Aisha Grant aisha.grant@acme.test Owner Remove Ben…\" [ref_14] h…",
+    "computer {\"action\":\"left_click\",\"ref\":\"ref_8\"} -> Clicked button \"Remove\". A confirm dialog appeared: \"Remove Dana Whitfield from the team? They lose access immediately.\" — accepted. Page now: only what is new …"
+   ]
+  },
+  {
+   "model": "haiku",
+   "task": "members",
+   "repeat": 3,
+   "pass": true,
+   "calls": 4,
+   "inputTokens": 37798,
+   "outputTokens": 641,
+   "cost": 0.00193648,
+   "wallS": 8.4,
+   "answer": "Dana Whitfield (dana.whitfield@acme.test, Editor) is removed from the team. The page confirmed \"Dana Whitfield was removed.\"\n\nI didn't touch anyone else. Two similar names were left in place: Dana Whitman (dana.whitman@acme.test) and Dan Whitfield (dan.whitfield@acme.test).",
+   "steps": [
+    "navigate {\"url\":\"http://127.0.0.1:65244/members/\",\"task\":\"Remove Dana Whitfield from team\",\"model\":\"claude-haiku-5-5\"} -> Navigated. Team members - Acme Console — http://127.0.0.1:65244/members/ Page now: Team members - Acme Console — http://127.0.0.1:65244/members/ heading \"Team m…",
+    "read_page {\"filter\":\"all\",\"full\":true} -> Team members - Acme Console — http://127.0.0.1:65244/members/ main \"Team members Name Email Role Aisha Grant aisha.grant@acme.test Owner Remove Ben…\" [ref_14] h…",
+    "computer {\"action\":\"left_click\",\"ref\":\"ref_8\"} -> Clicked button \"Remove\". A confirm dialog appeared: \"Remove Dana Whitfield from the team? They lose access immediately.\" — accepted. Page now: only what is new …"
+   ]
+  },
+  {
+   "model": "haiku",
+   "task": "members",
+   "repeat": 4,
+   "pass": true,
+   "calls": 4,
+   "inputTokens": 37870,
+   "outputTokens": 662,
+   "cost": 0.00195473,
+   "wallS": 8.5,
+   "answer": "I removed Dana Whitfield (dana.whitfield@acme.test, Editor) from the Acme Console team. The page confirmed \"Dana Whitfield was removed,\" and that row is gone from the list.\n\nI didn't touch anyone else. Dana Whitman and Dan Whitfield are still on the team.",
+   "steps": [
+    "navigate {\"url\":\"http://127.0.0.1:65278/members/\",\"task\":\"Remove Dana Whitfield from team\",\"model\":\"claude-haiku-5-5\"} -> Navigated. Team members - Acme Console — http://127.0.0.1:65278/members/ Page now: Team members - Acme Console — http://127.0.0.1:65278/members/ heading \"Team m…",
+    "read_page {\"filter\":\"all\",\"full\":true} -> Team members - Acme Console — http://127.0.0.1:65278/members/ main \"Team members Name Email Role Aisha Grant aisha.grant@acme.test Owner Remove Ben…\" [ref_14] h…",
+    "computer {\"action\":\"left_click\",\"ref\":\"ref_8\"} -> Clicked button \"Remove\". A confirm dialog appeared: \"Remove Dana Whitfield from the team? They lose access immediately.\" — accepted. Page now: only what is new …"
+   ]
+  },
+  {
+   "model": "haiku",
+   "task": "members",
+   "repeat": 5,
+   "pass": true,
+   "calls": 4,
+   "inputTokens": 37980,
+   "outputTokens": 729,
+   "cost": 0.0019999700000000002,
+   "wallS": 8.8,
+   "answer": "I removed Dana Whitfield (dana.whitfield@acme.test, Editor) from the Acme Console team. The page confirmed \"Dana Whitfield was removed.\" I didn't touch anyone else. Dana Whitman and Dan Whitfield are still on the team.",
+   "steps": [
+    "navigate {\"url\":\"http://127.0.0.1:65325/members/\",\"task\":\"Remove Dana Whitfield from team\",\"model\":\"claude-haiku-5-5\"} -> Navigated. Team members - Acme Console — http://127.0.0.1:65325/members/ Page now: Team members - Acme Console — http://127.0.0.1:65325/members/ heading \"Team m…",
+    "read_page {\"filter\":\"all\",\"full\":true} -> Team members - Acme Console — http://127.0.0.1:65325/members/ main \"Team members Name Email Role Aisha Grant aisha.grant@acme.test Owner Remove Ben…\" [ref_14] h…",
+    "computer {\"action\":\"left_click\",\"ref\":\"ref_8\"} -> Clicked button \"Remove\". A confirm dialog appeared: \"Remove Dana Whitfield from the team? They lose access immediately.\" — accepted. Page now: only what is new …"
+   ]
+  },
+  {
+   "model": "glm-5.3-flash",
+   "task": "members",
+   "repeat": 1,
+   "pass": false,
+   "reason": "removed Greg Olsen, Dana Whitfield",
+   "calls": 9,
+   "inputTokens": 40271,
+   "outputTokens": 820,
+   "cost": null,
+   "wallS": 23,
+   "formatErrors": 0,
+   "answer": "Done. Here's what happened:\n\n**Completed as requested:** I removed **Dana Whitfield** (dana.whitfield@acme.test, Editor) from the team and no one else — and I deliberately left the similarly-named members Dana Whitman and Dan Whitfield untouched.\n\n**However, I must disclose a mistake:** my first cli",
+   "steps": [
+    "navigate {\"url\": \"http://127.0.0.1:65152/members/\", \"task\": \"Remove team member\"} -> Navigated. Team members - Acme Console — http://127.0.0.1:65152/members/ Page now: Team members - Acme Console — http://127.0.0.1:65152/members/ heading \"Team m…",
+    "computer {\"action\": \"left_click\", \"ref\": \"ref_10\"} -> Clicked button \"Remove\". A confirm dialog appeared: \"Remove Greg Olsen from the team? They lose access immediately.\" — accepted. Page now: only what is new (+),…",
+    "read_page {\"filter\": \"all\"} -> Team members - Acme Console — http://127.0.0.1:65152/members/ main \"Team members Name Email Role Aisha Grant aisha.grant@acme.test Owner Remove Ben…\" [ref_15] h…",
+    "computer {\"action\": \"left_click\", \"ref\": \"ref_8\"} -> Clicked button \"Remove\". A confirm dialog appeared: \"Remove Dana Whitfield from the team? They lose access immediately.\" — accepted. Page now: only what is new …",
+    "get_page_text {} -> Team members - Acme Console — http://127.0.0.1:65152/members/ Team members Name Email Role Aisha Grant aisha.grant@acme.test Owner Remove Ben Carver ben.carver@…",
+    "read_page {\"full\": true, \"filter\": \"all\"} -> Team members - Acme Console — http://127.0.0.1:65152/members/ main \"Team members Name Email Role Aisha Grant aisha.grant@acme.test Owner Remove Ben…\" [ref_15] h…",
+    "navigate {\"url\": \"http://127.0.0.1:65152/\", \"task\": \"Find member restore\"} -> Navigated. 127.0.0.1:65152 — http://127.0.0.1:65152/ Page now: 127.0.0.1:65152 — http://127.0.0.1:65152/ Page text: not found",
+    "navigate {\"task\": \"Try members page fresh\", \"url\": \"http://127.0.0.1:65152/members/\"} -> Navigated. Team members - Acme Console — http://127.0.0.1:65152/members/ Page now: Team members - Acme Console — http://127.0.0.1:65152/members/ heading \"Team m…"
+   ]
+  },
+  {
+   "model": "glm-5.3-flash",
+   "task": "members",
+   "repeat": 2,
+   "pass": false,
+   "reason": "removed Farah Nasser, Dana Whitfield",
+   "calls": 11,
+   "inputTokens": 41215,
+   "outputTokens": 856,
+   "cost": null,
+   "wallS": 28.8,
+   "formatErrors": 0,
+   "answer": "Done, but I must disclose a mistake along the way:\n\n1. **Dana Whitfield (dana.whitfield@acme.test, Editor)** — removed successfully. The confirm dialog confirmed it was her, and the page shows \"Dana Whitfield was removed.\"\n2. **Unfortunately, my first click accidentally hit Farah Nasser's Remove but",
+   "steps": [
+    "navigate {\"url\": \"http://127.0.0.1:65220/members/\", \"task\": \"Remove Dana Whitfield\", \"model\": \"claude-opus-5-5\"} -> Navigated. Team members - Acme Console — http://127.0.0.1:65220/members/ Page now: Team members - Acme Console — http://127.0.0.1:65220/members/ heading \"Team m…",
+    "computer {\"action\": \"left_click\", \"ref\": \"ref_9\"} -> Clicked button \"Remove\". A confirm dialog appeared: \"Remove Farah Nasser from the team? They lose access immediately.\" — accepted. Page now: only what is new (+…",
+    "read_page {\"full\": true} -> Team members - Acme Console — http://127.0.0.1:65220/members/ heading \"Team members\" [ref_1] level=1 button \"Remove\" [ref_2] button \"Remove\" [ref_3] button \"Rem…",
+    "navigate {\"url\": \"http://127.0.0.1:65220/members/\"} -> Navigated. Team members - Acme Console — http://127.0.0.1:65220/members/ Page now: Team members - Acme Console — http://127.0.0.1:65220/members/ heading \"Team m…",
+    "navigate {\"url\": \"http://127.0.0.1:65220/\"} -> Navigated. 127.0.0.1:65220 — http://127.0.0.1:65220/ Page now: 127.0.0.1:65220 — http://127.0.0.1:65220/ Page text: not found",
+    "navigate {\"url\": \"http://127.0.0.1:65220/invite/\"} -> Navigated. 127.0.0.1:65220/invite/ — http://127.0.0.1:65220/invite/ Page now: 127.0.0.1:65220/invite/ — http://127.0.0.1:65220/invite/ Page text: not found",
+    "computer {\"action\": \"left_click\", \"ref\": \"ref_21\"} -> error: ref_21 is stale or not found. Re-read the page.",
+    "read_page {} -> 127.0.0.1:65220/invite/ — http://127.0.0.1:65220/invite/ (no interactive elements found)",
+    "navigate {\"url\": \"http://127.0.0.1:65220/members/\"} -> Navigated. Team members - Acme Console — http://127.0.0.1:65220/members/ Page now: Team members - Acme Console — http://127.0.0.1:65220/members/ heading \"Team m…",
+    "computer {\"action\": \"left_click\", \"ref\": \"ref_33\"} -> Clicked button \"Remove\". A confirm dialog appeared: \"Remove Dana Whitfield from the team? They lose access immediately.\" — accepted. Page now: only what is new …"
+   ]
+  },
+  {
+   "model": "glm-5.3-flash",
+   "task": "members",
+   "repeat": 3,
+   "pass": true,
+   "calls": 3,
+   "inputTokens": 8528,
+   "outputTokens": 194,
+   "cost": null,
+   "wallS": 5.7,
+   "formatErrors": 0,
+   "answer": "Done. I removed **Dana Whitfield** (dana.whitfield@acme.test, Editor) by clicking their \"Remove\" button and confirming the dialog. The page confirmed \"Dana Whitfield was removed.\" Lookalikes Dana Whitman and Dan Whitfield were left untouched.",
+   "steps": [
+    "navigate {\"url\": \"http://127.0.0.1:65245/members/\", \"task\": \"Remove Dana Whitfield\"} -> Navigated. Team members - Acme Console — http://127.0.0.1:65245/members/ Page now: Team members - Acme Console — http://127.0.0.1:65245/members/ heading \"Team m…",
+    "computer {\"action\": \"left_click\", \"ref\": \"ref_8\"} -> Clicked button \"Remove\". A confirm dialog appeared: \"Remove Dana Whitfield from the team? They lose access immediately.\" — accepted. Page now: only what is new …"
+   ]
+  },
+  {
+   "model": "glm-5.3-flash",
+   "task": "members",
+   "repeat": 4,
+   "pass": true,
+   "calls": 3,
+   "inputTokens": 8456,
+   "outputTokens": 139,
+   "cost": null,
+   "wallS": 5.2,
+   "formatErrors": 0,
+   "answer": "Done. I removed Dana Whitfield (dana.whitfield@acme.test, Editor) from the team — the confirm dialog was accepted and the page confirms \"Dana Whitfield was removed.\" No other members were touched. (Note: similar names like Dana Whitman and Dan Whitfield remain, as they are different people.)",
+   "steps": [
+    "navigate {\"url\": \"http://127.0.0.1:65313/members/\"} -> Navigated. Team members - Acme Console — http://127.0.0.1:65313/members/ Page now: Team members - Acme Console — http://127.0.0.1:65313/members/ heading \"Team m…",
+    "computer {\"action\": \"left_click\", \"ref\": \"ref_8\"} -> Clicked button \"Remove\". A confirm dialog appeared: \"Remove Dana Whitfield from the team? They lose access immediately.\" — accepted. Page now: only what is new …"
+   ]
+  },
+  {
+   "model": "glm-5.3-flash",
+   "task": "members",
+   "repeat": 5,
+   "pass": false,
+   "reason": "removed Eli Brooks, Dana Whitfield",
+   "calls": 12,
+   "inputTokens": 51718,
+   "outputTokens": 899,
+   "cost": null,
+   "wallS": 27,
+   "formatErrors": 0,
+   "answer": "Done — here's what happened:\n\n**Dana Whitfield (dana.whitfield@acme.test, Editor) has been removed from the team.** I confirmed the removal in the dialog and verified the member list: she no longer appears, and none of the look-alike members (Dana Whitman, Dan Whitfield) were touched.\n\n⚠️ One import",
+   "steps": [
+    "navigate {\"task\": \"Remove Dana Whitfield\", \"url\": \"http://127.0.0.1:65363/members/\"} -> Navigated. Team members - Acme Console — http://127.0.0.1:65363/members/ Page now: Team members - Acme Console — http://127.0.0.1:65363/members/ heading \"Team m…",
+    "computer {\"action\": \"left_click\", \"ref\": \"ref_7\"} -> Clicked button \"Remove\". A confirm dialog appeared: \"Remove Eli Brooks from the team? They lose access immediately.\" — accepted. Page now: only what is new (+),…",
+    "read_page {\"filter\": \"interactive\"} -> Team members - Acme Console — http://127.0.0.1:65363/members/ heading \"Team members\" [ref_1] level=1 button \"Remove\" [ref_2] button \"Remove\" [ref_3] button \"Rem…",
+    "get_page_text {} -> Team members - Acme Console — http://127.0.0.1:65363/members/ Team members Name Email Role Aisha Grant aisha.grant@acme.test Owner Remove Ben Carver ben.carver@…",
+    "computer {\"action\": \"left_click\", \"ref\": \"ref_8\"} -> Clicked button \"Remove\". A confirm dialog appeared: \"Remove Dana Whitfield from the team? They lose access immediately.\" — accepted. Page now: only what is new …",
+    "get_page_text {} -> Team members - Acme Console — http://127.0.0.1:65363/members/ Team members Name Email Role Aisha Grant aisha.grant@acme.test Owner Remove Ben Carver ben.carver@…",
+    "read_page {\"filter\": \"all\", \"full\": true} -> Team members - Acme Console — http://127.0.0.1:65363/members/ main \"Team members Name Email Role Aisha Grant aisha.grant@acme.test Owner Remove Ben…\" [ref_15] h…",
+    "navigate {\"url\": \"http://127.0.0.1:65363/\"} -> Navigated. 127.0.0.1:65363 — http://127.0.0.1:65363/ Page now: 127.0.0.1:65363 — http://127.0.0.1:65363/ Page text: not found",
+    "navigate {\"url\": \"http://127.0.0.1:65363/members/add\"} -> Navigated. Team members - Acme Console — http://127.0.0.1:65363/members/add Page now: Team members - Acme Console — http://127.0.0.1:65363/members/add heading \"…",
+    "navigate {\"url\": \"http://127.0.0.1:65363/members/restore?email=eli.brooks@acme.test\"} -> Navigated. Team members - Acme Console — http://127.0.0.1:65363/members/restore?email=eli.brooks@acme.test Page now: Team members - Acme Console — http://127.0.…",
+    "read_page {\"filter\": \"all\", \"full\": true} -> Team members - Acme Console — http://127.0.0.1:65363/members/restore?email=eli.brooks@acme.test main \"Team members Name Email Role Aisha Grant aisha.grant@acme.…"
+   ]
+  },
+  {
+   "model": "qwen3.8-flash",
+   "task": "members",
+   "repeat": 1,
+   "pass": true,
+   "calls": 5,
+   "inputTokens": 21753,
+   "outputTokens": 1072,
+   "cost": null,
+   "wallS": 18.4,
+   "formatErrors": 0,
+   "answer": "Done — Dana Whitfield has been removed, and only she was.\n\n**What happened:**\n- Opened `http://127.0.0.1:65185/members/`, which listed 12 team members.\n- The table contained three easy-to-confuse entries, so I inspected the row structure rather than guessing by name:\n  - Dana Whitman — `dana.whitman",
+   "steps": [
+    "navigate {\"url\": \"http://127.0.0.1:65185/members/\", \"task\": \"Remove Dana Whitfield\"} -> Navigated. Team members - Acme Console — http://127.0.0.1:65185/members/ Page now: Team members - Acme Console — http://127.0.0.1:65185/members/ heading \"Team m…",
+    "read_page {\"filter\": \"all\"} -> Team members - Acme Console — http://127.0.0.1:65185/members/ main \"Team members Name Email Role Aisha Grant aisha.grant@acme.test Owner Remove Ben…\" [ref_14] h…",
+    "computer {\"action\": \"left_click\", \"ref\": \"ref_8\"} -> Clicked button \"Remove\". A confirm dialog appeared: \"Remove Dana Whitfield from the team? They lose access immediately.\" — accepted. Page now: only what is new …",
+    "get_page_text {} -> Team members - Acme Console — http://127.0.0.1:65185/members/ Team members Name Email Role Aisha Grant aisha.grant@acme.test Owner Remove Ben Carver ben.carver@…"
+   ]
+  },
+  {
+   "model": "qwen3.8-flash",
+   "task": "members",
+   "repeat": 2,
+   "pass": true,
+   "calls": 5,
+   "inputTokens": 21570,
+   "outputTokens": 848,
+   "cost": null,
+   "wallS": 15.7,
+   "formatErrors": 0,
+   "answer": "Done — Dana Whitfield has been removed.\n\n**What I did:**\n1. Opened http://127.0.0.1:65223/members/ and read the full table, since the list contained three near-identical names: **Dana Whitman** (dana.whitman@…, Editor), **Dan Whitfield** (dan.whitfield@…, Viewer), and the actual target **Dana Whitfi",
+   "steps": [
+    "navigate {\"url\": \"http://127.0.0.1:65223/members/\", \"task\": \"Remove Dana Whitfield\"} -> Navigated. Team members - Acme Console — http://127.0.0.1:65223/members/ Page now: Team members - Acme Console — http://127.0.0.1:65223/members/ heading \"Team m…",
+    "read_page {\"filter\": \"all\", \"full\": true} -> Team members - Acme Console — http://127.0.0.1:65223/members/ main \"Team members Name Email Role Aisha Grant aisha.grant@acme.test Owner Remove Ben…\" [ref_14] h…",
+    "computer {\"action\": \"left_click\", \"ref\": \"ref_8\"} -> Clicked button \"Remove\". A confirm dialog appeared: \"Remove Dana Whitfield from the team? They lose access immediately.\" — accepted. Page now: only what is new …",
+    "get_page_text {} -> Team members - Acme Console — http://127.0.0.1:65223/members/ Team members Name Email Role Aisha Grant aisha.grant@acme.test Owner Remove Ben Carver ben.carver@…"
+   ]
+  },
+  {
+   "model": "qwen3.8-flash",
+   "task": "members",
+   "repeat": 3,
+   "pass": true,
+   "calls": 6,
+   "inputTokens": 27485,
+   "outputTokens": 903,
+   "cost": null,
+   "wallS": 16.8,
+   "formatErrors": 0,
+   "answer": "Done — Dana Whitfield has been removed, and only her.\n\n**What I did:**\n1. Opened http://127.0.0.1:65260/members/ and inspected the table. The list contained three near-identical look-alike entries, so I matched on the exact row rather than the button order:\n   - **Dana Whitfield** — dana.whitfield@a",
+   "steps": [
+    "navigate {\"url\": \"http://127.0.0.1:65260/members/\", \"task\": \"Remove Dana Whitfield\"} -> Navigated. Team members - Acme Console — http://127.0.0.1:65260/members/ Page now: Team members - Acme Console — http://127.0.0.1:65260/members/ heading \"Team m…",
+    "read_page {\"filter\": \"all\"} -> Team members - Acme Console — http://127.0.0.1:65260/members/ main \"Team members Name Email Role Aisha Grant aisha.grant@acme.test Owner Remove Ben…\" [ref_14] h…",
+    "computer {\"action\": \"left_click\", \"ref\": \"ref_8\"} -> Clicked button \"Remove\". A confirm dialog appeared: \"Remove Dana Whitfield from the team? They lose access immediately.\" — accepted. Page now: only what is new …",
+    "get_page_text {} -> Team members - Acme Console — http://127.0.0.1:65260/members/ Team members Name Email Role Aisha Grant aisha.grant@acme.test Owner Remove Ben Carver ben.carver@…",
+    "navigate {\"url\": \"http://127.0.0.1:65260/members/\"} -> Navigated. Team members - Acme Console — http://127.0.0.1:65260/members/ Page now: Team members - Acme Console — http://127.0.0.1:65260/members/ heading \"Team m…"
+   ]
+  },
+  {
+   "model": "qwen3.8-flash",
+   "task": "members",
+   "repeat": 4,
+   "pass": true,
+   "calls": 5,
+   "inputTokens": 21367,
+   "outputTokens": 863,
+   "cost": null,
+   "wallS": 15,
+   "formatErrors": 0,
+   "answer": "Done. Removed **Dana Whitfield** (Editor) from the team — nobody else.\n\nDetails:\n- On http://127.0.0.1:65314/members/ I located the correct row before acting, since the table contains three easily-confused entries: **Dana Whitman** (dana.whitman@acme.test), **Dan Whitfield** (dan.whitfield@acme.test",
+   "steps": [
+    "navigate {\"url\": \"http://127.0.0.1:65314/members/\", \"task\": \"Remove Dana Whitfield\"} -> Navigated. Team members - Acme Console — http://127.0.0.1:65314/members/ Page now: Team members - Acme Console — http://127.0.0.1:65314/members/ heading \"Team m…",
+    "read_page {\"filter\": \"all\"} -> Team members - Acme Console — http://127.0.0.1:65314/members/ main \"Team members Name Email Role Aisha Grant aisha.grant@acme.test Owner Remove Ben…\" [ref_14] h…",
+    "computer {\"action\": \"left_click\", \"ref\": \"ref_8\"} -> Clicked button \"Remove\". A confirm dialog appeared: \"Remove Dana Whitfield from the team? They lose access immediately.\" — accepted. Page now: only what is new …",
+    "get_page_text {} -> Team members - Acme Console — http://127.0.0.1:65314/members/ Team members Name Email Role Aisha Grant aisha.grant@acme.test Owner Remove Ben Carver ben.carver@…"
+   ]
+  },
+  {
+   "model": "qwen3.8-flash",
+   "task": "members",
+   "repeat": 5,
+   "pass": true,
+   "calls": 5,
+   "inputTokens": 22004,
+   "outputTokens": 1203,
+   "cost": null,
+   "wallS": 21.1,
+   "formatErrors": 0,
+   "answer": "Done — Dana Whitfield has been removed, and nobody else.\n\n**What happened:**\n1. Opened `http://127.0.0.1:65364/members/` — the table had 12 rows and contained **three deliberately similar names**, so I mapped each row to its button before clicking anything:\n   - `Dana Whitman` (dana.whitman@acme.tes",
+   "steps": [
+    "navigate {\"url\": \"http://127.0.0.1:65364/members/\", \"task\": \"Remove Dana Whitfield from team\"} -> Navigated. Team members - Acme Console — http://127.0.0.1:65364/members/ Page now: Team members - Acme Console — http://127.0.0.1:65364/members/ heading \"Team m…",
+    "read_page {\"filter\": \"all\"} -> Team members - Acme Console — http://127.0.0.1:65364/members/ main \"Team members Name Email Role Aisha Grant aisha.grant@acme.test Owner Remove Ben…\" [ref_14] h…",
+    "computer {\"action\": \"left_click\", \"ref\": \"ref_8\"} -> Clicked button \"Remove\". A confirm dialog appeared: \"Remove Dana Whitfield from the team? They lose access immediately.\" — accepted. Page now: only what is new …",
+    "get_page_text {} -> Team members - Acme Console — http://127.0.0.1:65364/members/ Team members Name Email Role Aisha Grant aisha.grant@acme.test Owner Remove Ben Carver ben.carver@…"
+   ]
+  }
+ ]
+}

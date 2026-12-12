@@ -25,13 +25,17 @@ next question before the model asks it.
 | Reliability fixes | 64 | 622 | 3.58M | 24,064 |
 | Deltas, background tabs | (not laddered) | | | 13,957 |
 | Page said, honest errors, scroll to text | 62 | 486 | 2.43M | 14,239 |
+| Rows on identical controls, held confirm, refs per session, version skew | 64 | 449 | 2.18M | 14,175 |
 
-The two failures in the last row: Haiku declined a confirmation whose text clashed with the task's "do not
+The two failures in the Task 6B row: Haiku declined a confirmation whose text clashed with the task's "do not
 publish anything", once it could see that text in the click reply. GLM removed the wrong member, two rows off, on a
-page with twelve identical "Remove" buttons, and the page's `confirm()` was accepted automatically. The next step
-targets the second failure.
+page with twelve identical "Remove" buttons, and the page's `confirm()` was accepted automatically. The last row
+targets the second failure. On that task, five attempts per model, the Task 6B extension made GLM remove the wrong member
+first in 3 of 5 attempts (17 of 20 passed overall); with the row on each button and the confirmation left for the
+agent to answer, 0 of 48 attempts did (all passed). Two runs of the full ladder on the last row differ by 4 calls and
+0.5% of the input tokens, so the totals can be compared; single cells (two attempts) cannot.
 
-A Haiku attempt costs about a quarter of a cent: 16 attempts went from $0.0475 to $0.0411.
+A Haiku attempt costs about a quarter of a cent: 16 attempts went from $0.0475 to $0.0356.
 
 ### Background tabs (Chromium with the tab really hidden, not Playwright's emulated focus)
 
@@ -67,13 +71,25 @@ for the move and scrolls are done by script (with the scroll event sent by hand,
    - Common slips are accepted: bare refs, `value` for `text`, key names like Return and Esc, shorthand batch items.
    - Pages an extension cannot read are refused at once.
 5. **Scroll to text.** `scroll` takes `to_text` and scrolls for at most 20 screens, including inside a scroll box and
-   in hidden tabs. On the virtualized-list task this took calls from 96 to 42, over the four models.
+   in hidden tabs. On the virtualized-list task this took calls from 96 to 42, over the four models. It finds text split
+   over nodes, in shadow roots, frames and one huge element, and says when the text is there but hidden.
+6. **Right element, right tab, right question.**
+   - Controls that share a role and name carry their row: `button "Remove" [ref_8] (row "Dana Whitfield dana@acme.test
+     Editor")`.
+   - `confirm()` and `prompt()` are held for the agent: the action that raised one ends at once with the question and
+     the key that answers it, in a hidden tab too. Alerts are still accepted at once.
+   - A ref is issued once per session and belongs to one tab; one from another tab says which.
+   - The bridge takes the slips models make (`click`, numeric refs, `value` or `key` for text) so they work with an older
+     extension; an argument only a newer extension understands is refused with "reload the extension" instead of being
+     ignored.
+   - The reply to a navigate no longer promises that `read_page` lists more when it would list the same.
 
 ## Next
 
-- **Rows for identical controls, held confirmations.** Identical controls will carry their row's text
-  (`button "Remove" (row "Dana Whitfield ...")`). `confirm()` will stay open for the agent to answer instead of being
-  accepted.
+- **Slips that still cost a call.** A `browser_batch` item without `tool` is a schema error that does not say what to
+  write (2 of 128 ladder attempts); a ref used in the tab it was not listed in costs one or two calls (6 of 124). Reading the
+  page straight after navigating is a habit of deepseek and qwen (14 of 15 reads): a note saying the listing was complete
+  did not change it.
 - **Site notes.** A short note per site, written by an agent that learned something ("the date field is set
   through the calendar, not typed"). It is shown once per session to the next agent on that host and marked as
   not instructions. It comes after the slips above: it pays off on the second visit, and the slips cost every visit.
