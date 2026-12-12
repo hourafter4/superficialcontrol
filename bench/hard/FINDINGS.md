@@ -347,6 +347,13 @@ the wrong-row removal gone. Tool calls 421 -> 459 (`get_page_text` 17 -> 22, `re
 13 -> 12). No attempt met a new message of this round ("already closed" and "could not answer" appear in none of the 64); two glm
 `billing` attempts used a ref of the invoice list in the invoice's tab, as in the runs before ("ref_27 is from tab ...").
 
+A third, short round (20a3655, 031ba53, 93453a2) closed the last three Minors of the re-review, none of which changes what a model sees on the
+suite (`bench/tokens.js` 27 calls, 14,175 characters, as before; no ladder was run): the kind printed in front of a message (`alert`, `status`)
+is kept only when it is letters, else `live`, since a line break or a tab in a live region's `role` wrote a listing line of the page's own; an
+old page script is seeded from a range of its own, not the session's next number, because two tabs injected in one turn were numbered alike and a
+stale ref of the one that had navigated clicked in the other ("Delete account" for "Archive invoice", with the content scripts of 4a89de1, 2813e1b
+and 99585f6; now "stale or not found"); and text in a `display:contents` wrapper counts as shown when a row is labelled. Full suite 278 of 278.
+
 ## Every failed attempt at baseline (all four on `menu`)
 
 | attempt | what happened | fault | change that prevents it |

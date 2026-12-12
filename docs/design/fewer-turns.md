@@ -97,7 +97,7 @@ for the move and scrolls are done by script (with the scroll event sent by hand,
    - A ref is issued once per session and belongs to one tab; one from another tab says which. Each read, and each lookup
      by coordinates, takes its numbers from a range of its own, so two tabs read in the same turn cannot be given the same
      ones. The numbers are read back only from the lines of the listing the extension wrote (not from names, values or page
-     text, which a page can fill with `[ref_N]`), and a page script that does not take the range is seeded once.
+     text, which a page can fill with `[ref_N]`), and a page script that does not take the range is seeded once, from a range of its own.
    - The bridge takes the slips models make (`click`, numeric refs, `value` or `key` for text) so they work with an older
      extension; an argument only a newer extension understands is refused with "reload the extension" instead of being
      ignored.
