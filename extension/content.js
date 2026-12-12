@@ -58,8 +58,9 @@
     return null;
   }
 
+  const norm = s => (s || '').replace(/\s+/g, ' ').trim();
   const clip = (s, n = 80) => {
-    s = (s || '').replace(/\s+/g, ' ').trim();
+    s = norm(s);
     return s.length > n ? s.slice(0, n - 1) + '…' : s;
   };
 
@@ -104,7 +105,33 @@
     }
     if (el.disabled || el.getAttribute('aria-disabled') === 'true') s.push('disabled');
     if (el.getAttribute('aria-expanded')) s.push('expanded=' + el.getAttribute('aria-expanded'));
+    if (FIELDS.has(r) && invalid(el)) s.push('invalid');
     return s.join(' ');
+  }
+
+  // A field the page (aria-invalid) or the browser (:user-invalid, once the user or a refused submit has touched it, Chrome 119+) calls wrong.
+  const FIELDS = new Set(['textbox', 'searchbox', 'combobox', 'listbox', 'spinbutton', 'slider', 'checkbox', 'radio', 'switch']);
+  function invalid(el) {
+    const flagged = el.getAttribute('aria-invalid');
+    if (flagged) return flagged !== 'false';
+    try { return el.matches(':user-invalid'); } catch { return false; }
+  }
+  // What it says is wrong: the text its aria-errormessage or aria-describedby point to, else the browser's own message.
+  function complaint(el) {
+    if (el.getAttribute('aria-invalid')) {
+      const root = el.getRootNode();
+      for (const attr of ['aria-errormessage', 'aria-describedby']) {
+        const t = norm((el.getAttribute(attr) || '').split(/\s+/).map(id => root.getElementById?.(id)?.innerText || '').join(' '));
+        if (t) return t;
+      }
+    }
+    return el.validationMessage || '';
+  }
+  // What a live region (an alert, a status message, an output) says: its visible text without what its own controls say, which is listed with them.
+  function said(el) {
+    let t = el.innerText || '';
+    for (const c of el.querySelectorAll(CONTROLS)) if (c.innerText) t = t.replace(c.innerText, ' ');
+    return t;
   }
 
   function refFor(el) {
@@ -159,11 +186,14 @@
 
   // What the agent has been shown in this document, by ref (an element keeps its ref for the life of the page): so what
   // it is shown after an action can leave out what it already has. A new document starts with nothing shown.
-  const listed = new Map();      // ref -> the line it was last listed with
-  let order = new Map();         // ref -> its place in the last listing: a sort moves nodes and changes none of their lines
+  // Text lines (a live region's, a field's error) are keyed 'say:' or 'msg:' + a ref: they are new or changed like a control's line, but
+  // when one goes it is not reported, only forgotten, so that it is told again if it comes back.
+  const listed = new Map();      // key -> the line it was last listed with
+  let order = new Map();         // key -> its place in the last listing: a sort moves nodes and changes none of their lines
   let lastRead = null;           // { filter, text, told } of the last whole listing it was given, and whether "unchanged" was said of it
+  let textShown = new Set();     // the lines of the page's text it has been given
   // A page restored from the back/forward cache is the same document, but the agent has been elsewhere since: list it again.
-  addEventListener('pageshow', e => { if (e.persisted) { listed.clear(); order = new Map(); lastRead = null; } });
+  addEventListener('pageshow', e => { if (e.persisted) { listed.clear(); order = new Map(); lastRead = null; textShown = new Set(); } });
 
   // A ref the agent was shown that can no longer be used: removed from the page, or hidden. One that merely
   // scrolled out of view is still there.
@@ -173,21 +203,45 @@
   };
 
   const NEW_OR_CHANGED = 'Page now: only what is new (+), changed (~) or gone (-) since you last saw this page (earlier refs still valid):';
-  const NOTHING_NEW = 'Page now: no new or changed elements (page text is not compared: use get_page_text).';
+  const NOTHING_NEW = 'Page now: no new or changed elements or messages (other text is not compared: use get_page_text).';
+  const NOTHING_NEW_TEXT = 'Page now: no new or changed elements, messages or text.';
+  const FEW = 15;                // a page with fewer controls than this is followed by its text: the answer is in it, not in its controls
+  const TEXT_CHARS = 2000, SAY_CHARS = 200, MAX_SAY = 10;
+  const LIVE = '[role=alert],[role=status],[aria-live],output';
+
+  // The page's text: <main>/<article> only when it holds most of it (it drops nav/ads); otherwise footers and
+  // status lines outside it (e.g. "2 items left") would be lost.
+  const mainText = () => {
+    const body = document.body?.innerText || '';
+    const main = document.querySelector('main, article, [role=main]')?.innerText || '';
+    return (main.length >= body.length * 0.6 ? main : body).replace(/\n{3,}/g, '\n\n').trim();
+  };
 
   // filter: 'interactive' (controls + headings), 'all' (+ structure), 'viewport' (interactive, on or near screen only)
   // mode: 'full' (default, and all an older service worker asks for) lists everything. 'read' does too, unless it is
   // exactly what the last whole listing said. 'delta' answers {delta} with only what is new or changed since the agent
   // last saw the page ("+" new, "~" changed, "-" gone), unless that would not be shorter than the whole listing.
   // by: when the caller stops waiting. A busy page may get to this late, and what it lists then was never delivered, so it must not count as shown.
-  async function readPage(filter = 'interactive', maxChars = 40000, sinceInput, mode = 'full', by) {
+  // after: this is the listing that follows an action: when the page has few controls it also gives the page's text (whole, or only
+  // the lines it has not given before), since the answer is in it. Messages (alerts, status, field errors) are listed whatever it is.
+  async function readPage(filter = 'interactive', maxChars = 40000, sinceInput, mode = 'full', by, after = false) {
     const late = () => { if (by && Date.now() > by) throw new Error('the page was too busy to read in time'); };
     late();
     await quiet(sinceInput);
     const near = filter === 'viewport';
-    const out = [], ids = [];    // the listing, and the ref each line is about
-    const add = (line, ref) => { out.push(line); ids.push(ref); };
-    let size = 0, truncated = false;
+    let out, ids, size, truncated, controls, heard, known, talking;   // the listing, the key each line is about, ...
+    const add = (line, key) => { out.push(line); ids.push(key); };
+    // A line of text that is not a control: skipped when it says what the listing already has (known), or when there are enough of them.
+    const speak = (depth, kind, t, key, tail = '') => {
+      const n = norm(t).slice(0, TEXT_CHARS);
+      if (!n || known.has(n) || heard >= MAX_SAY) return;
+      const line = '  '.repeat(filter === 'all' ? depth : 0) + `${kind} ${JSON.stringify(clip(n, SAY_CHARS))}${tail}`;
+      size += line.length + 1;
+      if (size > maxChars) { truncated = true; return; }
+      heard++;
+      known.add(n);
+      add(line, key);
+    };
     const walk = (root, depth) => {
       for (const el of root.children) {
         if (truncated) return;
@@ -195,8 +249,13 @@
         if (['SCRIPT', 'STYLE', 'NOSCRIPT', 'TEMPLATE', 'svg', 'HEAD'].includes(el.tagName)) continue;
         if (el.getAttribute('aria-hidden') === 'true') continue;
         const r = role(el);
-        let shown = false;
-        if (r && (INTERACTIVE.has(r) || r === 'heading' || (filter === 'all' && LANDMARK.has(r))) && visible(el) && (!near || onScreen(el))) {
+        const control = r && INTERACTIVE.has(r);
+        const listable = r && (control || r === 'heading' || (filter === 'all' && LANDMARK.has(r)));
+        // A live region that is not a control: what it says is a line of its own, and what is inside it is not said again.
+        const live = !talking && !control && el.matches(LIVE) && el.getAttribute('aria-live') !== 'off';
+        const vis = (listable || live) && visible(el);       // not cheap: once
+        let shown = false, hush = false;
+        if (listable && vis && (!near || onScreen(el))) {
           const n = name(el, r);
           const st = state(el, r);
           const ref = refFor(el);
@@ -205,11 +264,21 @@
           size += line.length + 1;
           if (size > maxChars) { truncated = true; return; }
           add(line, ref);
+          controls++;
+          if (n) known.add(n);
           shown = true;
+        }
+        // What is wrong with a field is listed wherever the field is: it has to be put right even if it is off screen.
+        if (control && vis && FIELDS.has(r) && invalid(el)) speak(depth, 'error', complaint(el), 'msg:' + refFor(el), ` (${refFor(el)})`);
+        if (live && vis) {
+          const t = said(el);
+          if (norm(t)) { speak(depth, el.getAttribute('role')?.split(' ')[0] || (el.tagName === 'OUTPUT' ? 'status' : 'live'), t, 'say:' + refFor(el)); hush = true; }
         }
         // Don't descend into interactive leaves (a button's inner spans add nothing), except those that hold more of them:
         // a listbox its options, a tree item the items of its subtree.
-        if (r && INTERACTIVE.has(r) && r !== 'listbox' && r !== 'treeitem') continue;
+        if (control && r !== 'listbox' && r !== 'treeitem') continue;
+        const was = talking;
+        talking ||= hush;
         walk(el, depth + (shown ? 1 : 0));
         if (el.shadowRoot) walk(el.shadowRoot, depth + (shown ? 1 : 0));
         if (el.tagName === 'IFRAME' && visible(el)) {
@@ -219,18 +288,20 @@
           else {
             const b = frameOffset(el);
             const line = `iframe (cross-origin, not readable: use a screenshot and coordinates) at x=${Math.round(b.x)} y=${Math.round(b.y)} w=${Math.round(el.offsetWidth)} h=${Math.round(el.offsetHeight)}`;
-            size += line.length + 1; add(line, refFor(el));
+            size += line.length + 1; add(line, refFor(el)); controls++;
           }
         }
+        talking = was;
       }
     };
-    walk(document.body || document.documentElement, 0);
+    const scan = () => { out = []; ids = []; size = 0; truncated = false; controls = 0; heard = 0; known = new Set(); talking = false; walk(document.body || document.documentElement, 0); };
+    scan();
     // A static splash ("Loading…") reads as settled. When nothing would be listed, give the page up to 3 s more to
     // show its controls, reading again after each settle: it may show them by changing an attribute, which the observer
     // doesn't see. Only while the document is young (8 s): an old one with nothing to list is just text.
-    for (const until = performance.now() + 3000; !out.length && !truncated && performance.now() < Math.min(until, 8000);) {
+    for (const until = performance.now() + 3000; !controls && !truncated && performance.now() < Math.min(until, 8000);) {
       await quiet(0, 150, until - performance.now());
-      walk(document.body || document.documentElement, 0);
+      scan();
     }
     const notes = [];
     if (truncated) notes.push(`… truncated at ${maxChars} chars; use get_page_text or scroll`);
@@ -246,6 +317,18 @@
       notes.push(`(showing elements near the viewport, ${Math.min(100, pct)}% of page scrolled; read_page lists everything)`);
     }
 
+    // The page's text, a line at a time, leaving out lines that only say what the listing says (control names, messages).
+    let lines = null;
+    if (after && controls < FEW) {
+      const have = [...known].sort((a, b) => b.length - a.length);
+      lines = mainText().slice(0, 30000).split('\n').map(norm).filter(l => {
+        let rest = l;
+        for (const k of have) rest = rest.split(k).join(' ');
+        return /[\p{L}\p{N}]/u.test(rest);
+      });
+    }
+    const upTo = list => { const t = list.join('\n'); return t.length > TEXT_CHARS ? t.slice(0, TEXT_CHARS) + '… (more text: use get_page_text)' : t; };
+
     // Compare with what the agent has been shown, then count the whole listing as shown whatever the mode.
     late();
     let moved = false, at = -1;       // the refs this listing shares with the last come in the same order, unless the page moved them
@@ -258,12 +341,20 @@
       listed.set(ids[i], now);
     });
     const here = new Set(ids);
-    for (const [ref, line] of listed) if (!here.has(ref) && gone(ref)) { changes.push('- ' + line); listed.delete(ref); }
+    for (const [key, line] of listed) {
+      if (here.has(key)) continue;
+      if (!key.startsWith('ref_')) listed.delete(key);                           // a message that is not up any more
+      else if (gone(key)) { changes.push('- ' + line); listed.delete(key); }
+    }
+    const fresh = lines?.filter(l => !textShown.has(l));
+    if (lines) textShown = new Set(lines);
 
-    const text = [...out, ...notes].join('\n');
+    const whole = lines?.length ? ['Page text:', upTo(lines)] : [];
+    const text = [...out, ...notes, ...whole].join('\n');
     if (mode === 'delta' && !moved) {      // a sort changes no line, only their order: say it with the whole listing
-      const diff = changes.length ? [NEW_OR_CHANGED, ...changes] : [NOTHING_NEW];
-      if (diff.join('\n').length < out.join('\n').length) return { delta: [...diff, ...notes].join('\n') };
+      const news = fresh?.length ? ['New page text:', upTo(fresh)] : [];
+      const diff = changes.length || news.length ? [NEW_OR_CHANGED, ...changes, ...news] : [lines ? NOTHING_NEW_TEXT : NOTHING_NEW];
+      if (diff.join('\n').length < [...out, ...whole].join('\n').length) return { delta: [...diff, ...notes].join('\n') };
     }
     if (mode === 'read' && out.length && lastRead?.filter === filter && lastRead.text === text && !lastRead.told) {
       lastRead.told = true;           // asked again at once: whatever it reads through cannot pass full, so it gets the listing this time
@@ -365,11 +456,7 @@
   function unmark(token) { document.querySelector(`[data-sc-file="${token}"]`)?.removeAttribute('data-sc-file'); }
 
   function pageText(maxChars = 30000) {
-    // Prefer <main>/<article> only when it holds most of the text (it drops nav/ads); otherwise footers
-    // and status lines outside it (e.g. "2 items left") would be lost.
-    const body = document.body?.innerText || '';
-    const main = document.querySelector('main, article, [role=main]')?.innerText || '';
-    const t = (main.length >= body.length * 0.6 ? main : body).replace(/\n{3,}/g, '\n\n').trim();
+    const t = mainText();
     return t.length > maxChars ? t.slice(0, maxChars) + '\n… truncated' : t;
   }
 

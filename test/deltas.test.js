@@ -82,7 +82,7 @@ test('going back to a page that did not change says so', async () => {
   await A.call('navigate', { url: `${base}/delta.html` });
   await A.call('navigate', { url: `${base}/delta.html#two` });      // same document: a new history entry
   const back = text(await A.call('navigate', { url: 'back' }));
-  assert.match(back, /^Navigated\. Preferences — .*delta\.html\n\nPage now: no new or changed elements \(page text is not compared: use get_page_text\)\.$/);
+  assert.match(back, /^Navigated\. Preferences — .*delta\.html\n\nPage now: no new or changed elements, messages or text\.$/);
 });
 
 test('going back to another document lists the whole page again', async () => {
@@ -175,7 +175,7 @@ test('scrolling lists only the rows that came into range; scrolling back lists n
   assert.match(down, /showing elements near the viewport/, 'the scroll note stays');
   assert.doesNotMatch(down, /^- /m, 'rows that only scrolled out of range are still there');
   const up = text(await A.call('computer', { action: 'scroll', scroll_direction: 'up', scroll_amount: 10 }));
-  assert.match(up, /Page now: no new or changed elements \(page text is not compared: use get_page_text\)\./);
+  assert.match(up, /Page now: no new or changed elements or messages \(other text is not compared: use get_page_text\)\./);
   assert.doesNotMatch(up, /link "Item/);
 });
 

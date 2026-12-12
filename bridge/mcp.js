@@ -24,11 +24,11 @@ const ACTIONS = ['left_click', 'double_click', 'triple_click', 'right_click', 'h
 
 const TOOLS = {
   navigate: {
-    description: 'Open a URL in the session tab (or "back"/"forward"). Returns title, final URL and a listing of elements near the viewport (same format as read_page; going back or forward within the same page lists only what changed, like a click). Opens a new tab in this session\'s tab group on first use, in the background unless foreground is true. The first time this session uses a site, the browser may ask the user to allow it; the call waits for their answer.',
+    description: 'Open a URL in the session tab (or "back"/"forward"; within the same page that lists only what changed, like a click). Returns title, final URL and a listing of elements near the viewport (same format as read_page), plus the page\'s text when it has few controls. Opens a tab in this session\'s tab group on first use. The first time this session uses a site, the browser may ask the user to allow it; the call waits for their answer.',
     inputSchema: { url: z.string(), tabId, foreground, ...about },
   },
   read_page: {
-    description: 'Read the page as an accessibility tree, one element per line: role "name" [ref_N] state. Use the ref_N handles with computer/form_input. Refs stay valid until the page navigates. filter "interactive" (default) lists controls and headings; "all" adds structure (lists, tables, landmarks). If nothing changed since your last read_page it says so instead of repeating the listing; pass full: true to list everything again, e.g. when you no longer have the earlier listing.',
+    description: 'Read the page as an accessibility tree, one element per line: role "name" [ref_N] state. Use the ref_N handles with computer/form_input. Refs stay valid until the page navigates. filter "interactive" (default) lists controls and headings; "all" adds structure (lists, tables, landmarks). Alerts, status messages and field errors are listed too (alert "text"). If nothing changed since your last read_page it says so instead of repeating the listing; pass full: true to list everything again.',
     inputSchema: { filter: z.enum(['interactive', 'all']).optional(), full: z.boolean().optional().describe('List everything even if nothing changed since your last read_page'), tabId },
   },
   get_page_text: {
@@ -36,7 +36,7 @@ const TOOLS = {
     inputSchema: { tabId },
   },
   computer: {
-    description: 'Mouse and keyboard with real (trusted) input. Target with ref (preferred, from read_page) or coordinate [x,y] in screenshot pixels. Actions: left_click, double_click, triple_click, right_click, hover, left_click_drag (from start_ref or start_coordinate to ref or coordinate), type (text; with ref it clicks first, clear:true replaces existing value), key (text like "Enter", "Tab", "ctrl+a"; space-separated for a sequence), scroll (scroll_direction up/down/left/right, scroll_amount in notches), wait (duration seconds), screenshot. Clicks, keys and scrolls return only what is new or changed near the viewport since you last saw the page ("+" new, "~" changed, "-" gone; refs you were shown earlier stay valid unless gone), so you rarely need read_page after them.',
+    description: 'Mouse and keyboard with real (trusted) input. Target with ref (preferred, from read_page) or coordinate [x,y] in screenshot pixels. Actions: left_click, double_click, triple_click, right_click, hover, left_click_drag (from start_ref or start_coordinate to ref or coordinate), type (text; with ref it clicks first, clear:true replaces existing value), key (text like "Enter", "Tab", "ctrl+a"; space-separated for a sequence), scroll (scroll_direction up/down/left/right, scroll_amount in notches), wait (duration seconds), screenshot. Clicks, keys and scrolls return only what is new or changed since you last saw the page ("+" new, "~" changed, "-" gone; earlier refs stay valid unless gone), including alerts, status messages, field errors and, on a page with few controls, its new text: you rarely need read_page or get_page_text after them.',
     inputSchema: {
       action: z.enum(ACTIONS),
       ref: z.string().optional(),

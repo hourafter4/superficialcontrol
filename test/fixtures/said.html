@@ -1,0 +1,25 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Said</title>
+<style>body{font:16px system-ui;margin:40px}[hidden]{display:none}.hint{color:#b00}</style></head>
+<body><h1>Said</h1>
+<!-- What a page says without a control: messages in live regions (alert, status, output) and the errors of fields.
+     After a click that is what the agent needs to read, and a listing of controls doesn't show it. -->
+<p><button id="save">Save</button> <button id="fail">Fail</button> <button id="fail2">Fail differently</button> <button id="clear">Clear</button> <button id="long">Long</button></p>
+<p id="msg" role="status"></p>
+<p id="err" role="alert"></p>
+<p><label>Email <input id="email" type="text" aria-describedby="emailHint"></label> <span id="emailHint" class="hint"></span>
+  <button id="check">Check email</button></p>
+<p><label>Phone <input id="phone" type="text" aria-describedby="phoneErr"></label> <span id="phoneErr" role="alert"></span>
+  <button id="dup">Check phone</button></p>
+<form id="nat" onsubmit="return false"><label>Name <input id="req" required></label> <button type="submit">Send</button></form>
+<div role="status">Draft saved <button id="undo">Undo</button></div>
+<p>Total <output id="sum">0</output> <button id="add">Add</button></p>
+<script>
+save.onclick = () => setTimeout(() => { msg.textContent = 'Saved.'; }, 30);
+fail.onclick = () => { err.textContent = 'Enter the phone number in international format.'; };
+fail2.onclick = () => { err.textContent = 'The Team plan needs at least 5 seats.'; };
+clear.onclick = () => { err.textContent = ''; };
+long.onclick = () => { err.textContent = 'This message goes on and on. '.repeat(12).trim(); };
+check.onclick = () => { email.setAttribute('aria-invalid', 'true'); emailHint.textContent = 'Enter a valid email address.'; };
+dup.onclick = () => { phone.setAttribute('aria-invalid', 'true'); phoneErr.textContent = 'Phone is required.'; };
+add.onclick = () => { sum.textContent = Number(sum.textContent) + 1; };
+</script></body></html>

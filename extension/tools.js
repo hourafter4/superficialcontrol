@@ -309,9 +309,10 @@ export const tools = {
   async read_page(tabId, a, s) {
     await begin(tabId, s, 'Reading page');
     const mode = a.full ? 'full' : a.now ? 'delta' : 'read';
-    // 40000 is readPage's own default size; the time since the last input, the mode and when we stop waiting go after it, so an
-    // older content.js ignores them (and answers with the whole listing, which is read as one).
-    const r = await call(tabId, 'readPage', [a.filter || 'interactive', 40000, Date.now() - (drove.get(tabId) || 0), mode, Date.now() + PAGE_DEADLINE]);
+    // 40000 is readPage's own default size; the time since the last input, the mode, when we stop waiting and whether this is the listing
+    // that follows an action (it adds the page's text) go after it, so an older content.js ignores them (and answers with the whole
+    // listing, which is read as one).
+    const r = await call(tabId, 'readPage', [a.filter || 'interactive', 40000, Date.now() - (drove.get(tabId) || 0), mode, Date.now() + PAGE_DEADLINE, !!a.now]);
     const tree = r.delta ?? r;
     const max = Math.max(0, ...[...tree.matchAll(/\[ref_(\d+)\]/g)].map(m => Number(m[1])));
     if (max >= (refFloor.get(tabId) || 1)) refFloor.set(tabId, max + 1);

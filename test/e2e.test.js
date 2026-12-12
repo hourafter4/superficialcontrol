@@ -113,7 +113,7 @@ test('page-changing actions return a viewport listing; read_page has everything'
   const nav = text(await A.call('navigate', { url: `${base}/form.html` }));
   assert.match(nav, /Page now:\n.*Signup form/);
   assert.match(nav, /button "Create account"/);
-  assert.doesNotMatch(nav, /Browse the catalogue/, 'link 900px below the fold should not be in the viewport listing');
+  assert.doesNotMatch(nav, /link "Browse the catalogue"/, 'link 900px below the fold should not be in the viewport listing');
   assert.match(nav, /showing elements near the viewport/);
   assert.match(text(await A.call('read_page', {})), /link "Browse the catalogue"/);
   const clicked = text(await A.call('computer', { action: 'key', text: 'Tab' }));

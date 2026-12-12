@@ -1,0 +1,14 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Order</title>
+<style>body{font:16px system-ui;margin:40px}</style></head>
+<body><main><h1>Order 77</h1>
+<!-- A page with few controls: its text is the answer, and an action changes some of it (not in a live region). -->
+<p>Your order ships on Friday. Questions? Call us.</p>
+<p id="total">Total: 36.00 EUR</p>
+<button id="tip">Add tip</button> <a href="/item.html?i=Receipt">Receipt</a>
+</main>
+<script>
+tip.onclick = () => {
+  total.textContent = 'Total: 39.00 EUR';
+  document.querySelector('main').insertAdjacentHTML('beforeend', '<p>Thanks for the tip.</p>');
+};
+</script></body></html>
