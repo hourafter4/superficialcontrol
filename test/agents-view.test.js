@@ -260,6 +260,31 @@ test('rows and cards that disappear are removed', async () => {
   await until(async () => !(await card('Leaver').count()), 'the finished session to leave the list');
 });
 
+test('Close tabs closes what the agent opened and the user has not been to, leaves the rest ungrouped, and the agent goes on', async () => {
+  const S = new BrowserClient('Closer');
+  try {
+    await S.call('navigate', { url: page('One', 0), task: 'closing' });
+    await S.call('tabs_create', { url: page('Two', 1) });
+    await S.call('tabs_create', { url: page('Three', 2) });
+    const [one, two, three] = tabIds(text(await S.call('tabs_context')));
+    const c = card('Closer');
+    await until(async () => (await titles(c)).length === 3, 'three rows');
+    await panel.evaluate(id => chrome.tabs.update(id, { active: true }), three);       // the user goes to the third tab, and back
+    await panel.bringToFront();
+    const groupOf = id => panel.evaluate(i => chrome.tabs.get(i).then(t => t.groupId, () => null), id);       // null once the tab is gone
+    const button = c.getByRole('button', { name: 'Close tabs' });
+    assert.deepEqual(await button.evaluate(b => [getComputedStyle(b).borderRadius, b.classList.contains('primary')]), ['8px', false], 'a secondary button, radius 8, like Pause');
+    await button.click();
+    await until(async () => (await groupOf(one)) === null && (await groupOf(two)) === null, 'the two tabs the user has not been to to close');
+    await until(async () => (await groupOf(three)) === -1, 'the tab the user went to to be ungrouped, and still open');
+    await until(async () => !(await card('Closer').count()), 'the card to go: the agent has no tabs now');
+    await S.call('navigate', { url: page('Again', 3) });                              // the session was not ended: its next call opens a tab and a group again
+    await card('Closer').waitFor();
+    assert.deepEqual(await titles(card('Closer')), ['Again']);
+    await panel.evaluate(id => chrome.tabs.remove(id), three);
+  } finally { S.close(); }
+});
+
 test('a waiting agent puts a pulsing dot on the Agents tab while the Ask view is showing', async () => {
   const S = new BrowserClient('Needy');
   const dot = panel.locator('#viewAgents .need');

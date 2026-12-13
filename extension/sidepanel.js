@@ -159,18 +159,27 @@ async function togglePause(c) {
   renderAgents(await bridgeStatus());
 }
 
+// Close tabs: the agent's cleanup, run now (which tabs close and which stay is the extension's rule: see tidy() in sw.js). The agent goes on; its card
+// goes when it has no tab left.
+async function closeTabs(c) {
+  c.close.disabled = true;
+  try { await chrome.runtime.sendMessage({ sc: 'session-close', id: c.s.id }); } finally { c.close.disabled = false; }
+  renderAgents(await bridgeStatus());
+}
+
 function newCard(id) {
   const c = {
     id, rows: new Map(), refocus: false, count: document.createTextNode(''),
     el: el('article'), head: el('div', 'head'), dot: el('span', 'dot'), name: el('span', 'name'), badge: el('span', 'badge'),
     task: el('span', 'task'), who: el('span', 'who'), model: el('span', 'model'), from: el('span', 'from'),
     activity: el('p', 'activity'), err: el('p', 'err'), row: el('div', 'row'), meta: el('span', 'meta'), ago: el('span'),
-    go: el('button', 'primary'), pause: el('button', 'pause'), tabs: el('ul', 'tabs'), more: el('button', 'link more'),
+    go: el('button', 'primary'), pause: el('button', 'pause'), close: el('button', 'close'), tabs: el('ul', 'tabs'), more: el('button', 'link more'),
   };
   c.go.onclick = () => c.s.waitTab != null
     ? chrome.tabs.get(c.s.waitTab).then(t => focusTab(t.id, t.windowId))
     : chrome.windows.update(c.s.permWindow, { focused: true });
   c.pause.onclick = () => togglePause(c);
+  c.close.onclick = () => closeTabs(c);
   c.more.onclick = () => { if (!allTabsOpen.delete(id)) allTabsOpen.add(id); patchTabs(c, c.s); };
   return c;
 }
@@ -197,7 +206,9 @@ function patchCard(c, s) {
   placeNodes(c.meta, [s.activityAt && c.ago, c.count]);
   patchText(c.go, s.waitTab != null ? 'Go to tab' : 'Answer the prompt');
   patchPause(c, s);
-  placeNodes(c.row, [c.meta, (s.waitTab != null || s.permWindow != null) && c.go, c.pause]);
+  patchText(c.close, 'Close tabs');
+  patchAttr(c.close, 'title', 'Close the tabs this agent opened. Any you have been to stay, out of its group.');
+  placeNodes(c.row, [c.meta, (s.waitTab != null || s.permWindow != null) && c.go, c.pause, !s.panel && s.tabs.length > 0 && c.close]);
   patchTabs(c, s);
   placeNodes(c.el, [c.head, s.activity && c.activity, s.error && c.err, c.row, c.tabs, s.tabs.length > TABS_SHOWN && c.more]);
 }

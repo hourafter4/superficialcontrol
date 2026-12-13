@@ -427,11 +427,13 @@ const closable = (s, t, g) => s.opened.has(t.id) && !!s.groupId && t.groupId ===
 
 // The session's tabs, one at a time, each read again just before it is closed: what is closable goes. The rest stays: the extension lets go of it (the
 // debugger, and the glow, cursor and status line the agent left in it) and takes it out of the agent's group, unless the user has made that group their
-// own, which is left whole with the name they gave it.
-async function tidy(s) {
+// own, which is left whole with the name they gave it. live: the session goes on (the Close tabs button): a tab where the agent waits for the user is left
+// as it is, and what stays is no longer the agent's.
+async function tidy(s, live = false) {
   winding.add(s);
   try {
     for (const id of [...s.tabs]) {
+      if (live && asks.has(id)) continue;
       const g = s.groupId ? await chrome.tabGroups.get(s.groupId).catch(() => null) : null;
       const t = await chrome.tabs.get(id).catch(() => null);
       if (!t) continue;
@@ -440,6 +442,7 @@ async function tidy(s) {
       await release(id);
       const theirs = !!g && (g.title !== s.named || g.color !== s.groupColor);
       if (!theirs && s.groupId && t.groupId === s.groupId) await chrome.tabs.ungroup(id).catch(() => {});
+      if (live) { s.tabs.delete(id); s.opened.delete(id); s.pageOpened?.delete(id); s.kept.delete(id); if (s.tabId === id) s.tabId = [...s.tabs].pop() ?? null; }
     }
   } finally { winding.delete(s); }
 }
@@ -452,6 +455,13 @@ async function wrapUp(s) {
   for (const tabId of s.tabs) dropAsk(tabId);
   for (const p of [...prompts.values()]) if (p.s === s && !p.choice) answer(p, 'deny');
   await tidy(s);
+  pushStatus();
+}
+
+// The Close tabs button of an agent's card in the side panel: the same cleanup, now, for a session that goes on.
+async function closeTabs(s) {
+  await tidy(s, true);
+  persist();
   pushStatus();
 }
 
@@ -560,8 +570,14 @@ async function statusSnapshot() {
   return { ...bridge, agents: [...new Set(list.filter(x => !x.panel).map(x => x.label))], sessions: list };
 }
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
-  if (!['bridge', 'session-pause'].includes(msg?.sc) || sender.id !== chrome.runtime.id || !sender.url?.startsWith(`chrome-extension://${chrome.runtime.id}/`)) return;
+  if (!['bridge', 'session-pause', 'session-close'].includes(msg?.sc) || sender.id !== chrome.runtime.id || !sender.url?.startsWith(`chrome-extension://${chrome.runtime.id}/`)) return;
   if (msg.sc === 'session-pause') { const s = sessions.get(msg.id); if (s) { s.stopped = !!msg.pause; pushStatus(); } reply(true); return; }
+  if (msg.sc === 'session-close') {
+    const s = sessions.get(msg.id);
+    if (!s || s.id === 'panel') { reply(false); return; }                  // the built-in agent works on the user's own tabs
+    closeTabs(s).then(() => reply(true), () => reply(false));
+    return true;
+  }
   statusSnapshot().then(reply);
   return true;
 });
