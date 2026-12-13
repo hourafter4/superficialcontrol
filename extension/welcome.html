@@ -6,41 +6,41 @@
 <title>Welcome to Superficial Control</title>
 <link rel="stylesheet" href="sidepanel.css">
 <style>
-  body { display: block; height: auto; min-height: 100%; font-size: 14px; }
-  .wrap { max-width: 680px; margin: 0 auto; padding: 56px 24px 64px; display: grid; gap: 28px; }
-  .top { display: grid; gap: 10px; }
-  .eyebrow { font: 400 11px/1.2 var(--mono); letter-spacing: .14em; text-transform: uppercase; color: var(--accent); }
-  h1 { margin: 0; font: 600 30px/1.15 var(--sans); letter-spacing: -.02em; }
-  h2 { margin: 0; font: 600 17px/1.3 var(--sans); }
-  p { margin: 0; color: var(--muted); line-height: 1.6; }
-  .step { display: grid; gap: 12px; padding: 22px; background: var(--card); border: 1px solid var(--line); border-radius: var(--r); }
-  .num { font: 500 11px/1 var(--mono); color: var(--faint); letter-spacing: .12em; }
-  .cmd { display: flex; gap: 8px; align-items: stretch; }
-  .cmd code { flex: 1; display: block; padding: 12px 14px; background: var(--code); border: 1px solid var(--line); border-radius: var(--r-sm);
-    font: 400 12.5px/1.6 var(--mono); color: var(--fg); word-break: break-all; user-select: all; }
-  .status { display: flex; gap: 9px; align-items: center; font-size: 13px; color: var(--muted); }
-  .status .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--faint); flex: none; }
-  .status.on { color: var(--fg); }
-  .status.on .dot { background: var(--ok); box-shadow: 0 0 0 4px rgba(34, 197, 94, .15); }
+  body { display: block; height: auto; min-height: 100%; }
+  .wrap { max-width: 600px; margin: 0 auto; padding: 56px 24px 64px; display: grid; gap: 24px; }
+  .top { display: grid; gap: 12px; }
+  .brandline { display: flex; align-items: center; gap: 8px; color: var(--text-secondary); }
+  h1 { margin: 0; font: 600 24px/1.2 var(--sans); letter-spacing: -.01em; }
+  h2 { margin: 0; font: 600 15px/1.3 var(--sans); }
+  p { margin: 0; color: var(--text-secondary); line-height: 1.6; }
+  .step { display: grid; gap: 12px; padding: 20px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-card); }
+  .num { font-size: 12px; font-weight: 500; color: var(--text-muted); }
+  .cmd { display: flex; gap: 8px; align-items: center; }
+  .cmd code { flex: 1; display: block; padding: 12px 14px; background: var(--bg); border: 1px solid var(--border); border-radius: var(--r-ctl);
+    font: 400 12px/1.6 var(--mono); color: var(--text); word-break: break-all; user-select: all; }
+  .status { display: flex; gap: 8px; align-items: center; color: var(--text-secondary); }
+  .status .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--text-muted); flex: none; }
+  .status.on { color: var(--text); }
+  .status.on .dot { background: var(--ok); }
   .status:not(.on) .dot { animation: pulse 1.6s ease-in-out infinite; }
-  @keyframes pulse { 50% { opacity: .35; } }
-  .try code { font: 400 12.5px/1.6 var(--mono); background: var(--code); padding: 2px 6px; border-radius: 6px; color: var(--fg); }
-  a { color: var(--accent); text-decoration: none; }
-  a:hover { text-decoration: underline; }
-  .links { display: flex; gap: 18px; font-size: 13px; }
-  small { color: var(--faint); font-size: 12px; line-height: 1.6; }
+  .try code { font-size: 12px; color: var(--text); }
+  .links { display: flex; gap: 20px; }
+  small { color: var(--text-secondary); font-size: 12px; line-height: 1.6; }
 </style>
 </head>
 <body>
 <div class="wrap">
   <div class="top">
-    <div class="eyebrow">Superficial Control · by LYSIU</div>
+    <div class="brandline">
+      <svg class="mark" viewBox="0 0 16 16" aria-hidden="true"><rect x="1" y="1" width="14" height="14" rx="3.1" fill="#18181b" stroke="#8958FE" stroke-width="2"/><path fill="#ffffff" stroke="#ffffff" stroke-width=".6" stroke-linejoin="round" d="M4.6 3.9 L7.5 11.9 L8.6 8.6 L11.9 7.5 Z"/></svg>
+      Superficial Control · by LYSIU
+    </div>
     <h1>Let your coding agents use this browser</h1>
     <p>Claude Code, Codex, Cursor and other agents can open pages, click, type and fill forms here, in your signed-in browser, while you watch. One command connects them.</p>
   </div>
 
   <section class="step">
-    <span class="num">STEP 1</span>
+    <span class="num">Step 1</span>
     <h2>Run the setup in a terminal</h2>
     <p>It installs the small local bridge and adds the browser tools to every agent it finds on this computer: <span id="harnesses"></span>. Run it from a folder the bridge can stay in. It needs <a href="https://nodejs.org" target="_blank" rel="noopener">Node.js</a> 22+ and git.</p>
     <div class="cmd"><code id="cmd"></code><button id="copy" class="primary">Copy</button></div>
@@ -49,14 +49,14 @@
   </section>
 
   <section class="step try">
-    <span class="num">STEP 2</span>
+    <span class="num">Step 2</span>
     <h2>Ask your agent</h2>
     <p>Restart the agent so it picks up the new tools, then try: <code>Use the sc browser tools to open example.com and tell me the headline.</code></p>
     <p>The first time an agent uses a site, a small window asks you to allow it. Its tabs get their own coloured group, and you see its cursor on the page.</p>
   </section>
 
   <section class="step">
-    <span class="num">OPTIONAL</span>
+    <span class="num">Optional</span>
     <h2>Or use the built-in agent</h2>
     <p>Click the Superficial Control icon in the toolbar to open the side panel, then add a key for any OpenAI-compatible model (OpenRouter, Groq, Gemini, Ollama…) or Anthropic. No setup command needed for this.</p>
   </section>
