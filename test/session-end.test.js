@@ -283,6 +283,44 @@ test('a tab the user goes to while the session is being wrapped up stays, even i
   await sw.evaluate(ids => chrome.tabs.remove(ids), [a, b]);
 });
 
+// Chrome brings a tab that a page opened to the front for a moment, and the extension puts the user back where they were. That is not the user going there.
+const popup = async (A, opener, what) => {
+  const tree = text(await A.call('read_page', { tabId: opener, full: true }));
+  const r = text(await A.call('computer', { tabId: opener, action: 'left_click', ref: tree.match(new RegExp(`(?:link|button) "${what}" \\[(ref_\\d+)\\]`))[1] }));
+  return Number((r.match(/opened a new tab \(tabId=(\d+)\)/) ?? assert.fail(`no new tab after clicking "${what}": ${r}`))[1]);
+};
+const onUserTab = () => until(async () => /i=User/.test((await state()).tabs.find(t => t.active)?.url), 'the user to be back on their own tab');
+
+test('a tab that a page opened closes with the session when the user never went to it: a link, and window.open', async () => {
+  const A = agent('Wrap Pop'), over = await marker('Wrap Pop Clock');
+  await A.call('navigate', { url: `${base}/popups.html?pop` });
+  const [page] = await tabIds(A);
+  await popup(A, page, 'Open a link tab');
+  await popup(A, page, 'Open a window');
+  await onUserTab();
+  const mine = await tabIds(A);
+  assert.equal(mine.length, 3, 'the agent\'s tab and the two it opened');
+  A.close();
+  await over();
+  await gone(...mine);
+});
+
+test('a tab that a page opened stays when the user goes to it later', async () => {
+  const A = agent('Wrap Pop Later'), over = await marker('Wrap Pop Later Clock');
+  await A.call('navigate', { url: `${base}/popups.html?later` });
+  const [page] = await tabIds(A);
+  const link = await popup(A, page, 'Open a link tab');
+  await onUserTab();
+  await sleep(1300);                                   // the user, not Chrome
+  await activate(link);
+  await user.bringToFront();
+  A.close();
+  await over();
+  await gone(page);
+  assert.equal((await tab(link)).groupId, -1, 'the tab the user went to is ungrouped, and stays');
+  await sw.evaluate(id => chrome.tabs.remove(id), link);
+});
+
 // Last: it kills the host this browser started, and Chrome starts another.
 test('when the bridge goes, the sessions that came through it end; a named one (the CLI\'s) is still there when it reconnects', async () => {
   const A = agent('Wrap Ten'), N = agent('Wrap Cli', 'wrap-cli');

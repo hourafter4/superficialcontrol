@@ -18,7 +18,7 @@ function session(id, label) {
     const [color, groupColor] = COLORS[colorIdx++ % COLORS.length];
     s = { id, label: clean(label, 40) || id, color, groupColor, tabs: new Set(), tabId: null, who: {}, said: {}, title: '',
       busy: 0, actions: 0, activity: '', activityAt: 0, error: null, stopped: false, since: Date.now(),
-      opened: new Set(), kept: new Set(), named: '', collapsed: false,   // see "the end of a session"
+      opened: new Set(), pageOpened: new Map(), kept: new Set(), named: '', collapsed: false,   // see "the end of a session"
       onActivity: pushStatus };   // tools.js calls it when `activity` changes
     sessions.set(id, s);
   }
@@ -55,12 +55,14 @@ chrome.tabs.query({ active: true }).then(ts => { for (const t of ts) if (!fronts
 chrome.tabs.onActivated.addListener(({ tabId, windowId }) => fronts.set(windowId, { cur: tabId, prev: fronts.get(windowId)?.cur ?? null }));
 
 chrome.tabs.onCreated.addListener(async tab => {
+  const born = Date.now();
   const f = fronts.get(tab.windowId);
   const before = f?.cur === tab.id ? f.prev : f?.cur;   // the tab the user was on when this one appeared
   const opener = await pageOpener(tab.pendingUrl || tab.url);
   const s = opener != null && [...sessions.values()].find(x => x.tabs.has(opener));
   if (s) {                                               // else opened by the user or another program: not ours
     s.opened.add(tab.id);
+    s.pageOpened.set(tab.id, born);                        // Chrome brings it to the front for a moment: that is not the user going there (see onActivated)
     await adopt(s, tab.id);
     (s.linked ??= new Set()).add(tab.id);
     // Chrome brings the new tab to the front. If the user wasn't watching the agent's tab, put them back where they were.
@@ -90,7 +92,7 @@ chrome.tabs.onRemoved.addListener(tabId => {
   let ours = false;
   for (const s of sessions.values()) {
     if (s.tabs.delete(tabId)) ours = true;
-    s.opened.delete(tabId); s.kept.delete(tabId);
+    s.opened.delete(tabId); s.pageOpened.delete(tabId); s.kept.delete(tabId);
     if (s.tabId === tabId) s.tabId = [...s.tabs].pop() ?? null;
   }
   if (ours) pushStatus();
@@ -406,7 +408,10 @@ const IDLE_MS = 10 * 60 * 1000;      // a model's turn or a test run between two
 // Sessions whose tabs are being looked at one by one (see tidy): a tab the user goes to meanwhile is theirs even if they have left it again by the
 // time its turn comes.
 const winding = new Set();
-chrome.tabs.onActivated.addListener(({ tabId }) => { for (const s of [...sessions.values(), ...winding]) if (s.tabs.has(tabId)) s.kept.add(tabId); });
+// Going to a tab is the user's doing, with one exception: a tab that a page of the agent's has just opened, which Chrome brings to the front for a moment
+// (the extension then puts the user back where they were). Only a visit more than a second after it opened counts for such a tab.
+const byChrome = (s, tabId) => Date.now() - (s.pageOpened.get(tabId) ?? -Infinity) < 1000;
+chrome.tabs.onActivated.addListener(({ tabId }) => { for (const s of [...sessions.values(), ...winding]) if (s.tabs.has(tabId) && !byChrome(s, tabId)) s.kept.add(tabId); });
 
 // May this tab be closed? Only if all of this is true, read from the browser now: the agent opened it (or a page of the agent's did); it is still in
 // the agent's group, and the group still has the name and colour the extension gave it (whoever renamed or recoloured it has taken all of it); it is
