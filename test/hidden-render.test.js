@@ -14,11 +14,11 @@ process.env.SC_HOME = SC_HOME;
 const { launchRaw } = await import('./raw.js');
 const { serve } = await import('./server.js');
 const { BrowserClient } = await import('../bridge/client.js');
+const shots = await import('./shots.js');
 
 let raw, srv, base, A;
 const sleep = ms => new Promise(r => setTimeout(r, ms));
-const text = c => c.filter(x => x.type === 'text').map(x => x.text).join('\n');
-const image = c => c.find(x => x.type === 'image');
+const { text, image, claimed, near } = shots;
 const ref = (tree, re) => tree.split('\n').find(l => re.test(l))?.match(/\[(ref_\d+)\]/)?.[1] ?? assert.fail(`no line matching ${re} in:\n${tree}`);
 const timed = async p => { const t0 = performance.now(); const r = await p; return [r, performance.now() - t0]; };
 async function until(probe, what, ms = 4000) {
@@ -30,26 +30,7 @@ async function until(probe, what, ms = 4000) {
     await sleep(50);
   }
 }
-// The pixel size of a JPEG, from its header.
-function jpegSize(b64) {
-  const b = Buffer.from(b64, 'base64');
-  for (let i = 2; i < b.length;) {
-    if (b[i] !== 0xff) { i++; continue; }
-    if (b[i + 1] >= 0xc0 && b[i + 1] <= 0xc3) return { w: b.readUInt16BE(i + 7), h: b.readUInt16BE(i + 5) };
-    i += 2 + b.readUInt16BE(i + 2);
-  }
-}
-// The colours of a screenshot at points given in CSS pixels, read in the first tab of the browser (a page can decode a JPEG).
-const colors = (shot, points, cssWidth) => raw.page('about:blank', `(async () => {
-  const img = new Image(); img.src = 'data:image/jpeg;base64,${image(shot).data}'; await img.decode();
-  const c = document.createElement('canvas'); c.width = img.width; c.height = img.height;
-  const x = c.getContext('2d'); x.drawImage(img, 0, 0);
-  const k = img.width / ${cssWidth};
-  return JSON.stringify(${JSON.stringify(points)}.map(([px, py]) => Array.from(x.getImageData(Math.round(px * k), Math.round(py * k), 1, 1).data.slice(0, 3))));
-})()`).then(JSON.parse);
-const claimed = shot => text(shot).match(/Screenshot (\d+)x(\d+)/).slice(1).map(Number);
-// Is a colour near another (JPEG moves it a little)?
-const near = (rgb, want) => Math.max(...rgb.map((v, i) => Math.abs(v - want[i]))) < 70;
+const colors = (shot, points, cssWidth) => shots.colors(raw, shot, points, cssWidth);
 const GREEN = [40, 170, 40], GREY = [187, 187, 187];       // the image that has loaded, and the box it is in until it has
 const visibility = part => raw.page(part, 'document.visibilityState');
 const tabs = () => raw.worker(`chrome.tabs.query({}).then(ts => JSON.stringify(ts.map(t => ({ id: t.id, url: t.url, active: t.active }))))`).then(JSON.parse);
@@ -63,16 +44,7 @@ before(async () => {
 });
 after(async () => { A?.close(); await raw?.close(); srv?.close(); });
 
-// A screenshot of corners.html: each corner has its colour, and the points where a picture tiled 2x2 would show a seam are the grey of the page.
-async function assertWholeViewport(shot) {
-  const [w, h] = claimed(shot);
-  const { w: iw, h: ih } = jpegSize(image(shot).data);
-  assert.ok(Math.abs(iw - w) <= 1 && Math.abs(ih - h) <= 1, `the reply says ${w}x${h} (CSS pixels, to use as coordinates) and the image is ${iw}x${ih}`);
-  const at = [[20, 20], [w - 20, 20], [20, h - 20], [w - 20, h - 20], [w / 2 + 30, 20], [20, h / 2 + 30], [w / 2 + 30, h / 2 + 30]];
-  const [tl, tr, bl, br, ...seams] = await colors(shot, at, w);
-  assert.ok(near(tl, [204, 0, 0]) && near(tr, [0, 136, 0]) && near(bl, [0, 0, 204]) && near(br, [238, 136, 0]), `the corners are ${[tl, tr, bl, br].join(' | ')}`);
-  for (const c of seams) assert.ok(near(c, [238, 238, 238]), `inside the picture, away from the corners, ${c} is not the page`);
-}
+const assertWholeViewport = shot => shots.assertWholeViewport(raw, shot);
 
 test('on a 2x display a screenshot is as big as it says: one pixel per CSS pixel, the whole viewport, once', async () => {
   await A.call('navigate', { url: `${base}/corners.html` });
@@ -126,6 +98,25 @@ const stuck = () => new Promise(r => { const s = http.createServer(() => {}); s.
 const stuckPage = (s, size) => `${base}/slow-image.html?${size}&src=${encodeURIComponent(`http://127.0.0.1:${s.address().port}/never.png`)}`;
 const FAST = 450;       // ms: a screenshot is about 150 here, a picture's patience is 500 and the whole wait 1500
 
+test('a picture that is not the size the reply says is taken again from the metrics as they are then', async () => {
+  await A.call('navigate', { url: `${base}/corners.html?retake` });
+  // The first reading of the metrics is wrong, as one that came a moment before the page was told its size would be: the page seems a half wider than it is.
+  await raw.worker(`(() => {
+    globalThis.realSend = chrome.debugger.sendCommand;
+    globalThis.captures = 0; let lied = false;
+    chrome.debugger.sendCommand = async (target, method, params) => {
+      const r = await globalThis.realSend.call(chrome.debugger, target, method, params);
+      if (method === 'Page.captureScreenshot') globalThis.captures++;
+      if (method === 'Page.getLayoutMetrics' && !lied) { lied = true; r.cssLayoutViewport = { ...r.cssLayoutViewport, clientWidth: r.cssLayoutViewport.clientWidth * 1.5 }; }
+      return r;
+    };
+  })()`);
+  try {
+    await assertWholeViewport(await A.call('computer', { action: 'screenshot' }));
+    assert.equal(await raw.worker('globalThis.captures'), 2, 'the first picture was the wrong size and was taken again');
+  } finally { await raw.worker(`chrome.debugger.sendCommand = globalThis.realSend`); }          // (back to the browser's own)
+});
+
 test('a screenshot of a tab in front does not wait for pictures at all', async () => {
   const s = await stuck(), user = await front();
   try {
@@ -169,7 +160,7 @@ test('a click that starts a transition returns when it has ended, and the screen
   const next = ref(nav, /button "Next slide"/);
   const [out, ms] = await timed(A.call('computer', { action: 'left_click', ref: next }));
   assert.ok(ms < 1400, `the click took ${Math.round(ms)} ms (the page has a 600 ms transition)`);
-  assert.match(text(out), /Slide 2/, 'the page says it has arrived: its transitionend has run');
+  assert.match(text(out), /Slide 2/, `the page says it has arrived: its transitionend has run (the reply was: ${text(out).slice(0, 300)})`);
   const shot = await A.call('computer', { action: 'screenshot' });
   const [w] = claimed(shot);
   const view = JSON.parse(await raw.page('slider.html', `JSON.stringify(view.getBoundingClientRect())`));

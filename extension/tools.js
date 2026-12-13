@@ -159,7 +159,7 @@ async function attach(tabId) {
   await chrome.debugger.attach({ tabId }, '1.3');
   await cdp(tabId, 'Page.enable');
   const { frameTree } = await cdp(tabId, 'Page.getFrameTree');
-  const st = { mainFrame: frameTree.frame.id, loading: false, waiters: [] };
+  const st = { mainFrame: frameTree.frame.id, loading: false, waiters: [], at: Date.now() };       // (at: the debugging bar comes with the debugger, see screenshot())
   attached.set(tabId, st);
   return st;
 }
@@ -474,6 +474,22 @@ async function scrollToText(tabId, text, loc, up) {
   }
 }
 
+// The pixel size of a JPEG, from its header (which is in the first few kilobytes, before the picture's data).
+function jpegSize(b64) {
+  const b = Uint8Array.from(atob(b64.slice(0, 32768)), c => c.charCodeAt(0));
+  for (let i = 2; i + 9 < b.length;) {
+    if (b[i] !== 0xff) { i++; continue; }
+    if (b[i + 1] >= 0xc0 && b[i + 1] <= 0xc3) return { w: (b[i + 7] << 8) | b[i + 8], h: (b[i + 5] << 8) | b[i + 6] };
+    i += 2 + ((b[i + 2] << 8) | b[i + 3]);
+  }
+  return null;
+}
+
+// Chrome's "started debugging this browser" bar comes with the debugger and takes some 60 px off the tab, growing for about 1.5 s. What is drawn shrinks a
+// frame ahead of what the page is told, so for that long the page's idea of its height is a few pixels more than there is, a clip made from it runs past the
+// drawn part, and at one image pixel per CSS pixel Chrome wraps the picture around (the bottom strip is the top of the page again; 5 of 16 first screenshots
+// of a tab in front, at scale 1; at scale 2 or another zoom the picture is taken afresh and nothing wraps). So then the viewport is asked for as it is drawn.
+const BAR_MS = 2000;
 // How long a screenshot of a tab that is not in front lets the page finish what it is doing first (lazy images on their way, a transition under way).
 const SETTLE = 1500;
 async function screenshot(tabId) {
@@ -483,18 +499,27 @@ async function screenshot(tabId) {
   if (awake.get(tabId)?.ready) await withTimeout(call(tabId, 'settled', [SETTLE]).catch(() => {}), SETTLE + 300);
   await ov(tabId, 'visible', [false]);
   try {
-    const m = await inPage(tabId, 'Page.getLayoutMetrics', {}, left());
-    const vv = m.cssVisualViewport;
-    // The clip is in the browser's own units, which are the CSS pixels times the page zoom (125% at 1.25), and the image comes out `scale` times as many pixels
-    // as the clip has, times the display's scale factor (2 on a Retina display). One image pixel per CSS pixel, as the reply says, is scale 1 / devicePixelRatio
-    // (the zoom times the display's factor, which the metrics give in the device pixels of the layout viewport). At zoom 1 on a 1x display all of it is 1.
-    const zoom = m.visualViewport?.zoom > 0 ? m.visualViewport.zoom : 1;
-    const dpr = m.layoutViewport?.clientWidth / m.cssLayoutViewport?.clientWidth;
-    const { data } = await inPage(tabId, 'Page.captureScreenshot', {
-      format: 'jpeg', quality: 60,
-      clip: { x: vv.pageX * zoom, y: vv.pageY * zoom, width: vv.clientWidth * zoom, height: vv.clientHeight * zoom, scale: dpr > 0 && Number.isFinite(dpr) ? 1 / dpr : 1 },
-    }, left());
-    return { data, mimeType: 'image/jpeg', width: Math.round(vv.clientWidth), height: Math.round(vv.clientHeight) };
+    // One try: the metrics, and the picture taken from them.
+    const shoot = async () => {
+      const m = await inPage(tabId, 'Page.getLayoutMetrics', {}, left());
+      const vv = m.cssVisualViewport;
+      // The clip is in the browser's own units, which are the CSS pixels times the page zoom (125% at 1.25), and the image comes out `scale` times as many pixels
+      // as the clip has, times the display's scale factor (2 on a Retina display). One image pixel per CSS pixel, as the reply says, is scale 1 / devicePixelRatio
+      // (the zoom times the display's factor, which the metrics give in the device pixels of the layout viewport). At zoom 1 on a 1x display all of it is 1.
+      const zoom = m.visualViewport?.zoom > 0 ? m.visualViewport.zoom : 1;
+      const dpr = m.layoutViewport?.clientWidth / m.cssLayoutViewport?.clientWidth;
+      const flat = Date.now() - (attached.get(tabId)?.at ?? 0) < BAR_MS && Math.abs(dpr - 1) < 1e-6 && Math.abs((m.visualViewport?.scale ?? 1) - 1) < 1e-6;
+      const { data } = await inPage(tabId, 'Page.captureScreenshot', {
+        format: 'jpeg', quality: 60,
+        ...(flat ? {} : { clip: { x: vv.pageX * zoom, y: vv.pageY * zoom, width: vv.clientWidth * zoom, height: vv.clientHeight * zoom, scale: dpr > 0 && Number.isFinite(dpr) ? 1 / dpr : 1 } }),
+      }, left());
+      const size = jpegSize(data);
+      return { data, size, says: flat && size ? { w: size.w, h: size.h } : { w: Math.round(vv.clientWidth), h: Math.round(vv.clientHeight) } };
+    };
+    let got = await shoot();
+    // A picture that is not the size the reply says was made from metrics that had changed or were not right: they are read again, and it is taken once more.
+    if (got.size && (Math.abs(got.size.w - got.says.w) > 1 || Math.abs(got.size.h - got.says.h) > 1)) got = await shoot();
+    return { data: got.data, mimeType: 'image/jpeg', width: got.says.w, height: got.says.h };
   } finally {
     await ov(tabId, 'visible', [true]);
   }
