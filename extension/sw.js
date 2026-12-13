@@ -62,7 +62,9 @@ chrome.tabs.onCreated.addListener(async tab => {
   const s = opener != null && [...sessions.values()].find(x => x.tabs.has(opener));
   if (s) {                                               // else opened by the user or another program: not ours
     s.opened.add(tab.id);
-    s.pageOpened.set(tab.id, born);                        // Chrome brings it to the front for a moment: that is not the user going there (see onActivated)
+    // Where the user is put back (below), Chrome brought the tab to the front for a moment: that is not the user going there (see onActivated). Where they were
+    // on the opener, watching, the tab opens in front of them as any link does and nothing puts them back: that is a visit.
+    if (before != null && before !== opener) s.pageOpened.set(tab.id, born);
     await adopt(s, tab.id);
     persist();
     (s.linked ??= new Set()).add(tab.id);

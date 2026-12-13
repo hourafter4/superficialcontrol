@@ -321,6 +321,22 @@ test('a tab that a page opened stays when the user goes to it later', async () =
   await sw.evaluate(id => chrome.tabs.remove(id), link);
 });
 
+// Where the user was watching the agent's tab, a tab its page opens comes to the front as any link does, and nothing puts the user back: they have been there.
+test('a tab that opened in front of a user who was watching the agent\'s tab is one they have been to: it stays when they leave it', async () => {
+  const A = agent('Wrap Pop Watch'), over = await marker('Wrap Pop Watch Clock');
+  await A.call('navigate', { url: `${base}/popups.html?watch`, foreground: true });        // the user is on the agent's tab
+  const [page] = await tabIds(A);
+  const link = await popup(A, page, 'Open a link tab');
+  assert.equal((await tab(link)).active, true, 'the new tab is in front of them');
+  await sleep(300);                                    // they read it ...
+  await user.bringToFront();                           // ... and go back to their own
+  A.close();
+  await over();
+  assert.ok(await tab(link), 'the tab they watched open is still there');
+  assert.equal((await tab(link)).groupId, -1, 'and it is ungrouped, theirs');
+  await sw.evaluate(ids => chrome.tabs.remove(ids), [page, link]);
+});
+
 // Chrome stops a service worker now and then, and the sessions of the one that goes are gone with it: the host, and with it every client's connection,
 // is the worker's own. What those sessions opened is still in the browser, so the next worker finds it where the last one wrote it down
 // (chrome.storage.session) and cleans up by the same rules. A named session (the CLI's) is not over: its client comes back by name.
