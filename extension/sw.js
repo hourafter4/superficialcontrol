@@ -437,14 +437,14 @@ const toContent = r => typeof r === 'string'
 // Everything else is left to the user, ungrouped: closing a tab loses the page the user may be in, so when in doubt it stays.
 const IDLE_MS = 10 * 60 * 1000;      // a model's turn or a test run between two browser calls is a minute or three; ten is a task that has been left
 
-// Sessions whose tabs are being looked at one by one (see tidy): a tab the user goes to meanwhile is theirs even if they have left it again by the
-// time its turn comes.
-const winding = new Set();
+// Sessions whose tabs are being looked at one by one (see tidy), and how many cleanups of each are running (the Close tabs button can overlap the end of the
+// session): a tab the user goes to meanwhile is theirs even if they have left it again by the time its turn comes.
+const winding = new Map();
 // Going to a tab is the user's doing, with one exception: a tab that a page of the agent's has just opened, which Chrome brings to the front for a moment
 // (the extension then puts the user back where they were). Only a visit more than a second after it opened counts for such a tab.
 const byChrome = (s, tabId) => Date.now() - (s.pageOpened.get(tabId) ?? -Infinity) < 1000;
 chrome.tabs.onActivated.addListener(({ tabId }) => {
-  for (const s of [...sessions.values(), ...winding]) if (s.tabs.has(tabId) && !byChrome(s, tabId) && !s.kept.has(tabId)) { s.kept.add(tabId); persist(); }
+  for (const s of [...sessions.values(), ...winding.keys()]) if (s.tabs.has(tabId) && !byChrome(s, tabId) && !s.kept.has(tabId)) { s.kept.add(tabId); persist(); }
 });
 
 // Has the user made this tab theirs? They are on it, or have been to it, or selected it, or pinned it, or made the group it is in their own (renamed or
@@ -474,7 +474,7 @@ function disown(s, id) {
 // The session's tabs, one at a time, each read again just before it is closed: what is closable goes, the rest stays (see leave). live: the session goes
 // on (the Close tabs button): a tab where the agent waits for the user is left as it is, and what stays is no longer the agent's.
 async function tidy(s, live = false) {
-  winding.add(s);
+  winding.set(s, (winding.get(s) ?? 0) + 1);
   try {
     for (const id of [...s.tabs]) {
       if (live && asks.has(id)) continue;
@@ -485,7 +485,7 @@ async function tidy(s, live = false) {
       await leave(s, t, g);
       if (live) disown(s, id);
     }
-  } finally { winding.delete(s); }
+  } finally { const running = winding.get(s) - 1; if (running) winding.set(s, running); else winding.delete(s); }
 }
 
 async function wrapUp(s) {
