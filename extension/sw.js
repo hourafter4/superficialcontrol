@@ -284,12 +284,12 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   if (msg.sc === 'perm' && ['session', 'always', 'deny'].includes(msg.choice)) answer(p, msg.choice);
 });
 
-// A tab that closes while a call is working on it (the user closed it, or pressed Close tabs) fails the call with the browser's own text, "No tab with id:
-// 41157742". Say what happened instead (and only when the tab is gone: a debugger the user cancelled on a tab that is still there says the same).
-async function closedUnder(e) {
-  const id = Number(/(?:No tab with id|Debugger is not attached to the tab with id): (\d+)/.exec(e?.message)?.[1]);
-  if (!id || await chrome.tabs.get(id).then(() => true, () => false)) return e;
-  return new Error(`tab ${id} was closed while this call was running (the user closed it, or pressed Close tabs); tabs_context lists the tabs you have`);
+// A tab that closes while a call is working on it (the user closed it, or pressed Close tabs) fails the call with whatever the browser says at that moment:
+// "No tab with id: 41157742", "Frame with ID 0 was removed.", "No tab with given id 41157742.", "Detached while handling command.". Say what happened instead:
+// the tab was the session's when the call began, and is gone now. (A debugger the user cancelled on a tab that is still there keeps its own text.)
+async function closedUnder(e, tab) {
+  if (tab == null || await chrome.tabs.get(tab).then(() => true, () => false)) return e;
+  return new Error(`tab ${tab} was closed while this call was running; tabs_context lists the tabs you have`);
 }
 
 async function dispatch(s, name, args = {}) {
@@ -299,12 +299,13 @@ async function dispatch(s, name, args = {}) {
   if (name === 'navigate' || name === 'tabs_create') learn(s.said, { task: args.task, model: args.model });
   retitle(s);
   pushStatus();
+  const working = s.tabs.has(args.tabId ?? s.tabId) ? args.tabId ?? s.tabId : null;       // the tab this call is about, if the session has it
   try {
     const r = await dispatchTool(s, name, args);
     s.error = null;
     return r;
   } catch (e) {
-    const said = await closedUnder(e);
+    const said = await closedUnder(e, working);
     s.error = said.message;
     throw said;
   } finally {

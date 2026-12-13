@@ -442,6 +442,27 @@ test('a call that is working on a tab when Close tabs closes it fails with a sen
   await gone(t);
 });
 
+// What the browser says of a tab that closed under a call depends on the moment it closed: "No tab with id: N", "Frame with ID 0 was removed.", "No tab with
+// given id N.", "Detached while handling command." (all four seen, from closing a tab at random moments of nine kinds of call). The call says what happened.
+test('a call whose tab closed under it says so, whatever words the browser used', async () => {
+  const A = agent('Wrap Midwords');
+  await A.call('navigate', { url: `${base}/form.html?midwords` });
+  const [t] = await tabIds(A);
+  await sw.evaluate(() => {                            // the page call of read_page: the tab goes, and the browser says what it said of a script that was in it
+    globalThis.realExec = chrome.scripting.executeScript;
+    chrome.scripting.executeScript = async o => {
+      if (o.args?.[0] !== 'readPage') return globalThis.realExec.call(chrome.scripting, o);
+      await chrome.tabs.remove(o.target.tabId);
+      throw new Error('Frame with ID 0 was removed.');
+    };
+  });
+  try {
+    const said = await A.call('read_page', { tabId: t, full: true }).then(() => 'it returned', e => e.message);
+    assert.match(said, new RegExp(`^tab ${t} was closed while this call was running`), said);
+  } finally { await sw.evaluate(() => { chrome.scripting.executeScript = globalThis.realExec; }); }
+  await gone(t);
+});
+
 // A tab the agent has just made is, for a second, one that "appeared" and might be nobody's: a tab that is in an agent's group and in no session is put out of it.
 // Close tabs makes the tabs of a session nobody's, so a tab it let go of in that second was put out of the group the user had named.
 test('Close tabs just after a tab was made leaves it in the group the user renamed', async () => {
