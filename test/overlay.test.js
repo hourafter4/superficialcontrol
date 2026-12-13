@@ -155,8 +155,9 @@ test('the ask card is a neutral surface in the user\'s colour scheme with a 3 px
   const SHADOW = 'rgba(0, 0, 0, 0.12) 0px 1px 2px 0px, rgba(0, 0, 0, 0.16) 0px 8px 24px 0px';          // the one elevation
   for (const [scheme, surface, ink] of [['light', 'rgb(246, 246, 247)', 'rgb(24, 24, 27)'], ['dark', 'rgb(30, 30, 33)', 'rgb(244, 244, 245)']]) {
     await page.emulateMedia({ colorScheme: scheme });
-    const got = await inOverlay(page, sh => {
+    const got = await inOverlay(page, async sh => {
       window.__sc.overlay.ask('Claude Code', 'Sign in', '#2F6FEB');
+      await new Promise(r => setTimeout(r, 300));                      // its entrance, and the colour change if the scheme just flipped, have settled
       const ask = getComputedStyle(sh.querySelector('.ask')), edge = getComputedStyle(sh.querySelector('.ask'), '::before');
       return { surface: ask.backgroundColor, radius: ask.borderTopLeftRadius, shadow: ask.boxShadow, edge: [edge.backgroundColor, edge.width],
         primary: getComputedStyle(sh.querySelector('.go')).backgroundColor, title: sh.querySelector('.who').textContent, waiting: sh.querySelector('.root').classList.contains('waiting') };

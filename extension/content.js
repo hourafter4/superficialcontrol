@@ -761,12 +761,12 @@
         animation:rip .45s var(--ease) forwards}
       @keyframes rip{from{transform:scale(.4);opacity:1}to{transform:scale(3.2);opacity:0}}
       .pill{position:fixed;left:50%;bottom:16px;transform:translateX(-50%) translateY(8px);opacity:0;
-        background:#18181b;color:#f4f4f5;font:500 12px/1.2 var(--sans);padding:7px 12px;border-radius:999px;box-shadow:var(--shadow);
+        background:#18181b;color:#f4f4f5;font:500 12px/1.2 var(--sans);padding:8px 12px;border-radius:999px;box-shadow:var(--shadow);
         max-width:70vw;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;transition:opacity .2s var(--ease),transform .2s var(--ease);display:flex;gap:8px;align-items:center}
       .on .pill{opacity:1;transform:translateX(-50%)}
       .dot{width:8px;height:8px;border-radius:50%;background:var(--c);flex:none}
       .ask{position:fixed;bottom:56px;right:16px;width:min(360px,calc(100vw - 32px));pointer-events:auto;overflow:hidden;
-        background:var(--surface);color:var(--text);border:1px solid var(--border);border-radius:12px;padding:14px 16px 14px 19px;
+        background:var(--surface);color:var(--text);border:1px solid var(--border);border-radius:12px;padding:16px 16px 16px 20px;
         font:13px/1.5 var(--sans);box-shadow:var(--shadow);display:none}
       .ask::before{content:"";position:absolute;left:0;top:0;bottom:0;width:3px;background:var(--c)}
       .ask.on{display:block;animation:pop .2s var(--ease)}
@@ -774,7 +774,7 @@
       .ask .who{font:600 15px/1.3 var(--sans)}
       .ask .why{margin:4px 0 12px;color:var(--text-secondary)}
       .ask .row{display:flex;gap:8px;justify-content:flex-end}
-      .ask button{font:500 13px/1.2 var(--sans);border-radius:8px;padding:7px 12px;cursor:pointer;border:1px solid var(--border-strong);background:var(--bg);color:var(--text);
+      .ask button{font:500 13px/1.2 var(--sans);border-radius:8px;padding:8px 12px;cursor:pointer;border:1px solid var(--border-strong);background:var(--bg);color:var(--text);
         transition:background-color .15s var(--ease),transform .15s var(--ease)}
       .ask button:hover{background:var(--raised)}
       .ask button:active{transform:scale(.98)}
