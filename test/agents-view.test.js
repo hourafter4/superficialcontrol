@@ -175,7 +175,7 @@ test('Pause and Resume read Pausing… / Resuming… and stay disabled until the
     assert.equal(await pause.innerText(), 'Pausing…');
     assert.ok(await pause.isDisabled(), 'disabled while pausing');
     await until(async () => (await pause.innerText()) === 'Resume' && !(await pause.isDisabled()), 'Resume to be enabled');
-    assert.equal(await c.locator('.badge').innerText(), 'PAUSED');
+    assert.equal(await c.locator('.badge').innerText(), 'Paused');
     assert.ok(await pause.evaluate(el => el === document.activeElement), 'keyboard focus is back on the button');
     assert.ok(await pause.evaluate(el => el.matches(':focus-visible')), 'and so is its focus ring, for a keyboard user');
 
@@ -183,7 +183,7 @@ test('Pause and Resume read Pausing… / Resuming… and stay disabled until the
     assert.equal(await pause.innerText(), 'Resuming…');
     assert.ok(await pause.isDisabled(), 'disabled while resuming');
     await until(async () => (await pause.innerText()) === 'Pause' && !(await pause.isDisabled()), 'Pause to be enabled');
-    assert.equal(await c.locator('.badge').innerText(), 'IDLE');
+    assert.equal(await c.locator('.badge').innerText(), 'Idle');
     await S.call('read_page', {});                                   // the agent can work again
 
     // The pause request is lost: after 2 s the button is back, showing the state that is real.
@@ -198,7 +198,7 @@ test('Pause and Resume read Pausing… / Resuming… and stay disabled until the
     assert.ok(ms >= 1800 && ms < 4000, `re-enabled after ${ms} ms`);
     assert.ok(await pause.evaluate(el => !el.matches(':focus-visible')), 'a mouse user is not handed a focus ring');
     assert.equal(await pause.innerText(), 'Pause');
-    assert.equal(await c.locator('.badge').innerText(), 'IDLE');
+    assert.equal(await c.locator('.badge').innerText(), 'Idle');
   } finally { await knob(null); S.close(); }
 });
 

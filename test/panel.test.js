@@ -44,7 +44,17 @@ test('panel agent fills and submits the form from a streamed command batch', asy
   assert.equal(llm.calls.length, 2, 'one model call for the whole form, one to confirm');
   assert.equal(await panel.locator('.act.ok').count(), 5);
 
+  // The log says what happened in words: no ref, no raw command. Those, the replies and the timings sit behind each step's Details.
+  assert.deepEqual(await panel.locator('.act .say').allInnerTexts(),
+    ['Typed “Ada Lovelace” into Name', 'Typed “ada@example.com” into Email', 'Chose “Team” in Plan', 'Checked “Send me news”', 'Clicked “Create account”']);
+  assert.equal(await panel.locator('.step details').first().evaluate(d => d.open), false, 'Details start closed');
+  assert.equal(await panel.locator('.step > .act, .step > .think').evaluateAll(els => els.filter(e => /ref_\d|\btok\b/.test(e.innerText)).length), 0, 'no ref or token count on show');
+  assert.equal(await panel.locator('.step').count(), 1, 'the reply that only gave the answer has no card of its own');
+
   // The first action started well before the model finished writing the batch.
+  await panel.locator('.step summary', { hasText: 'Details' }).first().click();
+  assert.deepEqual(await panel.locator('.step .raw code').allInnerTexts().then(t => t.map(x => x.replace(/ref_\d+/, 'ref_N'))),
+    ['T ref_N Ada Lovelace', 'T ref_N ada@example.com', 'S ref_N Team', 'S ref_N true', 'C ref_N']);
   const meta = await panel.locator('.step .meta .t').first().innerText();
   const [, model, first] = meta.match(/model ([\d.]+)s · first action at ([\d.]+)s/);
   assert.ok(Number(first) < Number(model) / 2, meta);

@@ -1,4 +1,4 @@
-import { runAgent, observePage } from './agent.js';
+import { runAgent, observePage, describe, refNames } from './agent.js';
 import { REPO, SETUP, bridgeStatus, copyOnClick, watchBridge } from './onboard.js';
 
 const $ = id => document.getElementById(id);
@@ -282,8 +282,10 @@ $('reveal').onclick = () => showKey($('apiKey').type === 'password');
 // Settings open from the gear, "Add a model key" and Run without a model, and close from the gear, Escape and Save.
 // One observer covers them all: the gear follows (aria-expanded) and a close puts the saved values back.
 new MutationObserver(() => {
-  $('gear').setAttribute('aria-expanded', String(!$('settings').hidden));
-  if (!$('settings').hidden) return;
+  const open = !$('settings').hidden;
+  $('gear').setAttribute('aria-expanded', String(open));
+  for (const id of ['agents', 'log']) $(id).inert = open;     // the sheet covers them: no Tab stops underneath
+  if (open) return;
   clearTimeout(saveTimer);
   $('save').textContent = 'Save';
   fillFields(); baseError(false); showKey(false);
@@ -363,38 +365,47 @@ const add = (cls, html) => {
   return el;
 };
 
+// One model call is one card: a sentence per action, and behind "Details" what a user does not need to read: the raw
+// commands with their refs and replies, how long the model took, the tokens.
 function render(ev, state) {
   if (ev.type === 'step') {
     state.card = add('step');
-    state.meta = document.createElement('div');
-    state.meta.className = 'meta';
-    state.meta.innerHTML = `<span>Step ${ev.step}</span><span class="t">thinking…</span>`;
-    state.card.appendChild(state.meta);
-    state.acts = new Map();
+    state.acts = new Map();                        // command line -> its row
+    state.outs = new Map();                        // command line -> its reply, in Details
+    state.think = el('div', 'think');
+    state.think.append(el('span', 'st'), el('span', null, 'Thinking…'));
+    state.raw = el('div', 'raw');
+    state.meta = el('div', 'meta');
+    state.meta.append(el('span', null, `Step ${ev.step}`), el('span', 't', 'thinking…'));
+    const more = el('details');
+    more.append(el('summary', null, 'Details'), state.raw, state.meta);
+    state.card.append(state.think, more);
   }
   if (ev.type === 'line') {
-    const a = document.createElement('div');
-    a.className = 'act run';
-    a.innerHTML = '<span class="st"></span><span class="cmd"></span>';
-    a.querySelector('.cmd').textContent = ev.line;
-    state.card.appendChild(a);
+    const a = el('div', 'act run');
+    a.append(el('span', 'st'), el('span', 'say', describe(ev.line, state.names)));
+    state.card.insertBefore(a, state.think);
+    const raw = el('div');
+    raw.append(el('code', null, ev.line), el('span'));
+    state.raw.append(raw);
     state.acts.set(ev.line, a);
+    state.outs.set(ev.line, raw.lastChild);
     log.scrollTop = log.scrollHeight;
   }
   if (ev.type === 'result') {
     let a = state.acts?.get(ev.line);
     if (!a) { render({ type: 'line', line: ev.line }, state); a = state.acts.get(ev.line); }
     a.className = 'act ' + (ev.ok ? 'ok' : 'bad');
-    const why = document.createElement('span');
-    why.className = 'why';
-    why.textContent = ev.text.length > 140 ? ev.text.slice(0, 139) + '…' : ev.text;
-    a.appendChild(why);
+    state.outs.get(ev.line).textContent = ev.text.length > 300 ? ev.text.slice(0, 299) + '…' : ev.text;
+    if (!ev.ok) a.append(el('span', 'why', ev.text.length > 140 ? ev.text.slice(0, 139) + '…' : ev.text));   // a failure is said where it happened
   }
   if (ev.type === 'timing') {
+    state.think.remove();
     for (const a of state.acts.values()) if (a.classList.contains('run')) a.className = 'act ok';
     const tok = ev.usage?.input ? ` · ${ev.usage.input}→${ev.usage.output} tok` : '';
     state.meta.querySelector('.t').textContent =
       `model ${(ev.llmMs / 1000).toFixed(1)}s${ev.firstActionMs != null ? ` · first action at ${(ev.firstActionMs / 1000).toFixed(1)}s` : ''}${tok}`;
+    if (!state.acts.size) state.card.remove();     // a reply that only gave the answer has nothing to show here
   }
   if (ev.type === 'answer') {
     const card = add('answer', ev.text);
@@ -408,9 +419,11 @@ function render(ev, state) {
     log.scrollTop = log.scrollHeight;             // the footer was added after the card scrolled into view
   }
   if (ev.type === 'stopped') {                    // the user stopped the run: quiet, and a step cut short is not "thinking…"
+    state.think?.remove();
     const t = state.meta?.querySelector('.t');
     if (t?.textContent === 'thinking…') t.textContent = '';
     for (const a of state.acts?.values() ?? []) if (a.classList.contains('run')) a.className = 'act';   // never finished: neither pulsing nor ok
+    if (state.acts && !state.acts.size) state.card.remove();
     add('stopped', 'Stopped.');
   }
 }
@@ -443,12 +456,16 @@ $('ask').onsubmit = async e => {
   running = new AbortController();
   runTab = tabId;
   syncRun();
-  const state = {};
+  const state = { names: new Map() };               // ref -> what the page listing called it, for the log's sentences
   try {
     await runAgent({
       task, cfg, signal: running.signal,
       exec: (name, args) => tool(name, args, tabId),
-      observe: () => observePage((name, args) => tool(name, args, tabId)),
+      observe: async () => {
+        const listing = await observePage((name, args) => tool(name, args, tabId));
+        refNames(listing, state.names);
+        return listing;
+      },
       emit: ev => render(ev, state),
     });
   } catch (err) {

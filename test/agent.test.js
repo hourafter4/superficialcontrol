@@ -1,7 +1,7 @@
 // Unit tests for the command language and the streaming agent loop (no browser).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseLine, lineSplitter, runAgent, observePage } from '../extension/agent.js';
+import { parseLine, lineSplitter, runAgent, observePage, describe, refNames } from '../extension/agent.js';
 
 test('parses each command', () => {
   assert.deepEqual(parseLine('N example.com').args, { url: 'example.com' });
@@ -20,6 +20,31 @@ test('parses each command', () => {
   assert.equal(parseLine('```'), null);
   assert.equal(parseLine('<<END>>'), null);
   assert.match(parseLine('Z ref_1').error, /unknown command/);
+});
+
+test('the log says what a command did, in the words of the page listing', () => {
+  const names = refNames('textbox "Name" [ref_2]\n  combobox "Plan" [ref_4] value="Free"\ncheckbox "Send me news" [ref_5]\nbutton "Create \\"it\\"" [ref_6]\nlink [ref_7]');
+  assert.deepEqual(names.get('ref_6'), { role: 'button', name: 'Create "it"' });
+  for (const [line, said] of [
+    ['T ref_2 Ada Lovelace', 'Typed “Ada Lovelace” into Name'],
+    ['T ref_2', 'Cleared Name'],
+    ['S ref_4 Team', 'Chose “Team” in Plan'],
+    ['S ref_5 true', 'Checked “Send me news”'],
+    ['S ref_5 false', 'Unchecked “Send me news”'],
+    ['C ref_6', 'Clicked “Create "it"”'],
+    ['C ref_7', 'Clicked an element'],
+    ['C 10 20', 'Clicked at 10, 20'],
+    ['T ref_9 hi', 'Typed “hi”'],
+    ['K Enter', 'Pressed Enter'],
+    ['D', 'Scrolled down'],
+    ['G', 'Read the page text'],
+    ['R', 'Looked at the page again'],
+    ['N back', 'Went back'],
+    ['N https://en.wikipedia.org/wiki/Web_browser', 'Opened en.wikipedia.org/wiki/Web_browser'],
+    ['N example.com', 'Opened example.com'],
+    ['Z ref_1', 'Z ref_1'],                                   // not a command: shown as written
+  ]) assert.equal(describe(line, names), said, line);
+  assert.equal(describe('T ref_2 ' + 'x'.repeat(80), names), `Typed “${'x'.repeat(39)}…” into Name`, 'long text is cut');
 });
 
 test('splitter emits complete lines across chunk boundaries', () => {

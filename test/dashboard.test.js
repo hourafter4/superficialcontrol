@@ -28,7 +28,7 @@ test('the Agents view lists a harness session with its tab, state and activity',
   await A.call('navigate', { url: `${base}/form.html` });
   await card().waitFor({ timeout: 5000 });
   await panel.locator('.sess .tab .title', { hasText: 'Signup form' }).waitFor({ timeout: 5000 });
-  assert.equal(await card().locator('.badge').innerText(), 'IDLE');
+  assert.equal(await card().locator('.badge').innerText(), 'Idle');
   assert.match(await card().locator('.activity').innerText(), /Opening .*form\.html|Reading page/);
   assert.match(await card().locator('.meta').innerText(), /\d+ s ago · \d+ actions/);
   assert.equal(await panel.locator('#count').innerText(), '1');
@@ -43,7 +43,7 @@ test('the Agents view lists a harness session with its tab, state and activity',
 test('Pause makes the agent\'s next call fail, Resume lets it work again', async () => {
   await card().locator('button.pause').click();
   await card().locator('button.pause', { hasText: 'Resume' }).waitFor({ timeout: 3000 });
-  assert.equal(await card().locator('.badge').innerText(), 'PAUSED');
+  assert.equal(await card().locator('.badge').innerText(), 'Paused');
   await assert.rejects(A.call('read_page', {}), /paused/);
   await card().locator('button.pause').click();
   await card().locator('button.pause', { hasText: 'Pause' }).waitFor({ timeout: 3000 });

@@ -68,6 +68,38 @@ export function lineSplitter(onLine) {
   };
 }
 
+// ---------- the log's wording ----------
+// The page listing writes each control as `role "name" [ref_N]`. The log says what a command did in those words, so a
+// user reads `Typed “Ada Lovelace” into Name` and not `T ref_2 Ada Lovelace`.
+export function refNames(listing, into = new Map()) {
+  for (const m of listing.matchAll(/^\s*([\w-]+)(?: ("(?:[^"\\]|\\.)*"))? \[(ref_\d+)\]/gm)) into.set(m[3], { role: m[1], name: JSON.parse(m[2] ?? '""') });
+  return into;
+}
+const clip = (s, n) => s.length > n ? s.slice(0, n - 1) + '…' : s;
+const quoted = s => `“${clip(s, 40)}”`;
+const place = u => { try { const x = new URL(/^[a-z][a-z0-9+.-]*:/i.test(u) ? u : `https://${u}`); return clip(x.host + (x.pathname === '/' ? '' : x.pathname), 48); } catch { return clip(u, 48); } };
+
+// One command line as a sentence. `names`: ref -> { role, name } from refNames().
+export function describe(line, names = new Map()) {
+  const cmd = parseLine(line);
+  if (!cmd || cmd.error || cmd.answer != null) return line.trim();
+  if (cmd.read) return 'Looked at the page again';
+  const a = cmd.args, name = names.get(a.ref)?.name;
+  if (cmd.tool === 'navigate') return a.url === 'back' ? 'Went back' : `Opened ${place(a.url)}`;
+  if (cmd.tool === 'get_page_text') return 'Read the page text';
+  if (cmd.tool === 'form_input') {
+    if (typeof a.value === 'boolean') return `${a.value ? 'Checked' : 'Unchecked'} ${name ? quoted(name) : 'a box'}`;
+    return `Chose ${quoted(String(a.value))}${name ? ` in ${name}` : ''}`;
+  }
+  switch (a.action) {
+    case 'type': return a.text ? `Typed ${quoted(a.text)}${name ? ` into ${name}` : ''}` : `Cleared ${name || 'a field'}`;
+    case 'left_click': return a.coordinate ? `Clicked at ${a.coordinate.join(', ')}` : `Clicked ${name ? quoted(name) : 'an element'}`;
+    case 'key': return `Pressed ${a.text}`;
+    case 'scroll': return `Scrolled ${a.scroll_direction}`;
+  }
+  return line.trim();
+}
+
 // ---------- providers: both stream plain text ----------
 async function* sse(res) {
   const reader = res.body.getReader();
