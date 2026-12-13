@@ -22,7 +22,7 @@ Superficial Control lets AI agents work in the Chrome you already use, and shows
 Coding agents that support MCP, and plain scripts, can drive it through a free local bridge. The built-in side panel does the same with a model you bring.
 
 WATCH IT WORK
-• A glow around the tab in that agent's own colour
+• An outline around the tab in that agent's own colour
 • A cursor with the agent's name that glides to each target
 • The target highlighted, with a ripple on each click
 • A status line saying what it's doing

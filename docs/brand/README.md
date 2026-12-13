@@ -1,74 +1,111 @@
 # Superficial Control brand sheet
 
-Superficial Control is a LYSIU project. It follows the LYSIU design language (dark first, monochrome plus one accent, warm whites, premium easing, hierarchy from type) and has its own mark. Sign it as **Superficial Control · by LYSIU**.
+Superficial Control is a LYSIU project. Its direction is **neutral product, coloured agents**: the chrome is ink on paper (black or white primary buttons, one cool-neutral grey family, the system font, no glow, no gradient) and colour is spent on one thing only, which agent is acting. LYSIU purple stays as the mark's colour and as the first agent's colour. Sign it as **Superficial Control · by LYSIU**.
 
-Sources cited below:
-
-- **DL**: `lysiu-prod/design-language.md` (Color System, Typography, Border & Radius, Animations, Dark Mode, Quick Reference)
-- **Site**: the live lysiu.com source, `lysiu/src/styles/variables.css` and `fonts.css`
-- **Logo DL**: `lysiu/public/logo-design-language.md`
-- **Mark**: `lysiu/public/favicon.svg` and `lysiu-logo.svg` (Folded silver)
+The reasoning is in [`review-2026-12-13.md`](review-2026-12-13.md) (why the old look read as generated) and its "Spec for the redesign", which this sheet restates with the exact values and the numbers that were computed from them.
 
 ## Mark
 
-A cursor inside a focus ring: the same arrow the overlay draws on the page, inside the glowing border the user sees while an agent works. One idea, one accent (Logo DL).
+A flat white cursor on a flat ink tile, inside a LYSIU purple ring. The cursor is the arrow the overlay draws on the page and the ring is the outline an agent draws round its tab. No glow, no gradient, no metallic fill.
 
 | File | Use |
 | --- | --- |
-| `icon.svg` | Master, 128 artboard. Rendered to `extension/icon48.png` and `icon128.png` (Chrome Web Store, extensions page, notifications). Near-black tile, purple ring with a soft glow, cursor in the LYSIU Folded silver gradient. |
-| `icon-small.svg` | 16 and 32 px composition: the tile edge becomes the ring and the cursor is flat warm white. Rendered to `extension/icon16.png` and `icon32.png` (toolbar, favicon). |
+| `icon.svg` | Master, 128 artboard. Ink tile `#18181b` (corner radius 25 of 112, about 22%), white cursor, purple ring inset (4 units, so it still reads at 48 px). Rendered to `extension/icon48.png` and `icon128.png` (Chrome Web Store, extensions page, notifications). |
+| `icon-small.svg` | 16 and 32 px composition: the tile edge is the 2 px ring. Rendered to `extension/icon16.png` and `icon32.png` (toolbar, favicon). |
 | `banner.html` | README banner, rendered to `banner.png` (1280×400 @2x). |
+| `screens/icon-options.png` | The three candidates for the owner: **A** ink tile, white cursor, purple ring (shipped); **B** purple tile, white cursor; **C** ink tile, purple cursor. B and C are drawn in `render.mjs`. |
 
-Render everything with `node docs/brand/render.mjs`. It also writes `screens/icons.png`, a sheet of every size on light and dark toolbars. `node docs/brand/screens.mjs` writes the side panel (dark and light) and overlay screenshots in `screens/`, using the test browser only.
+Render everything with `node docs/brand/render.mjs`. It also writes `screens/icons.png`, a sheet of every size on light and dark toolbars. Store images: `node store/images/render.mjs`.
 
-## Palette
+## Tokens
 
-| Token | Dark (default) | Light | Source |
-| --- | --- | --- | --- |
-| Background | `#000000` | `#fafafa` | Site `--bg`; light from DL Dark Mode (toggle pattern) |
-| Card / surface | `#0a0a0a` | `#ffffff` | Site `--bg-card` |
-| Raised / hover | `#141418` | `#f4f4f6` | DL Quick Reference `--bg-elevated` family |
-| Border | `#222222`, hover `#333333` | `#e5e5e8`, hover `#d0d0d8` | Site `--border`, `--border-hover` |
-| Text | `#f4f4f6` | `#121218` | DL lysiu `--text` (warm white, never `#fff`); light text is the lysiu `--bg` ink |
-| Secondary text | `#b8b8c6` | `#55556a` | DL lysiu `--text-secondary` |
-| Muted text | `#787890` | `#6e6e82` | DL lysiu `--text-muted` |
-| **Accent** | **`#8958FE`** | **`#8958FE`** | DL and Site `--accent` (LYSIU purple); the same in both themes |
-| Accent ink | `#7B4BF5` | `#7B4BF5` | Accent darkened so white text on filled buttons and bubbles passes 4.5:1 (5.0:1) |
-| Success | `#22c55e` | `#16a34a` | DL semantic green, darker in light mode for contrast |
-| Danger | `#ef4444` | `#dc2626` | DL semantic red, darker in light mode |
+One cool-neutral grey family (zinc), light and dark. The panel, the permission window, the welcome page and the overlay's ask card all read these.
 
-### Session colours (on-page overlay)
+| Token | Light | Dark |
+| --- | --- | --- |
+| `--bg` | `#ffffff` | `#161618` |
+| `--surface` | `#f6f6f7` | `#1e1e21` |
+| `--raised` (hover, current row) | `#efeff1` | `#27272a` |
+| `--border` | `#e4e4e7` | `#2e2e32` |
+| `--border-strong` | `#d4d4d8` | `#3f3f46` |
+| `--text` | `#18181b` | `#f4f4f5` |
+| `--text-secondary` | `#52525b` | `#a1a1aa` |
+| `--text-muted` | `#6c6c75` | `#8d8d96` |
+| Primary button | `#18181b` on text `#ffffff` | `#f4f4f5` on text `#18181b` |
+| `--ok` (success) | `#15803d` | `#22c55e` |
+| `--bad` (danger) | `#dc2626` | `#f87171` |
+| Focus ring | 2 px, `--text` at 35% | same |
 
-Each harness session gets the next colour in `extension/sw.js` `COLORS`. The first one is the default. Each pairs with a different Chrome tab-group colour and is at least 3:1 against a white page. The cursor tag and the handoff button use the colour mixed 82% with black, so white text on them is at least 4.6:1.
+`--text-muted` is adjusted from the spec (`#71717a` / `#8b8b94`) so that it passes 4.5:1 on all three surfaces, `--bg`, `--surface` and `--raised`: the spec value is 4.47:1 on the light surface and 4.41:1 on the dark raised row.
 
-| # | Hex | Tab group | Source |
-| --- | --- | --- | --- |
-| 1 | `#8958FE` | purple | LYSIU accent |
-| 2 | `#0E9AC8` | cyan | LYSIU brand cyan `#46D9FF` (DL), deepened for contrast on light pages |
-| 3 | `#E11D48` | red | Rose from tokara.dev, a sibling LYSIU project (DL) |
-| 4 | `#16A34A` | green | LYSIU semantic green `#22c55e` (DL), one step darker |
-| 5 | `#F25C2A` | orange | ProUser orange `#FF6A33` (Logo DL), deepened |
+### Contrast, computed
+
+WCAG ratios of the tokens (on `--bg` / `--surface` / `--raised`):
+
+| Text | Light | Dark |
+| --- | --- | --- |
+| `--text` | 17.72 / 16.40 / 15.43 | 16.44 / 15.13 / 13.55 |
+| `--text-secondary` | 7.73 / 7.16 / 6.73 | 7.05 / 6.49 / 5.81 |
+| `--text-muted` | 5.20 / 4.81 / 4.53 | 5.49 / 5.05 / 4.53 |
+| `--ok` | 5.02 / 4.64 / 4.37 | 7.93 / 7.30 / 6.54 |
+| `--bad` | 4.83 / 4.47 / 4.21 | 6.53 / 6.01 / 5.38 |
+
+Primary button text is 17.72:1 (light) and 16.12:1 (dark); status pill text `#f4f4f5` on `#18181b` is 16.12:1.
+
+The light `--bad` is 4.47:1 on `--surface`, which is below 4.5, and `--ok` is 4.37:1 on `--raised`. So danger text is set only on `--bg` (the Base URL message, the log's error line, "Remove" on hover) and, inside a card, an error is the card's text colour with a danger-coloured dot. Success text appears only on `--bg` and `--surface`.
+
+`node docs/brand/screens.mjs --contrast=<file>` measures every piece of text in every screenshot against the background it is drawn on (564 pieces of text in 29 shots, 36 distinct pairs in the last run): the lowest is 4.53:1, nothing is below its minimum (4.5:1, or 3:1 for text of 18 px and up).
+
+## Agent colours
+
+Each harness session gets the next colour in `extension/sw.js` `COLORS`; the first is the default. They are used only for agent identity: the page ring, the cursor, the name pill, the element highlight and click ripple, the dot in the status pill, the ask card's edge, the tab group, the permission window's dot and the Agents card's dot. No red: red is the danger colour.
+
+| # | Colour | Tab group | Ink | White on ink | Ring on a white page |
+| --- | --- | --- | --- | --- | --- |
+| 1 | Purple `#8958FE` (LYSIU) | purple | `#8454f4` | 4.61:1 | 4.29:1 |
+| 2 | Blue `#2F6FEB` | blue | `#2f6eea` | 4.63:1 | 4.57:1 |
+| 3 | Teal `#0D9488` | cyan | `#0c8378` | 4.63:1 | 3.74:1 |
+| 4 | Amber `#D97706` | yellow | `#b06005` | 4.64:1 | 3.19:1 |
+| 5 | Pink `#DB2777` | pink | `#da2776` | 4.63:1 | 4.60:1 |
+
+Text on an agent colour (the name pill) uses its **ink**: the colour darkened toward black until white text on it reaches 4.6:1. The overlay computes it in the page from whatever colour it is given (`inkOf` in `extension/content.js`), so an older service worker's colours work too; the table is that function's output. The ring is at least 3:1 against a white page. `screens/overlay-colours.png` shows the cursor and name pill of each colour.
 
 ## Type
 
-- **Poppins** 400/500/600 for the UI and the banner (DL Typography: lysiu primary; Site `--font-sans`).
-- **JetBrains Mono** 400 for actions, labels, metadata and tags. Labels are uppercase with 0.12 to 0.18em tracking (DL "Monospace for labels, tags, metadata").
-- Both are the latin subsets lysiu.com self-hosts, vendored in `extension/fonts/` under the SIL OFL 1.1 (`extension/fonts/OFL.txt`). The extension never loads fonts from the network.
-- The on-page overlay runs inside other people's pages, so it uses the system stack `system-ui, -apple-system, "Segoe UI", sans-serif` (Site `--font-reading`) and `ui-monospace` for the handoff label.
+- Sans: `system-ui, -apple-system, "Segoe UI", Roboto, sans-serif`. Mono, only for code, refs, URLs and model ids: `ui-monospace, "SF Mono", Menlo, Consolas, monospace`. Nothing is loaded: no web fonts ship (the Poppins and JetBrains Mono files and their OFL notice are gone).
+- Sizes: 15 semibold for titles, 13 for body, 12 for secondary, 11 for captions. The one exception is the welcome page's headline, 24 semibold, because it is a page and not a panel.
+- Sentence case everywhere. No tracked capitals, no mono eyebrows. "by LYSIU" is regular weight.
 
-## Shape and motion
+## Shape, space and motion
 
-- Radius: 8px for buttons and inputs, 12px for cards and the prompt box, 16px for the handoff card, 999px for the status pill (DL Radius Scale).
-- 1px borders only. Focus turns the border to the accent and adds a 3px ring at 12% accent (DL Inputs).
-- Easing: `cubic-bezier(.16, 1, .3, 1)` for entrances (log steps, settings, handoff card). Hovers take 0.15 to 0.2s ease. Primary buttons lift 1px and get the accent glow `0 4px 20px rgba(137,88,254,.3)` (DL Animations, Buttons).
+- Radius: 8 for buttons, inputs and selects; 12 for cards, panels, the ask card and the captures in store images; 999 for pills and badges; 50% for dots. 0 where an edge is flush. Nothing else.
+- Spacing: a 4 px base (gaps and padding in multiples of 4; `gap`, not stacked margins).
+- Elevation: one shadow, only for things that float (the ask card, the status pill, and the frames of store images): `0 1px 2px rgba(0,0,0,.12), 0 8px 24px rgba(0,0,0,.16)`. No coloured shadows, no glow.
+- Motion: transitions are 150 to 200 ms with `cubic-bezier(.23, 1, .32, 1)`. Nothing in the overlay loops: the ring does not breathe. Under `prefers-reduced-motion` the cursor jumps, the ripple is dropped and the panel's entrances, pulses and spinner stop.
+
+### On-page overlay
+
+- Ring: a solid 2 px line in the agent's colour round the page. While the agent waits for the user it is 3 px with a soft inner edge (a 3 px band of the colour at 28%).
+- Cursor: a flat arrow in the agent's colour with a 1.5 px white outline. Name pill: the ink, white text, radius 999. Status pill: neutral dark `#18181b`, `#f4f4f5` text, the agent's dot.
+- Ask card: a neutral surface that follows `prefers-color-scheme`, radius 12, the one shadow, a 3 px left edge in the agent's colour. Title in sentence case ("Claude Code needs you"). The primary button ("Done, continue") is ink, the secondary ("I won't") neutral.
+
+### Side panel
+
+- The run log reads as sentences (`Typed “Ada Lovelace” into Name`); the raw commands with their refs, the replies, the timings and the tokens sit behind a "Details" disclosure on each step.
+- Settings: short provider labels ("OpenAI-compatible", "Anthropic"), sentence-case labels, and a sheet that covers the content row and scrolls on its own, so the empty state is never cut off under it.
 
 ## Do and don't
 
 | Do | Don't |
 | --- | --- |
-| Keep the purple for things the agent is doing (glow, cursor, highlight, the running dot) and for the primary action | Use the accent for decoration, or add a second accent |
-| Use warm whites (`#f4f4f6`) for text on dark | Use pure `#ffffff` text in the panel |
-| Use `#7B4BF5` behind white text | Put 13px white text on `#8958FE` (4.3:1) |
-| Use `icon-small.svg` at 16 and 32 px | Scale the 128 master down to toolbar size; its ring and glow turn to mush |
-| Write "Superficial Control · by LYSIU" | Merge the LYSIU folded mark into the product icon |
-| Show the real overlay in marketing (glow, cursor tag, pill) | Mock up UI the product doesn't have |
+| Spend colour on which agent is acting, and nowhere else | Use an agent's colour, or the purple, as the product's accent: links, buttons, focus rings and selections are ink |
+| Use `--ok` and `--bad` for status, and only on surfaces where they reach 4.5:1 | Put danger-coloured text on `--surface` or `--raised` in light |
+| Put text on an agent colour only in its ink | Put white text on the base colour (amber is 3.19:1) |
+| Use `icon-small.svg` at 16 and 32 px | Scale the 128 master down to toolbar size |
+| Write "Superficial Control · by LYSIU" in regular weight sentence case | Set a label in tracked capitals or mono |
+| Show the real overlay in marketing (ring, cursor, name pill, pill) | Mock up UI the product doesn't have, or add haze, a dot grid or a coloured half to a headline |
+
+## Checking it
+
+- `node docs/brand/preflight.mjs` is the slop pre-flight. It scans the extension's CSS and HTML, the overlay's inline styles, the icons, the banner and the store images' composition, and passes only when: no hue appears in chrome other than ink, neutrals, success and danger; the agent colour appears only on agent identity; every radius is on the scale; there is no gradient and no glow; there is one elevation shadow; only the two font stacks are used and no font ships; there is no tracked capital, caps label or mono eyebrow; there is no emoji; and `COLORS` is the palette above. (Before the redesign: 3 grey families, 13 distinct radii of which 8 off the scale, 18 shadow layers of which 13 coloured and 5 glows, 6 font stacks, 8 tracked-capital rules, 4 font files. After: 1 grey family, 5 radii, 4 shadow layers that are all the one neutral elevation, 2 font stacks, no tracked capitals, no font files.)
+- `node docs/brand/screens.mjs` writes every surface, light and dark, to `screens/`: `panel-first-run`, `panel-agents-empty`, `panel-agents`, `panel-ask-empty`, `panel-settings`, `panel-settings-error`, `panel-run`, `panel-run-failed`, `panel-run-details`, `permission`, `welcome`, `overlay-handoff` (the ask card, with the page ring in its waiting state), plus `overlay-mid-action` and `overlay-colours`. It uses the throwaway test browser only; the first-run card is the real element shown over a connected browser.

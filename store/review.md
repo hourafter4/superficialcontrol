@@ -25,7 +25,7 @@ Agent programs on the user's computer (Claude Code, Codex, OpenCode, Cursor and 
 ### scripting
 
 ```
-The extension injects its own packaged content script (content.js) into the tab an agent is working in, with chrome.scripting.executeScript, only when the agent acts there. That script reads the page into a compact list of controls and text for the agent, sets form values, and draws the on-screen overlay (the glow around the tab, the named cursor, highlights, the status line and the handoff card). No remote code is injected.
+The extension injects its own packaged content script (content.js) into the tab an agent is working in, with chrome.scripting.executeScript, only when the agent acts there. That script reads the page into a compact list of controls and text for the agent, sets form values, and draws the on-screen overlay (the outline around the tab, the named cursor, highlights, the status line and the handoff card). No remote code is injected.
 ```
 
 ### tabs
@@ -37,7 +37,7 @@ Each agent works in its own tabs. The extension creates tabs for agents (chrome.
 ### tabGroups
 
 ```
-Every agent gets its own coloured tab group, titled with the agent's name and task (chrome.tabGroups.update), so the user can see at a glance which tabs which agent is using. A new group is placed at the left of the tab strip (chrome.tabGroups.move), and tabs opened by the user or another program are kept out of it. The group colour matches the glow and cursor drawn on the page.
+Every agent gets its own coloured tab group, titled with the agent's name and task (chrome.tabGroups.update), so the user can see at a glance which tabs which agent is using. A new group is placed at the left of the tab strip (chrome.tabGroups.move), and tabs opened by the user or another program are kept out of it. The group colour matches the outline and cursor drawn on the page.
 ```
 
 ### sidePanel
@@ -124,7 +124,7 @@ No account is needed. Agent programs (Claude Code, Codex...) need a separate loc
 4. Open any page in the current tab, for example https://en.wikipedia.org/wiki/Web_browser .
 5. In Ask type: "Search Wikipedia for Ada Lovelace and tell me the year she was born." and press Run.
 6. A window asks whether to allow the agent on the site. Choose "Allow for this session". ("Always allow on this site" saves it; the settings list lets you remove it. "Don't allow" stops the agent.)
-7. Watch the tab: a purple glow around it, a cursor labelled with the model name moving to each target, the target highlighted, and a status line at the bottom. The Agents dashboard shows the agent with its live status and a Pause/Resume button. Ask lists each step and ends with the answer.
+7. Watch the tab: a purple outline around it, a cursor labelled with the model name moving to each target, the target highlighted, and a status line at the bottom. The Agents dashboard shows the agent with its live status and a Pause/Resume button. Ask lists each step and ends with the answer.
 
 Expected: Chrome shows "Superficial Control started debugging this browser" while the agent acts; this is how trusted input works.
 The service worker log may show "bridge disconnected: Specified native messaging host not found". That is expected without the optional local bridge and does not affect the side panel.

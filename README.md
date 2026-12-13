@@ -8,7 +8,7 @@
 
 Superficial Control is a Chrome extension and a small local bridge. Any agent harness can use it to work in the Chrome you already use, signed in to everything you're signed in to: Claude Code, Codex, OpenCode, Gemini CLI, Cursor, omp, or a plain script. The built-in side panel does the same with any model you bring. Whoever drives, you watch it happen:
 
-- **a glow around the tab** in that agent's own colour;
+- **an outline around the tab** in that agent's own colour;
 - **a cursor** with the agent's name that glides to each target;
 - **the target highlighted**, with a ripple on each click;
 - **a status line** saying what it's doing.
