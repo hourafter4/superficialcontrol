@@ -42,7 +42,7 @@ function retitle(s) {
   if (s.base === base && !taken.has(s.title)) return;
   s.base = s.title = base;
   for (let n = 2; taken.has(s.title); n++) s.title = `${base} ${n}`;
-  if (s.groupId) { const title = s.title; chrome.tabGroups.update(s.groupId, { title }).then(() => { s.named = title; }, () => {}); }
+  if (s.groupId) { const title = s.title; chrome.tabGroups.update(s.groupId, { title }).then(() => { s.named = title; persist(); }, () => {}); }
 }
 
 const outsiders = new Set();   // tabIds created in the last second that aren't an agent's
@@ -64,6 +64,7 @@ chrome.tabs.onCreated.addListener(async tab => {
     s.opened.add(tab.id);
     s.pageOpened.set(tab.id, born);                        // Chrome brings it to the front for a moment: that is not the user going there (see onActivated)
     await adopt(s, tab.id);
+    persist();
     (s.linked ??= new Set()).add(tab.id);
     // Chrome brings the new tab to the front. If the user wasn't watching the agent's tab, put them back where they were.
     if (before != null && before !== opener) chrome.tabs.update(before, { active: true }).catch(() => {});
@@ -95,7 +96,7 @@ chrome.tabs.onRemoved.addListener(tabId => {
     s.opened.delete(tabId); s.pageOpened.delete(tabId); s.kept.delete(tabId);
     if (s.tabId === tabId) s.tabId = [...s.tabs].pop() ?? null;
   }
-  if (ours) pushStatus();
+  if (ours) { pushStatus(); persist(); }
 });
 
 function adopt(s, tabId) {
@@ -117,6 +118,7 @@ async function group(s, tabId) {
     s.groupId = await chrome.tabs.group({ tabIds: [tabId], createProperties: { windowId } });
     await chrome.tabGroups.update(s.groupId, { title: s.title, color: s.groupColor });
     s.named = s.title;
+    persist();
     // A new group starts at the far left, after pinned tabs. After that its place is the user's to choose.
     const pinned = await chrome.tabs.query({ windowId, pinned: true });
     await chrome.tabGroups.move(s.groupId, { index: pinned.length });
@@ -129,6 +131,7 @@ async function newTab(s, url = 'about:blank', foreground = false) {
   s.opened.add(t.id);
   if (foreground) s.kept.add(t.id);                     // opened for the user to watch: the end of the session does not close it
   await adopt(s, t.id);
+  persist();
   return t.id;
 }
 
@@ -181,6 +184,7 @@ async function requestUser(s, tabId, args) {
     asks.set(tabId, a);
     pushStatus();
     s.kept.add(tabId);                                   // handed over: it stays when the session ends
+    persist();
     const tab = await chrome.tabs.update(tabId, { active: true });
     chrome.windows.update(tab.windowId, { focused: true, drawAttention: true }).catch(() => {});
     chrome.notifications?.create(`ask-${tabId}`, { type: 'basic', iconUrl: 'icon128.png', priority: 2, requireInteraction: true,
@@ -411,7 +415,9 @@ const winding = new Set();
 // Going to a tab is the user's doing, with one exception: a tab that a page of the agent's has just opened, which Chrome brings to the front for a moment
 // (the extension then puts the user back where they were). Only a visit more than a second after it opened counts for such a tab.
 const byChrome = (s, tabId) => Date.now() - (s.pageOpened.get(tabId) ?? -Infinity) < 1000;
-chrome.tabs.onActivated.addListener(({ tabId }) => { for (const s of [...sessions.values(), ...winding]) if (s.tabs.has(tabId) && !byChrome(s, tabId)) s.kept.add(tabId); });
+chrome.tabs.onActivated.addListener(({ tabId }) => {
+  for (const s of [...sessions.values(), ...winding]) if (s.tabs.has(tabId) && !byChrome(s, tabId) && !s.kept.has(tabId)) { s.kept.add(tabId); persist(); }
+});
 
 // May this tab be closed? Only if all of this is true, read from the browser now: the agent opened it (or a page of the agent's did); it is still in
 // the agent's group, and the group still has the name and colour the extension gave it (whoever renamed or recoloured it has taken all of it); it is
@@ -441,12 +447,40 @@ async function tidy(s) {
 async function wrapUp(s) {
   s.ended = true;                                                                // a call that is still running must not open a tab for a session that is gone
   sessions.delete(s.id);
+  persist();
   pushStatus();
   for (const tabId of s.tabs) dropAsk(tabId);
   for (const p of [...prompts.values()]) if (p.s === s && !p.choice) answer(p, 'deny');
   await tidy(s);
   pushStatus();
 }
+
+// Chrome stops a service worker now and then, and the sessions of the one that goes are gone with it: the host, and every client's connection with it,
+// is the worker's own. The tabs those sessions opened are still in the browser, so what a session owns is written to chrome.storage.session (it outlives a
+// worker, not the browser session or an extension reload, which is as long as a tab id means the same tab) under the key of the worker that wrote it. A worker
+// that starts finds the keys of the workers before it, and cleans up the sessions the bridge no longer knows by the same rules (tidy): the bridge's clients
+// are the old worker's, so none of those can be there, but for a named session (the CLI's), whose client comes back by name and has nothing to end.
+const EPOCH = crypto.randomUUID();
+let saving = null;
+function persist() {
+  saving ??= setTimeout(() => {
+    saving = null;
+    const mine = Object.fromEntries([...sessions.values()].filter(s => s.id !== 'panel' && s.opened.size).map(s =>
+      [s.id, { id: s.id, groupId: s.groupId ?? null, groupColor: s.groupColor, named: s.named, tabs: [...s.tabs], opened: [...s.opened], kept: [...s.kept] }]));
+    chrome.storage.session.set({ [`sessions:${EPOCH}`]: mine }).catch(() => {});
+  }, 150);
+}
+async function sweepBefore() {
+  const stored = await chrome.storage.session.get(null);
+  for (const [key, was] of Object.entries(stored)) {
+    if (!key.startsWith('sessions:') || key === `sessions:${EPOCH}`) continue;
+    for (const rec of Object.values(was)) {
+      if (/^c\d+$/.test(rec.id)) await tidy({ ...rec, tabs: new Set(rec.tabs), opened: new Set(rec.opened), kept: new Set(rec.kept), pageOpened: new Map() });
+    }
+    await chrome.storage.session.remove(key);
+  }
+}
+sweepBefore().catch(() => {});
 
 // A card in a tab for an agent that is gone: the tab stays with the user, the question goes.
 function dropAsk(tabId) {

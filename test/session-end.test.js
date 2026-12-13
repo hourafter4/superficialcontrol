@@ -321,6 +321,40 @@ test('a tab that a page opened stays when the user goes to it later', async () =
   await sw.evaluate(id => chrome.tabs.remove(id), link);
 });
 
+// Chrome stops a service worker now and then, and the sessions of the one that goes are gone with it: the host, and with it every client's connection,
+// is the worker's own. What those sessions opened is still in the browser, so the next worker finds it where the last one wrote it down
+// (chrome.storage.session) and cleans up by the same rules. A named session (the CLI's) is not over: its client comes back by name.
+async function restartWorker() {
+  await sw.evaluate(() => { globalThis.generation = 'the first worker'; });
+  const page = await ctx.newPage(), cdp = await ctx.newCDPSession(page);
+  await cdp.send('ServiceWorker.enable');
+  await cdp.send('ServiceWorker.stopAllWorkers');
+  await page.close();
+  await sleep(500);
+  const wake = await ctx.newPage();                    // an event the worker listens for starts it again
+  await wake.close();
+  sw = await until(async () => { for (const w of ctx.serviceWorkers()) if (await w.evaluate(() => globalThis.generation === undefined).catch(() => false)) return w; }, 'a new worker', 15000);
+}
+
+test('a worker that starts over cleans up what the one before it left, by the same rules, and leaves a named session alone', async () => {
+  const A = agent('Wrap Restart'), N = agent('Wrap Restart Cli', 'wrap-restart-cli');
+  await A.call('navigate', { url: `${base}/form.html?x1` });
+  await A.call('tabs_create', { url: `${base}/form.html?x2` });
+  await A.call('tabs_create', { url: `${base}/form.html?x3` });
+  await N.call('navigate', { url: `${base}/form.html?x4` });
+  const [a, b, c] = await tabIds(A), [n] = await tabIds(N);
+  await activate(b);                                   // the user goes to the second tab, and back to their own
+  await user.bringToFront();
+  await sleep(700);                                    // (what the worker knows is written to storage a moment after it changes)
+  await restartWorker();
+  await gone(a, c);
+  assert.ok(await tab(b) && await tab(n), 'the tab the user went to stays, and so does the named session\'s');
+  assert.equal((await tab(b)).groupId, -1, 'the tab the user went to is ungrouped');
+  assert.notEqual((await tab(n)).groupId, -1, 'the named session\'s tab is not touched');
+  await sw.evaluate(ids => chrome.tabs.remove(ids), [b, n]);
+  await user.bringToFront();
+});
+
 // Last: it kills the host this browser started, and Chrome starts another.
 test('when the bridge goes, the sessions that came through it end; a named one (the CLI\'s) is still there when it reconnects', async () => {
   const A = agent('Wrap Ten'), N = agent('Wrap Cli', 'wrap-cli');

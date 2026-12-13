@@ -87,7 +87,8 @@ export const answers = (name, a, d) => name === 'computer' && (actionOf(a) === '
 export async function release(tabId) {
   if (held.delete(tabId)) await cdp(tabId, 'Page.handleJavaScriptDialog', { accept: false }).catch(() => {});
   forget(tabId);
-  if (attached.delete(tabId)) await chrome.debugger.detach({ tabId }).catch(() => {});
+  attached.delete(tabId);
+  await chrome.debugger.detach({ tabId }).catch(() => {});             // (also one that a worker before this one attached: this one has no record of it)
 }
 // A call to the page that ends because the page opened a confirm or a prompt: it is blocked on it and cannot answer. The message is the dialog.
 export class DialogOpen extends Error { constructor(dialog) { super('the page opened a dialog'); this.dialog = dialog; } }
