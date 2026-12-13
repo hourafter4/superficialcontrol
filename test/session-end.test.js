@@ -442,6 +442,21 @@ test('a call that is working on a tab when Close tabs closes it fails with a sen
   await gone(t);
 });
 
+// A tab the agent has just made is, for a second, one that "appeared" and might be nobody's: a tab that is in an agent's group and in no session is put out of it.
+// Close tabs makes the tabs of a session nobody's, so a tab it let go of in that second was put out of the group the user had named.
+test('Close tabs just after a tab was made leaves it in the group the user renamed', async () => {
+  const A = agent('Wrap Fresh');
+  await A.call('navigate', { url: `${base}/form.html?fresh1` });
+  await A.call('tabs_create', { url: `${base}/form.html?fresh2` });
+  const [a, b] = await tabIds(A);
+  const group = (await tab(a)).groupId;
+  await sw.evaluate(g => chrome.tabGroups.update(g, { title: 'KEEP: fresh' }), group);
+  assert.equal(await closeTabs('Wrap Fresh'), true);
+  await sleep(600);
+  assert.deepEqual([(await tab(a)).groupId, (await tab(b)).groupId], [group, group], 'both tabs are still in the group the user named');
+  await sw.evaluate(ids => chrome.tabs.remove(ids), [a, b]);
+});
+
 // Chrome stops a service worker now and then, and the sessions of the one that goes are gone with it: the host, and with it every client's connection,
 // is the worker's own. What those sessions opened is still in the browser, so the next worker finds it where the last one wrote it down
 // (chrome.storage.session) and cleans up by the same rules. A named session (the CLI's) is not over: its client comes back by name.

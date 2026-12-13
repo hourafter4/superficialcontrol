@@ -46,6 +46,7 @@ function retitle(s) {
 }
 
 const outsiders = new Set();   // tabIds created in the last second that aren't an agent's
+const made = new Set();        // tabIds the extension itself made for an agent (newTab): they never "appeared from nowhere", whoever owns them by then
 
 // Links with target=_blank and window.open() land in the opener's session and become its current tab.
 // Any other tab that appears inside an agent's group is moved out of it.
@@ -59,6 +60,7 @@ chrome.tabs.onCreated.addListener(async tab => {
   const f = fronts.get(tab.windowId);
   const before = f?.cur === tab.id ? f.prev : f?.cur;   // the tab the user was on when this one appeared
   const opener = await pageOpener(tab.pendingUrl || tab.url);
+  if (made.has(tab.id)) return;                          // (newTab has it by now: a call of the agent's own, not a tab that appeared)
   const s = opener != null && [...sessions.values()].find(x => x.tabs.has(opener));
   if (s) {                                               // else opened by the user or another program: not ours
     s.opened.add(tab.id);
@@ -90,6 +92,7 @@ async function eject(tabId) {
 }
 
 chrome.tabs.onRemoved.addListener(tabId => {
+  made.delete(tabId);
   const a = asks.get(tabId);
   if (a) { a.result = 'declined'; for (const w of a.waiters) w(); asks.delete(tabId); }
   let ours = false;
@@ -132,6 +135,7 @@ async function group(s, tabId) {
 // Agent tabs open in the background so they don't pull the user away, unless the agent asks for the front.
 async function newTab(s, url = 'about:blank', foreground = false) {
   const t = await chrome.tabs.create({ url, active: !!foreground });
+  made.add(t.id);
   s.opened.add(t.id);
   if (foreground) s.kept.add(t.id);                     // opened for the user to watch: the end of the session does not close it
   await adopt(s, t.id);
