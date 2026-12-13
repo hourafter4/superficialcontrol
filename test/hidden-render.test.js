@@ -141,7 +141,7 @@ test('a screenshot of a tab in front does not wait for pictures at all', async (
     await sleep(500);                                  // the page has asked for its picture, which is not coming
     const [, ms] = await timed(A.call('computer', { action: 'screenshot' }));
     assert.ok(ms < FAST, `the screenshot took ${Math.round(ms)} ms of a tab that is in front`);
-    await A.call('tabs_close', { tabId: Number(tab.match(/tabId=(\d+)/)[1]) });
+    await raw.worker(`chrome.tabs.remove(${Number(tab.match(/tabId=(\d+)/)[1])})`);               // (not tabs_close: a tab opened in front is the user's to close)
   } finally { s.closeAllConnections(); s.close(); await raw.worker(`chrome.tabs.update(${user.id}, { active: true })`); }      // (Chrome would otherwise go to the agent's tab next door)
 });
 
@@ -209,5 +209,5 @@ test('the overlay is marked still in a tab that is drawn only for a call, and no
   await A.call('read_page', {});
   const shown = await raw.overlay('form.html?glowfront');
   assert.ok(shown.includes('on') && !shown.includes('still'), `in a tab in front the overlay is ${shown}`);
-  await A.call('tabs_close', { tabId: Number(text(front).match(/tabId=(\d+)/)[1]) });
+  await raw.worker(`chrome.tabs.remove(${Number(text(front).match(/tabId=(\d+)/)[1])})`);          // (not tabs_close: a tab opened in front is the user's to close)
 });

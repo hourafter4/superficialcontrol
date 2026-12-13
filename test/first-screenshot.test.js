@@ -48,7 +48,7 @@ async function firstShot(n, zoom) {
     if (zoom) { await raw.worker(`chrome.tabs.setZoom(${id}, ${zoom})`); await sleep(300); }
     return await A.call('computer', { action: 'screenshot' });
   } finally {
-    await A.call('tabs_close', { tabId: id });
+    await raw.worker(`chrome.tabs.remove(${id})`);                       // (not tabs_close: a tab opened in front is the user's to close)
     await raw.worker(`chrome.tabs.update(${user}, { active: true })`);
   }
 }

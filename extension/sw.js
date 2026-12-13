@@ -18,7 +18,7 @@ function session(id, label) {
     const [color, groupColor] = COLORS[colorIdx++ % COLORS.length];
     s = { id, label: clean(label, 40) || id, color, groupColor, tabs: new Set(), tabId: null, who: {}, said: {}, title: '',
       busy: 0, actions: 0, activity: '', activityAt: 0, error: null, stopped: false, since: Date.now(),
-      opened: new Set(), pageOpened: new Map(), kept: new Set(), named: '', collapsed: false,   // see "the end of a session"
+      opened: new Set(), pageOpened: new Map(), grouped: new Set(), kept: new Set(), named: '', collapsed: false,   // see "the end of a session"
       onActivity: pushStatus };   // tools.js calls it when `activity` changes
     sessions.set(id, s);
   }
@@ -95,7 +95,7 @@ chrome.tabs.onRemoved.addListener(tabId => {
   let ours = false;
   for (const s of sessions.values()) {
     if (s.tabs.delete(tabId)) ours = true;
-    s.opened.delete(tabId); s.pageOpened.delete(tabId); s.kept.delete(tabId);
+    s.opened.delete(tabId); s.pageOpened.delete(tabId); s.grouped.delete(tabId); s.kept.delete(tabId);
     if (s.tabId === tabId) s.tabId = [...s.tabs].pop() ?? null;
   }
   if (ours) { pushStatus(); persist(); }
@@ -114,10 +114,12 @@ async function group(s, tabId) {
   try {
     if (s.groupId && await chrome.tabGroups.get(s.groupId).catch(() => null)) {
       await chrome.tabs.group({ tabIds: [tabId], groupId: s.groupId });
+      s.grouped.add(tabId);
       return;
     }
     const { windowId } = await chrome.tabs.get(tabId);   // without it Chrome uses the focused window, even a popup
     s.groupId = await chrome.tabs.group({ tabIds: [tabId], createProperties: { windowId } });
+    s.grouped.add(tabId);
     await chrome.tabGroups.update(s.groupId, { title: s.title, color: s.groupColor });
     s.named = s.title;
     persist();
@@ -332,6 +334,17 @@ async function dispatchTool(s, name, args) {
   }
   if (name === 'tabs_close') {
     if (!s.tabs.has(args.tabId)) throw new Error(`tab ${args.tabId} is not in this session`);
+    // The agents are told to close their tabs when they are done, so this is asked for often, and a tab the user is using is not the agent's to close: it is
+    // handed over instead, as at the end of a session. Read straight before the close, as there.
+    const g = s.groupId ? await chrome.tabGroups.get(s.groupId).catch(() => null) : null;
+    const t = await chrome.tabs.get(args.tabId).catch(() => null);
+    if (t && theirs(s, t, g)) {
+      dropAsk(t.id);
+      await leave(s, t, g);
+      disown(s, t.id);
+      persist();
+      return `Kept tab ${t.id}: the user is using it. It is no longer yours.`;
+    }
     await chrome.tabs.remove(args.tabId);
     return `Closed tabId=${args.tabId}. Current tab: ${s.tabId ?? 'none'}`;
   }
@@ -421,16 +434,32 @@ chrome.tabs.onActivated.addListener(({ tabId }) => {
   for (const s of [...sessions.values(), ...winding]) if (s.tabs.has(tabId) && !byChrome(s, tabId) && !s.kept.has(tabId)) { s.kept.add(tabId); persist(); }
 });
 
-// May this tab be closed? Only if all of this is true, read from the browser now: the agent opened it (or a page of the agent's did); it is still in
-// the agent's group, and the group still has the name and colour the extension gave it (whoever renamed or recoloured it has taken all of it); it is
-// not pinned, not selected, not the tab a window is showing; and the user has not been to it. g: the agent's group as it is now.
-const closable = (s, t, g) => s.opened.has(t.id) && !!s.groupId && t.groupId === s.groupId && !!g && g.title === s.named && g.color === s.groupColor
-  && !t.pinned && !t.highlighted && !t.active && !s.kept.has(t.id);
+// Has the user made this tab theirs? They are on it, or have been to it, or selected it, or pinned it, or made the group it is in their own (renamed or
+// recoloured it), or taken it out of the group the extension put it in. A tab that nobody has touched is not.
+const theirs = (s, t, g) => s.kept.has(t.id) || t.active || t.highlighted || t.pinned
+  || (!!g && (g.title !== s.named || g.color !== s.groupColor)) || (s.grouped.has(t.id) && t.groupId !== s.groupId);
 
-// The session's tabs, one at a time, each read again just before it is closed: what is closable goes. The rest stays: the extension lets go of it (the
-// debugger, and the glow, cursor and status line the agent left in it) and takes it out of the agent's group, unless the user has made that group their
-// own, which is left whole with the name they gave it. live: the session goes on (the Close tabs button): a tab where the agent waits for the user is left
-// as it is, and what stays is no longer the agent's.
+// May this tab be closed when its session ends? Only if the agent opened it (or a page of the agent's did), it is still in the agent's group, and the
+// group is as the extension left it, and the tab is not the user's (see theirs). g: the agent's group as it is now.
+const closable = (s, t, g) => s.opened.has(t.id) && !!s.groupId && t.groupId === s.groupId && !!g && !theirs(s, t, g);
+
+// A tab that stays with the user: the extension lets go of it (the debugger, and the glow, cursor and status line the agent left in it) and takes it out of
+// the agent's group, unless the user has made that group their own, which is left whole with the name they gave it.
+async function leave(s, t, g) {
+  ov(t.id, 'hide');
+  await release(t.id);
+  const claimed = !!g && (g.title !== s.named || g.color !== s.groupColor);
+  if (!claimed && s.groupId && t.groupId === s.groupId) await chrome.tabs.ungroup(t.id).catch(() => {});
+}
+// ... and it is no longer the agent's, in a session that goes on.
+function disown(s, id) {
+  for (const set of [s.tabs, s.opened, s.grouped, s.kept]) set.delete(id);
+  s.pageOpened?.delete(id);
+  if (s.tabId === id) s.tabId = [...s.tabs].pop() ?? null;
+}
+
+// The session's tabs, one at a time, each read again just before it is closed: what is closable goes, the rest stays (see leave). live: the session goes
+// on (the Close tabs button): a tab where the agent waits for the user is left as it is, and what stays is no longer the agent's.
 async function tidy(s, live = false) {
   winding.add(s);
   try {
@@ -440,11 +469,8 @@ async function tidy(s, live = false) {
       const t = await chrome.tabs.get(id).catch(() => null);
       if (!t) continue;
       if (closable(s, t, g)) { await chrome.tabs.remove(id).catch(() => {}); continue; }
-      ov(id, 'hide');
-      await release(id);
-      const theirs = !!g && (g.title !== s.named || g.color !== s.groupColor);
-      if (!theirs && s.groupId && t.groupId === s.groupId) await chrome.tabs.ungroup(id).catch(() => {});
-      if (live) { s.tabs.delete(id); s.opened.delete(id); s.pageOpened?.delete(id); s.kept.delete(id); if (s.tabId === id) s.tabId = [...s.tabs].pop() ?? null; }
+      await leave(s, t, g);
+      if (live) disown(s, id);
     }
   } finally { winding.delete(s); }
 }
@@ -487,7 +513,7 @@ async function sweepBefore() {
   for (const [key, was] of Object.entries(stored)) {
     if (!key.startsWith('sessions:') || key === `sessions:${EPOCH}`) continue;
     for (const rec of Object.values(was)) {
-      if (/^c\d+$/.test(rec.id)) await tidy({ ...rec, tabs: new Set(rec.tabs), opened: new Set(rec.opened), kept: new Set(rec.kept), pageOpened: new Map() });
+      if (/^c\d+$/.test(rec.id)) await tidy({ ...rec, tabs: new Set(rec.tabs), opened: new Set(rec.opened), kept: new Set(rec.kept), grouped: new Set(), pageOpened: new Map() });
     }
     await chrome.storage.session.remove(key);
   }

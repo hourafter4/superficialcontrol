@@ -337,6 +337,90 @@ test('a tab that opened in front of a user who was watching the agent\'s tab is 
   await sw.evaluate(ids => chrome.tabs.remove(ids), [page, link]);
 });
 
+// The agents are told to close their tabs when their task is done. A tab the user is using is not the agent's to close: it is handed over, not closed
+// (the same rules as the end of a session, except that the agent opened it: here it asks for the close).
+const KEPT = id => `Kept tab ${id}: the user is using it. It is no longer yours.`;
+async function twoTabs(name) {
+  const A = agent(name);
+  await A.call('navigate', { url: `${base}/form.html?${name.replace(/\W/g, '')}a` });
+  await A.call('tabs_create', { url: `${base}/form.html?${name.replace(/\W/g, '')}b` });
+  const [a, b] = await tabIds(A);
+  return { A, a, b };
+}
+async function handedOver(A, a, b) {
+  assert.equal((await tab(a)).groupId, -1, 'the tab is out of the agent\'s group');
+  assert.deepEqual(await tabIds(A), [b], 'and no longer in the session');
+}
+
+test('tabs_close keeps a tab the user is on, and says so in one line', async () => {
+  const { A, a, b } = await twoTabs('Close On');
+  await activate(a);
+  assert.equal(text(await A.call('tabs_close', { tabId: a })), KEPT(a));
+  assert.ok(await tab(a), 'it is still open');
+  await handedOver(A, a, b);
+  await sw.evaluate(ids => chrome.tabs.remove(ids), [a, b]);
+  await user.bringToFront();
+});
+
+test('tabs_close keeps a tab the user has been to', async () => {
+  const { A, a, b } = await twoTabs('Close Visited');
+  await activate(a);
+  await user.bringToFront();                           // they went there, and left
+  assert.equal(text(await A.call('tabs_close', { tabId: a })), KEPT(a));
+  assert.ok(await tab(a));
+  await handedOver(A, a, b);
+  await sw.evaluate(ids => chrome.tabs.remove(ids), [a, b]);
+});
+
+test('tabs_close keeps a tab the user pinned', async () => {
+  const { A, a, b } = await twoTabs('Close Pinned');
+  await sw.evaluate(id => chrome.tabs.update(id, { pinned: true }), a);
+  assert.equal(text(await A.call('tabs_close', { tabId: a })), KEPT(a));
+  assert.equal((await tab(a))?.pinned, true, 'it is still open, and pinned');
+  await handedOver(A, a, b);
+  await sw.evaluate(ids => chrome.tabs.remove(ids), [a, b]);
+});
+
+test('tabs_close keeps a tab the user selected with others', async () => {
+  const { A, a, b } = await twoTabs('Close Selected');
+  const [ta, tb] = [await tab(a), await tab(b)];
+  await sw.evaluate(([w, i, j]) => chrome.tabs.highlight({ windowId: w, tabs: [j, i] }), [ta.windowId, ta.index, tb.index]);      // b in front, a selected with it
+  assert.equal(text(await A.call('tabs_close', { tabId: a })), KEPT(a));
+  assert.ok(await tab(a));
+  await handedOver(A, a, b);
+  await sw.evaluate(ids => chrome.tabs.remove(ids), [a, b]);
+  await user.bringToFront();
+});
+
+test('tabs_close keeps a tab of a group the user renamed, and leaves the group whole', async () => {
+  const { A, a, b } = await twoTabs('Close Renamed');
+  const group = (await tab(a)).groupId;
+  await sw.evaluate(g => chrome.tabGroups.update(g, { title: 'KEEP: my taxes' }), group);
+  assert.equal(text(await A.call('tabs_close', { tabId: b })), KEPT(b));
+  assert.equal((await tab(b)).groupId, group, 'it is still in the group the user named');
+  assert.deepEqual(await tabIds(A), [a], 'but it is not the agent\'s any more');
+  await sw.evaluate(ids => chrome.tabs.remove(ids), [a, b]);
+});
+
+test('tabs_close closes a tab that is the agent\'s alone, as it always did', async () => {
+  const { A, a, b } = await twoTabs('Close Plain');
+  assert.equal(text(await A.call('tabs_close', { tabId: b })), `Closed tabId=${b}. Current tab: ${a}`);
+  await gone(b);
+  assert.ok(await tab(a), 'the other tab is untouched');
+  A.close();
+  await gone(a);
+});
+
+test('tabs_close closes a tab that Chrome would not put in the group: it is the agent\'s, nobody has touched it', async () => {
+  const A = agent('Close Ungrouped');
+  await sw.evaluate(() => { globalThis.realGroup = chrome.tabs.group; chrome.tabs.group = () => Promise.reject(new Error('Tabs cannot be edited right now (user may be dragging a tab).')); });
+  try { await A.call('navigate', { url: `${base}/form.html?CloseUngrouped` }); } finally { await sw.evaluate(() => { chrome.tabs.group = globalThis.realGroup; }); }
+  const [a] = await tabIds(A);
+  assert.equal((await tab(a)).groupId, -1, 'the tab was not grouped');
+  assert.match(text(await A.call('tabs_close', { tabId: a })), /^Closed tabId=/);
+  await gone(a);
+});
+
 // Chrome stops a service worker now and then, and the sessions of the one that goes are gone with it: the host, and with it every client's connection,
 // is the worker's own. What those sessions opened is still in the browser, so the next worker finds it where the last one wrote it down
 // (chrome.storage.session) and cleans up by the same rules. A named session (the CLI's) is not over: its client comes back by name.
