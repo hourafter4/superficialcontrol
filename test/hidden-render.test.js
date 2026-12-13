@@ -107,16 +107,61 @@ test('lazy images load when the agent scrolls to them, in a tab nobody is lookin
 
 test('a screenshot waits for a picture that is on its way, up to a limit, instead of showing the grey box it is in', async () => {
   const green = fs.readFileSync(new URL('./fixtures/lazy-green.png', import.meta.url));
-  const slow = http.createServer((req, res) => setTimeout(() => { res.writeHead(200, { 'content-type': 'image/png' }); res.end(green); }, 900));
+  // The start of the picture comes at once (the page can tell it has a size) and the rest 900 ms later: a picture that is on its way, not one that is not coming.
+  const slow = http.createServer((req, res) => { res.writeHead(200, { 'content-type': 'image/png' }); res.write(green.subarray(0, 100)); setTimeout(() => res.end(green.subarray(100)), 900); });
   await new Promise(r => slow.listen(0, '127.0.0.1', r));
   try {
-    // The page asks for the picture 100 ms after it has loaded, and the server takes 900 ms: it is on its way when the call that follows the navigation returns.
+    // The page asks for the picture 100 ms after it has loaded, and the server takes 900 ms to finish it: it is on its way when the call that follows the navigation returns.
     await A.call('navigate', { url: `${base}/slow-image.html?src=${encodeURIComponent(`http://127.0.0.1:${slow.address().port}/pic.png`)}` });
     const shot = await A.call('computer', { action: 'screenshot' });
     const top = await raw.page('slow-image.html', 'Math.round(pic.getBoundingClientRect().top)');
     const [c] = await colors(shot, [[240, top + 100]], claimed(shot)[0]);
     assert.ok(near(c, GREEN), `the screenshot shows ${c} where the picture goes: the grey box, not the picture`);
   } finally { slow.closeAllConnections(); slow.close(); }
+});
+
+// What a screenshot waits for, and what it does not. A picture that never comes (a stuck request, a tracking pixel whose server does not answer, a row of
+// lazy pictures far off to the side) must not hold up every screenshot of the page for the whole wait, and a tab the user can see needs no wait at all.
+const stuck = () => new Promise(r => { const s = http.createServer(() => {}); s.listen(0, '127.0.0.1', () => r(s)); });     // takes the request and never answers
+const stuckPage = (s, size) => `${base}/slow-image.html?${size}&src=${encodeURIComponent(`http://127.0.0.1:${s.address().port}/never.png`)}`;
+const FAST = 450;       // ms: a screenshot is about 150 here, a picture's patience is 500 and the whole wait 1500
+
+test('a screenshot of a tab in front does not wait for pictures at all', async () => {
+  const s = await stuck(), user = await front();
+  try {
+    const tab = text(await A.call('tabs_create', { url: stuckPage(s, 'w=200&h=120'), foreground: true }));
+    await sleep(500);                                  // the page has asked for its picture, which is not coming
+    const [, ms] = await timed(A.call('computer', { action: 'screenshot' }));
+    assert.ok(ms < FAST, `the screenshot took ${Math.round(ms)} ms of a tab that is in front`);
+    await A.call('tabs_close', { tabId: Number(tab.match(/tabId=(\d+)/)[1]) });
+  } finally { s.closeAllConnections(); s.close(); await raw.worker(`chrome.tabs.update(${user.id}, { active: true })`); }      // (Chrome would otherwise go to the agent's tab next door)
+});
+
+test('a screenshot of a background tab gives up on a picture that has not started to come after half a second', async () => {
+  const s = await stuck();
+  try {
+    await A.call('navigate', { url: stuckPage(s, 'w=200&h=120&stuck') });
+    await sleep(300);
+    const [shot, ms] = await timed(A.call('computer', { action: 'screenshot' }));
+    assert.ok(ms < 1100, `the screenshot took ${Math.round(ms)} ms: it waited the whole limit for a picture that is not coming`);
+    assert.ok(image(shot), 'and it is a screenshot');
+  } finally { s.closeAllConnections(); s.close(); }
+});
+
+test('a screenshot of a background tab does not wait for a pixel, nor for pictures that are not on the screen', async () => {
+  const s = await stuck();
+  try {
+    await A.call('navigate', { url: stuckPage(s, 'w=1&h=1&pixel') });
+    await sleep(300);
+    const [, pixel] = await timed(A.call('computer', { action: 'screenshot' }));
+    assert.ok(pixel < FAST, `the screenshot took ${Math.round(pixel)} ms with a 1x1 picture that is not coming`);
+    await A.call('navigate', { url: `${base}/gallery.html` });
+    await sleep(500);
+    const lazy = JSON.parse(await raw.page('gallery.html', `JSON.stringify([...document.images].map(i => i.complete))`));
+    assert.ok(lazy.some(c => !c) && lazy.some(c => c), `some of the pictures are fetched and some are far off, which the browser does not fetch: ${lazy}`);
+    const [, gallery] = await timed(A.call('computer', { action: 'screenshot' }));
+    assert.ok(gallery < FAST, `the screenshot took ${Math.round(gallery)} ms of a row of lazy pictures, most of them off to the right`);
+  } finally { s.closeAllConnections(); s.close(); }
 });
 
 test('a click that starts a transition returns when it has ended, and the screenshot shows the new slide, not two halves', async () => {

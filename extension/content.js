@@ -226,17 +226,32 @@
     });
   }
 
-  // Before a screenshot: let what the page is doing now end, for `cap` ms at most. Two frames first (an observer's callbacks run on a frame, and
-  // the lazy image one of them starts is pending only after it), then until no image on or near the screen is still loading and no animation
-  // that has an end is still running (the next slide, the next image it starts is looked for again).
+  // Before a screenshot of a tab nobody is looking at: let what the page is doing now end, for `cap` ms at most. Two frames first (an observer's callbacks
+  // run on a frame, and the lazy image one of them starts is pending only after it), then until no picture that the screenshot will show is still
+  // coming and no animation that has an end is still running (the next slide, the next picture it starts is looked for again). A picture is waited for
+  // if it is 4 x 4 CSS pixels or more (not a tracking pixel) and on the screen (not one far off to the side of a row that scrolls, which the browser
+  // does not fetch), and, once it has been seen, if its start has come (a page cannot see more of a transfer than that the picture has a size) or
+  // it has been waited for less than half a second: a request that has not answered by then is stuck, and the screenshot goes without it.
   const frame = () => new Promise(r => { requestAnimationFrame(() => r()); setTimeout(r, 100); });      // a page that draws no frame answers all the same
-  const nearScreen = img => { const b = img.getBoundingClientRect(); return b.width > 0 && b.height > 0 && b.bottom > -innerHeight && b.top < 2 * innerHeight; };
+  const inShot = img => { const b = img.getBoundingClientRect(); return b.width >= 4 && b.height >= 4 && b.bottom > 0 && b.top < innerHeight && b.right > 0 && b.left < innerWidth; };
+  const PATIENCE = 500;
   async function settled(cap = 1500) {
     const end = performance.now() + cap;
+    const silent = new Map();                     // picture -> when it was first seen without its start
     await frame(); await frame();
     while (performance.now() < end) {
+      const now = performance.now();
+      const coming = [...document.images].filter(i => {
+        if (i.complete || !inShot(i)) return false;
+        if (i.naturalWidth > 0) return true;                       // its start has come, and the rest is on its way
+        if (!silent.has(i)) silent.set(i, now);
+        return now - silent.get(i) < PATIENCE;
+      });
       const pending = [
-        ...[...document.images].filter(i => !i.complete && nearScreen(i)).map(i => new Promise(r => { i.addEventListener('load', r, { once: true }); i.addEventListener('error', r, { once: true }); })),
+        ...coming.map(i => new Promise(r => {
+          i.addEventListener('load', r, { once: true }); i.addEventListener('error', r, { once: true });
+          if (!i.naturalWidth) setTimeout(r, Math.max(0, PATIENCE - (now - silent.get(i))));       // (and look again when its half second is up)
+        })),
         ...document.getAnimations().filter(a => a.playState === 'running' && Number.isFinite(a.effect?.getComputedTiming().endTime)).map(a => a.finished.catch(() => {})),
       ];
       if (!pending.length) return;

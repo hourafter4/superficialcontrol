@@ -474,12 +474,13 @@ async function scrollToText(tabId, text, loc, up) {
   }
 }
 
-// How long a screenshot lets the page finish what it is doing first (lazy images on their way, a transition under way).
+// How long a screenshot of a tab that is not in front lets the page finish what it is doing first (lazy images on their way, a transition under way).
 const SETTLE = 1500;
 async function screenshot(tabId) {
   const t0 = Date.now(), left = () => Math.max(1000, PAGE_DEADLINE - (Date.now() - t0));      // the page deadline is counted from here: the wait below is part of it
+  // The tab in front draws all the time and what it shows is what the user sees, so there is nothing to wait for: only a tab drawn for this call (drawing()) is let settle.
   // (An older content script has no such function; a page that does not answer, being frozen or busy, is not waited for: its screenshot fails at the deadline.)
-  await withTimeout(call(tabId, 'settled', [SETTLE]).catch(() => {}), SETTLE + 300);
+  if (awake.get(tabId)?.ready) await withTimeout(call(tabId, 'settled', [SETTLE]).catch(() => {}), SETTLE + 300);
   await ov(tabId, 'visible', [false]);
   try {
     const m = await inPage(tabId, 'Page.getLayoutMetrics', {}, left());
