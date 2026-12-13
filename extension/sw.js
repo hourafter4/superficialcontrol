@@ -18,7 +18,7 @@ function session(id, label) {
     const [color, groupColor] = COLORS[colorIdx++ % COLORS.length];
     s = { id, label: clean(label, 40) || id, color, groupColor, tabs: new Set(), tabId: null, who: {}, said: {}, title: '',
       busy: 0, actions: 0, activity: '', activityAt: 0, error: null, stopped: false, since: Date.now(),
-      kept: new Set(), grouped: new Set(), collapsed: false,   // see "the end of a session"
+      opened: new Set(), kept: new Set(), named: '', collapsed: false,   // see "the end of a session"
       onActivity: pushStatus };   // tools.js calls it when `activity` changes
     sessions.set(id, s);
   }
@@ -42,7 +42,7 @@ function retitle(s) {
   if (s.base === base && !taken.has(s.title)) return;
   s.base = s.title = base;
   for (let n = 2; taken.has(s.title); n++) s.title = `${base} ${n}`;
-  if (s.groupId) chrome.tabGroups.update(s.groupId, { title: s.title }).catch(() => {});
+  if (s.groupId) { const title = s.title; chrome.tabGroups.update(s.groupId, { title }).then(() => { s.named = title; }, () => {}); }
 }
 
 const outsiders = new Set();   // tabIds created in the last second that aren't an agent's
@@ -60,6 +60,7 @@ chrome.tabs.onCreated.addListener(async tab => {
   const opener = await pageOpener(tab.pendingUrl || tab.url);
   const s = opener != null && [...sessions.values()].find(x => x.tabs.has(opener));
   if (s) {                                               // else opened by the user or another program: not ours
+    s.opened.add(tab.id);
     await adopt(s, tab.id);
     (s.linked ??= new Set()).add(tab.id);
     // Chrome brings the new tab to the front. If the user wasn't watching the agent's tab, put them back where they were.
@@ -89,12 +90,14 @@ chrome.tabs.onRemoved.addListener(tabId => {
   let ours = false;
   for (const s of sessions.values()) {
     if (s.tabs.delete(tabId)) ours = true;
+    s.opened.delete(tabId); s.kept.delete(tabId);
     if (s.tabId === tabId) s.tabId = [...s.tabs].pop() ?? null;
   }
   if (ours) pushStatus();
 });
 
 function adopt(s, tabId) {
+  if (s.ended) { chrome.tabs.remove(tabId).catch(() => {}); return Promise.resolve(); }      // a call that was still running when its session ended
   s.tabs.add(tabId);
   bind(tabId, s);
   s.tabId = tabId;
@@ -106,13 +109,12 @@ async function group(s, tabId) {
   try {
     if (s.groupId && await chrome.tabGroups.get(s.groupId).catch(() => null)) {
       await chrome.tabs.group({ tabIds: [tabId], groupId: s.groupId });
-      s.grouped.add(tabId);
       return;
     }
     const { windowId } = await chrome.tabs.get(tabId);   // without it Chrome uses the focused window, even a popup
     s.groupId = await chrome.tabs.group({ tabIds: [tabId], createProperties: { windowId } });
-    s.grouped.add(tabId);
     await chrome.tabGroups.update(s.groupId, { title: s.title, color: s.groupColor });
+    s.named = s.title;
     // A new group starts at the far left, after pinned tabs. After that its place is the user's to choose.
     const pinned = await chrome.tabs.query({ windowId, pinned: true });
     await chrome.tabGroups.move(s.groupId, { index: pinned.length });
@@ -122,6 +124,7 @@ async function group(s, tabId) {
 // Agent tabs open in the background so they don't pull the user away, unless the agent asks for the front.
 async function newTab(s, url = 'about:blank', foreground = false) {
   const t = await chrome.tabs.create({ url, active: !!foreground });
+  s.opened.add(t.id);
   if (foreground) s.kept.add(t.id);                     // opened for the user to watch: the end of the session does not close it
   await adopt(s, t.id);
   return t.id;
@@ -396,27 +399,47 @@ const toContent = r => typeof r === 'string'
 // A session ends when its harness is gone: the MCP client exits (the host tells us with session_end) or the bridge goes (the host, and every
 // client's connection with it). A Claude Code session is one MCP client for as long as Claude Code runs, so most never end by themselves
 // while the user works: an idle one has its group collapsed instead, and the agent is told to close its tabs when its task is done.
-// The tabs of a session that ends are closed, and with the last one the group. Not closed, but ungrouped and left to the user: a tab somebody
-// has taken over (opened in front, handed over with request_user, activated since by the user or by Chrome), one the user dragged out of
-// the group, and the tab each window is showing right now. The user never loses a tab they are looking at.
+// The tabs of a session that ends are closed, and with the last one the group, but only the tabs that nothing says are the user's (closable()).
+// Everything else is left to the user, ungrouped: closing a tab loses the page the user may be in, so when in doubt it stays.
 const IDLE_MS = 10 * 60 * 1000;      // a model's turn or a test run between two browser calls is a minute or three; ten is a task that has been left
 
-chrome.tabs.onActivated.addListener(({ tabId }) => { for (const s of sessions.values()) if (s.tabs.has(tabId)) s.kept.add(tabId); });
+// Sessions whose tabs are being looked at one by one (see tidy): a tab the user goes to meanwhile is theirs even if they have left it again by the
+// time its turn comes.
+const winding = new Set();
+chrome.tabs.onActivated.addListener(({ tabId }) => { for (const s of [...sessions.values(), ...winding]) if (s.tabs.has(tabId)) s.kept.add(tabId); });
+
+// May this tab be closed? Only if all of this is true, read from the browser now: the agent opened it (or a page of the agent's did); it is still in
+// the agent's group, and the group still has the name and colour the extension gave it (whoever renamed or recoloured it has taken all of it); it is
+// not pinned, not selected, not the tab a window is showing; and the user has not been to it. g: the agent's group as it is now.
+const closable = (s, t, g) => s.opened.has(t.id) && !!s.groupId && t.groupId === s.groupId && !!g && g.title === s.named && g.color === s.groupColor
+  && !t.pinned && !t.highlighted && !t.active && !s.kept.has(t.id);
+
+// The session's tabs, one at a time, each read again just before it is closed: what is closable goes. The rest stays: the extension lets go of it (the
+// debugger, and the glow, cursor and status line the agent left in it) and takes it out of the agent's group, unless the user has made that group their
+// own, which is left whole with the name they gave it.
+async function tidy(s) {
+  winding.add(s);
+  try {
+    for (const id of [...s.tabs]) {
+      const g = s.groupId ? await chrome.tabGroups.get(s.groupId).catch(() => null) : null;
+      const t = await chrome.tabs.get(id).catch(() => null);
+      if (!t) continue;
+      if (closable(s, t, g)) { await chrome.tabs.remove(id).catch(() => {}); continue; }
+      ov(id, 'hide');
+      await release(id);
+      const theirs = !!g && (g.title !== s.named || g.color !== s.groupColor);
+      if (!theirs && s.groupId && t.groupId === s.groupId) await chrome.tabs.ungroup(id).catch(() => {});
+    }
+  } finally { winding.delete(s); }
+}
 
 async function wrapUp(s) {
+  s.ended = true;                                                                // a call that is still running must not open a tab for a session that is gone
   sessions.delete(s.id);
   pushStatus();
   for (const tabId of s.tabs) dropAsk(tabId);
   for (const p of [...prompts.values()]) if (p.s === s && !p.choice) answer(p, 'deny');
-  const tabs = (await Promise.all([...s.tabs].map(id => chrome.tabs.get(id).catch(() => null)))).filter(Boolean);
-  const shown = new Set((await chrome.tabs.query({ active: true })).map(t => t.id));
-  const away = t => s.grouped.has(t.id) && t.groupId !== s.groupId;          // the user took it out of the group
-  const mine = tabs.filter(t => s.kept.has(t.id) || shown.has(t.id) || away(t));
-  const rest = tabs.filter(t => !mine.includes(t));
-  await Promise.all(mine.map(t => { ov(t.id, 'hide'); return release(t.id); }));              // (the glow, the cursor and the status line an agent leaves in a tab that stays)
-  const inGroup = mine.filter(t => t.groupId !== -1 && t.groupId === s.groupId).map(t => t.id);
-  if (inGroup.length) await chrome.tabs.ungroup(inGroup).catch(() => {});
-  if (rest.length) await chrome.tabs.remove(rest.map(t => t.id)).catch(() => {});
+  await tidy(s);
   pushStatus();
 }
 

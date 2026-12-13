@@ -22,9 +22,17 @@ const text = c => c.map(x => x.text || '').join('');
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const tabIds = async c => [...text(await c.call('tabs_context', {})).matchAll(/tabId=(\d+)/g)].map(m => Number(m[1]));
 const state = () => sw.evaluate(async () => ({
-  tabs: (await chrome.tabs.query({})).map(t => ({ id: t.id, url: t.url, groupId: t.groupId, active: t.active })),
-  groups: (await chrome.tabGroups.query({})).map(g => ({ id: g.id, title: g.title, collapsed: g.collapsed })),
+  tabs: (await chrome.tabs.query({})).map(t => ({ id: t.id, url: t.url, groupId: t.groupId, active: t.active, pinned: t.pinned, highlighted: t.highlighted, index: t.index, windowId: t.windowId })),
+  groups: (await chrome.tabGroups.query({})).map(g => ({ id: g.id, title: g.title, color: g.color, collapsed: g.collapsed })),
 }));
+// A test that says "this stays" has to know the end of the session has been through it. A session of its own, started before and ended after, is the clock:
+// the worker has finished with the sessions that ended before it when the tab of this one is gone.
+async function marker(name) {
+  const M = agent(name);
+  await M.call('navigate', { url: `${base}/form.html?${name.replace(/\W/g, '')}` });
+  const [m] = await tabIds(M);
+  return async () => { await sleep(500); M.close(); await gone(m); };
+}
 const tab = async id => (await state()).tabs.find(t => t.id === id);
 const activate = id => sw.evaluate(i => chrome.tabs.update(i, { active: true }), id);
 async function until(probe, what, ms = 6000) {
@@ -207,6 +215,72 @@ test('a group is not collapsed over the tab a window is showing, nor while its a
     await A.call('request_user', { user_done: true }).catch(() => {});
     await B.call('request_user', { user_done: true });
   } finally { await backToNow(); A.close(); B.close(); C.close(); await user.bringToFront(); }
+});
+
+// What the user has done to a tab, or to the group it is in, says it is theirs. Closing is the exception, made only when nothing says so (see wrapUp).
+test('a group the user renamed is theirs: its tabs stay, and so does its name', async () => {
+  const A = agent('Wrap Name'), over = await marker('Wrap Name Clock');
+  await A.call('navigate', { url: `${base}/form.html?n1` });
+  await A.call('tabs_create', { url: `${base}/form.html?n2` });
+  const [a, b] = await tabIds(A);
+  const group = (await tab(a)).groupId;
+  await sw.evaluate(g => chrome.tabGroups.update(g, { title: 'KEEP: my taxes', color: 'grey' }), group);
+  A.close();
+  await over();
+  assert.ok(await tab(a) && await tab(b), 'both tabs are still open');
+  assert.deepEqual((await state()).groups.filter(g => g.id === group).map(g => g.title), ['KEEP: my taxes'], 'and so is the group, with the name the user gave it');
+  await sw.evaluate(ids => chrome.tabs.remove(ids), [a, b]);
+});
+
+test('a pinned tab stays, even one that was never in the group', async () => {
+  const A = agent('Wrap Pin');
+  const real = () => sw.evaluate(() => { chrome.tabs.group = globalThis.realGroup ?? chrome.tabs.group; });
+  await sw.evaluate(() => { globalThis.realGroup = chrome.tabs.group; chrome.tabs.group = () => Promise.reject(new Error('Tabs cannot be edited right now (user may be dragging a tab).')); });
+  try { await A.call('navigate', { url: `${base}/form.html?p1` }); } finally { await real(); }       // Chrome refused to group the first tab
+  await A.call('tabs_create', { url: `${base}/form.html?p2` });
+  const [a, b] = await tabIds(A);
+  assert.equal((await tab(a)).groupId, -1, 'the first tab was not grouped');
+  await sw.evaluate(id => chrome.tabs.update(id, { pinned: true }), a);
+  A.close();
+  await gone(b);
+  assert.ok(await tab(a), 'the pinned tab is still open');
+  await sw.evaluate(id => chrome.tabs.remove(id), a);
+});
+
+test('tabs the user has selected together are theirs: the one that is not in front stays too', async () => {
+  const A = agent('Wrap Select'), over = await marker('Wrap Select Clock');
+  await A.call('navigate', { url: `${base}/form.html?m1` });
+  await A.call('tabs_create', { url: `${base}/form.html?m2` });
+  const [a, b] = await tabIds(A);
+  const [ta, tb] = [await tab(a), await tab(b)];
+  await sw.evaluate(([w, i, j]) => chrome.tabs.highlight({ windowId: w, tabs: [j, i] }), [ta.windowId, ta.index, tb.index]);       // ctrl-click: b is in front, a is selected with it
+  const now = await state();
+  assert.deepEqual([now.tabs.find(t => t.id === a), now.tabs.find(t => t.id === b)].map(t => [t.active, t.highlighted]), [[false, true], [true, true]], 'a is selected, b is in front');
+  A.close();
+  await over();
+  assert.ok(await tab(a) && await tab(b), 'both tabs are still open');
+  await sw.evaluate(ids => chrome.tabs.remove(ids), [a, b]);
+  await user.bringToFront();
+});
+
+test('a tab the user goes to while the session is being wrapped up stays, even if they have left it again by the time it is looked at', async () => {
+  const A = agent('Wrap Stall');
+  await A.call('navigate', { url: `${base}/form.html?s1`, foreground: true });        // opened in front: it stays, and its ungroup is what takes the time
+  await A.call('tabs_create', { url: `${base}/form.html?s2` });
+  const [a, b] = await tabIds(A);
+  await user.bringToFront();
+  await sw.evaluate(() => { globalThis.realUngroup ??= chrome.tabs.ungroup; chrome.tabs.ungroup = async (...x) => { await new Promise(r => setTimeout(r, 700)); return globalThis.realUngroup.apply(chrome.tabs, x); }; });
+  try {
+    A.close();
+    await sleep(250);                                  // the worker is in the slow ungroup now
+    await activate(b);                                 // the user clicks the tab that was about to be closed ...
+    await sleep(100);
+    await user.bringToFront();                         // ... and goes on to their own
+    await until(async () => (await tab(a)).groupId === -1, 'the first tab to be ungrouped');
+    await sleep(500);
+    assert.ok(await tab(b), 'the tab the user went to is still open');
+  } finally { await sw.evaluate(() => { chrome.tabs.ungroup = globalThis.realUngroup; }); }
+  await sw.evaluate(ids => chrome.tabs.remove(ids), [a, b]);
 });
 
 // Last: it kills the host this browser started, and Chrome starts another.
