@@ -146,8 +146,8 @@ test('the tab stays in the background, is drawn only while the agent works on it
   await until(async () => (await visibility('slider.html?rest')) === 'hidden', 'the tab to go back to being hidden after the agent is quiet', 8000);
 });
 
-test('the agent\'s glow breathes in a tab the user can see, and does not in one that is drawn only for a call: a frame every 16 ms for nobody', async () => {
-  // (Measured: with the glow animating in a drawn background tab the browser spent a third of a core on it; still, 3% over the same calls.)
+test('the overlay is marked still in a tab that is drawn only for a call, and not in a tab the user can see', async () => {
+  // (The ring no longer breathes, so the mark changes nothing you can see: it stays as the overlay's record of which kind of tab it is in.)
   await A.call('navigate', { url: `${base}/slider.html?glow` });
   const hidden = await raw.overlay('slider.html?glow');
   assert.ok(hidden.includes('on') && hidden.includes('still'), `in a background tab the overlay is ${hidden}`);

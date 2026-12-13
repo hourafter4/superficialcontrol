@@ -3,7 +3,7 @@
 import { tools, notes, note, call, ov, pageOpener, busy, ACTIONS, actionOf, usage, bind, foreign, dialogOf, dialogLine, answers, release, drawing, DialogOpen } from './tools.js';
 
 const HOST = 'com.superficialcontrol.bridge';
-const COLORS = [['#8958FE', 'purple'], ['#0E9AC8', 'cyan'], ['#E11D48', 'red'], ['#16A34A', 'green'], ['#F25C2A', 'orange']];
+const COLORS = [['#8958FE', 'purple'], ['#2F6FEB', 'blue'], ['#0D9488', 'cyan'], ['#D97706', 'yellow'], ['#DB2777', 'pink']];   // an agent's colour and the tab group colour that matches it
 // What this extension does that an older one does not, for the bridge to ask for (tabs_context with caps: true) before it sends an argument
 // that needs it: an older extension would ignore the argument and report success (bridge/compat.js).
 const CAPS = ['to_text'];

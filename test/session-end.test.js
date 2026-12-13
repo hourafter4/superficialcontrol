@@ -101,15 +101,15 @@ test('a tab handed over with request_user stays, and its question goes with the 
   const A = agent('Wrap Three');
   await A.call('navigate', { url: `${base}/login.html?w3` });
   const [t] = await tabIds(A);
-  await sleep(4300);                                   // the navigation's own glow goes after 4 s: what is left in the tab is what request_user puts up
+  await sleep(4300);                                   // the navigation's own ring goes after 4 s: what is left in the tab is what request_user puts up
   assert.match(text(await A.call('request_user', { reason: 'Sign in', timeout_s: 1 })), /Still waiting for the user/);     // the card is up, and nobody is waiting on it now
   assert.equal((await tab(t)).active, true, 'the tab came to the front');
   await user.bringToFront();
   const card = () => sw.evaluate(id => chrome.scripting.executeScript({ target: { tabId: id }, func: () => window.__sc.overlay.askRect('go') }).then(([r]) => r.result), t);
   assert.notDeepEqual(await card(), { x: 0, y: 0 }, 'the card is showing its button');
   const page = ctx.pages().find(p => p.url().includes('login.html?w3'));
-  // The overlay lives in a closed shadow root: the DevTools protocol can see into it. 'on' is the glow, the cursor and the status line.
-  const glow = async () => {
+  // The overlay lives in a closed shadow root: the DevTools protocol can see into it. 'on' is the ring, the cursor and the status line.
+  const ringOn = async () => {
     const cdp = await ctx.newCDPSession(page);
     try {
       const { root } = await cdp.send('DOM.getDocument', { depth: -1, pierce: true });
@@ -118,13 +118,13 @@ test('a tab handed over with request_user stays, and its question goes with the 
       return el.attributes[el.attributes.indexOf('class') + 1].split(' ').includes('on');
     } finally { await cdp.detach(); }
   };
-  assert.equal(await glow(), true, 'the agent\'s glow is on');
+  assert.equal(await ringOn(), true, 'the agent\'s ring is on');
   A.close();
   await until(async () => (await tab(t)).groupId === -1, 'the tab to be ungrouped');
   assert.ok(await tab(t), 'still open');
   // The card asks "Done, continue" / "I won't" of a user whom nobody is waiting for any more: it is taken down.
   await until(async () => { const { x, y } = await card(); return x === 0 && y === 0; }, 'the card to be taken down');
-  await until(async () => !(await glow()), 'the glow to go: the tab is the user\'s now');
+  await until(async () => !(await ringOn()), 'the ring to go: the tab is the user\'s now');
   await sw.evaluate(id => chrome.tabs.remove(id), t);
 });
 

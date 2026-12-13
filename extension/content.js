@@ -1,6 +1,6 @@
 // Injected on demand into the ISOLATED world. Page scripts cannot see window.__sc or the ref map.
 // Two jobs: (1) read the page as a compact accessibility-style tree with stable refs,
-// (2) draw the agent overlay (glow border, animated cursor, highlight, click ripple, status pill).
+// (2) draw the agent overlay (page ring, animated cursor, highlight, click ripple, status pill).
 (() => {
   if (window.__sc) return;
 
@@ -741,42 +741,50 @@
     overlayHost.style.cssText = 'all:initial;position:fixed;inset:0;pointer-events:none;z-index:2147483647;';
     const sh = overlayHost.attachShadow({ mode: 'closed' });
     sh.innerHTML = `<style>
-      :host{--c:#8958FE}
-      .glow{position:fixed;inset:0;box-shadow:inset 0 0 0 2px var(--c),inset 0 0 28px 2px color-mix(in srgb,var(--c) 45%,transparent);
-        opacity:0;transition:opacity .25s}
-      .on:not(.still) .glow{animation:breathe 2.4s ease-in-out infinite}
-      .on .glow{opacity:1}
-      @keyframes breathe{50%{box-shadow:inset 0 0 0 2px var(--c),inset 0 0 40px 6px color-mix(in srgb,var(--c) 35%,transparent)}}
-      .cur{position:fixed;left:0;top:0;opacity:0;transition:opacity .2s;will-change:transform}
+      :host{--c:#8958FE;--ink:#8454f4;--ease:cubic-bezier(.23,1,.32,1);--sans:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+        --shadow:0 1px 2px rgba(0,0,0,.12),0 8px 24px rgba(0,0,0,.16);
+        --surface:#f6f6f7;--raised:#efeff1;--bg:#ffffff;--border:#e4e4e7;--border-strong:#d4d4d8;--text:#18181b;--text-secondary:#52525b;--btn-bg:#18181b;--btn-fg:#ffffff}
+      @media (prefers-color-scheme:dark){:host{--surface:#1e1e21;--raised:#27272a;--bg:#161618;--border:#2e2e32;--border-strong:#3f3f46;--text:#f4f4f5;--text-secondary:#a1a1aa;--btn-bg:#f4f4f5;--btn-fg:#18181b}}
+      .ring{position:fixed;inset:0;border:2px solid var(--c);opacity:0;transition:opacity .2s var(--ease)}
+      .on .ring{opacity:1}
+      .on.waiting .ring{border-width:3px}
+      .edge{position:fixed;inset:3px;border:3px solid color-mix(in srgb,var(--c) 28%,transparent);opacity:0;transition:opacity .2s var(--ease)}
+      .on.waiting .edge{opacity:1}
+      .cur{position:fixed;left:0;top:0;opacity:0;transition:opacity .15s var(--ease);will-change:transform}
       .on .cur{opacity:1}
-      .cur svg{display:block;filter:drop-shadow(0 2px 3px rgba(0,0,0,.35))}
-      .tag{position:absolute;left:18px;top:20px;background:color-mix(in srgb,var(--c) 82%,#000);color:#fff;font:600 11px/1 system-ui,-apple-system,"Segoe UI",sans-serif;letter-spacing:.01em;
-        padding:4px 7px;border-radius:9px;white-space:nowrap;max-width:260px;overflow:hidden;text-overflow:ellipsis}
-      .hl{position:fixed;border:2px solid var(--c);border-radius:6px;background:color-mix(in srgb,var(--c) 12%,transparent);
-        opacity:0;transition:all .18s ease-out}
+      .cur svg{display:block}
+      .tag{position:absolute;left:18px;top:20px;background:var(--ink);color:#fff;font:600 11px/1 var(--sans);
+        padding:4px 8px;border-radius:999px;white-space:nowrap;max-width:260px;overflow:hidden;text-overflow:ellipsis}
+      .hl{position:fixed;border:2px solid var(--c);border-radius:8px;background:color-mix(in srgb,var(--c) 12%,transparent);
+        opacity:0;transition:all .18s var(--ease)}
       .rip{position:fixed;width:14px;height:14px;margin:-7px 0 0 -7px;border-radius:50%;border:2px solid var(--c);
-        animation:rip .45s ease-out forwards}
+        animation:rip .45s var(--ease) forwards}
       @keyframes rip{from{transform:scale(.4);opacity:1}to{transform:scale(3.2);opacity:0}}
       .pill{position:fixed;left:50%;bottom:16px;transform:translateX(-50%) translateY(8px);opacity:0;
-        background:rgba(10,10,10,.88);color:#f4f4f6;font:500 12px/1.2 system-ui,-apple-system,"Segoe UI",sans-serif;padding:7px 12px;border-radius:999px;box-shadow:0 0 0 1px rgba(255,255,255,.08),0 8px 30px rgba(0,0,0,.2);
-        max-width:70vw;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;transition:all .2s;display:flex;gap:8px;align-items:center}
+        background:#18181b;color:#f4f4f5;font:500 12px/1.2 var(--sans);padding:7px 12px;border-radius:999px;box-shadow:var(--shadow);
+        max-width:70vw;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;transition:opacity .2s var(--ease),transform .2s var(--ease);display:flex;gap:8px;align-items:center}
       .on .pill{opacity:1;transform:translateX(-50%)}
-      .dot{width:7px;height:7px;border-radius:50%;background:var(--c);flex:none}
-      .on:not(.still) .dot{animation:blink 1s infinite}
-      @keyframes blink{50%{opacity:.3}}
-      .ask{position:fixed;bottom:56px;right:16px;width:min(360px,calc(100vw - 32px));pointer-events:auto;
-        background:#0a0a0a;color:#f4f4f6;border-radius:16px;padding:14px 16px;font:14px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif;
-        box-shadow:0 0 0 2px var(--c),0 0 30px color-mix(in srgb,var(--c) 25%,transparent),0 12px 40px rgba(0,0,0,.35);display:none}
-      .ask.on{display:block;animation:pop .3s cubic-bezier(.16,1,.3,1)}
+      .dot{width:8px;height:8px;border-radius:50%;background:var(--c);flex:none}
+      .ask{position:fixed;bottom:56px;right:16px;width:min(360px,calc(100vw - 32px));pointer-events:auto;overflow:hidden;
+        background:var(--surface);color:var(--text);border:1px solid var(--border);border-radius:12px;padding:14px 16px 14px 19px;
+        font:13px/1.5 var(--sans);box-shadow:var(--shadow);display:none}
+      .ask::before{content:"";position:absolute;left:0;top:0;bottom:0;width:3px;background:var(--c)}
+      .ask.on{display:block;animation:pop .2s var(--ease)}
       @keyframes pop{from{transform:translateY(8px);opacity:0}}
-      .ask .who{font:500 10.5px/1.3 ui-monospace,SFMono-Regular,Menlo,monospace;text-transform:uppercase;letter-spacing:.14em;color:color-mix(in srgb,var(--c) 70%,#fff)}
-      .ask .why{margin:4px 0 12px}
+      .ask .who{font:600 15px/1.3 var(--sans)}
+      .ask .why{margin:4px 0 12px;color:var(--text-secondary)}
       .ask .row{display:flex;gap:8px;justify-content:flex-end}
-      .ask button{font:600 13px system-ui,-apple-system,"Segoe UI",sans-serif;border-radius:8px;padding:7px 12px;cursor:pointer;border:1px solid #333;background:#141418;color:#f4f4f6}
-      .ask button.go{background:color-mix(in srgb,var(--c) 82%,#000);border-color:color-mix(in srgb,var(--c) 82%,#000);color:#fff}
+      .ask button{font:500 13px/1.2 var(--sans);border-radius:8px;padding:7px 12px;cursor:pointer;border:1px solid var(--border-strong);background:var(--bg);color:var(--text);
+        transition:background-color .15s var(--ease),transform .15s var(--ease)}
+      .ask button:hover{background:var(--raised)}
+      .ask button:active{transform:scale(.98)}
+      .ask button:focus-visible{outline:2px solid color-mix(in srgb,var(--text) 35%,transparent);outline-offset:2px}
+      .ask button.go{background:var(--btn-bg);border-color:var(--btn-bg);color:var(--btn-fg);font-weight:600}
+      .ask button.go:hover{background:color-mix(in srgb,var(--btn-bg) 85%,var(--btn-fg))}
+      @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}.rip{display:none}}
     </style>
-    <div class="root"><div class="glow"></div><div class="hl"></div>
-      <div class="cur"><svg width="22" height="24" viewBox="0 0 22 24"><path d="M2 2l7.5 19 2.6-7.9L20 10.6z" fill="var(--c)" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/></svg><div class="tag"></div></div>
+    <div class="root"><div class="ring"></div><div class="edge"></div><div class="hl"></div>
+      <div class="cur"><svg width="22" height="24" viewBox="0 0 22 24"><path d="M2 2l7.5 19 2.6-7.9L20 10.6z" fill="var(--c)" stroke="#fff" stroke-width="1.5" stroke-linejoin="round"/></svg><div class="tag"></div></div>
       <div class="pill"><span class="dot"></span><span class="txt"></span></div>
       <div class="ask" role="dialog"><div class="who"></div><div class="why"></div>
         <div class="row"><button class="no">I won't</button><button class="go">Done, continue</button></div></div></div>`;
@@ -789,6 +797,7 @@
       q(cls).addEventListener('click', e => {
         if (!e.isTrusted) return;
         ui.ask.classList.remove('on');
+        ui.root.classList.remove('waiting');
         chrome.runtime.sendMessage({ sc: 'user', choice });
       });
     }
@@ -806,13 +815,26 @@
     return ui;
   }
 
+  // White text on the agent's colour has to be readable: the ink is that colour, darkened until white on it reaches 4.6:1 (the name pill uses it).
+  const inkOf = hex => {
+    const m = /^#([0-9a-f]{6})$/i.exec(hex);
+    if (!m) return '#18181b';
+    const rgb = [0, 2, 4].map(i => parseInt(m[1].slice(i, i + 2), 16));
+    const lum = c => c.reduce((sum, v, i) => sum + ((v /= 255) <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4) * [.2126, .7152, .0722][i], 0);
+    let k = 1;
+    while (k > 0 && 1.05 / (lum(rgb.map(v => v * k)) + .05) < 4.6) k -= .005;
+    return '#' + rgb.map(v => Math.round(v * k).toString(16).padStart(2, '0')).join('');
+  };
+  const paint = color => { if (color) { overlayHost.style.setProperty('--c', color); overlayHost.style.setProperty('--ink', inkOf(color)); } };
+  const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;     // the cursor jumps and nothing ripples
+
   const overlay = {
-    // still: nobody is looking at this tab (it is drawn only because a call is working on it): the glow and the dot do not breathe and blink, which would
-    // cost a frame every 16 ms (a third of a core in a browser without a GPU) for what nobody sees. Never animated while the overlay is hidden either.
+    // still: nobody is looking at this tab (it is drawn only because a call is working on it). Nothing in the overlay loops any more, so it costs
+    // nothing either way; the flag stays on the root as the record of which kind of tab this is.
     show(label, color, start, still) {
       const u = ensureOverlay();
       if (!overlayHost.isConnected) document.documentElement.appendChild(overlayHost);
-      if (color) overlayHost.style.setProperty('--c', color);
+      paint(color);
       if (start) { pos.x = start.x; pos.y = start.y; u.cur.style.transform = `translate(${pos.x}px,${pos.y}px)`; }
       u.tag.textContent = label || 'Agent';
       u.root.classList.toggle('still', !!still);
@@ -837,11 +859,12 @@
       const from = `translate(${pos.x}px,${pos.y}px)`, to = `translate(${x}px,${y}px)`;
       pos.x = x; pos.y = y;
       u.cur.style.transform = to;
-      if (document.hidden || d < 2) return pos;
-      await u.cur.animate([{ transform: from }, { transform: to }], { duration: ms, easing: 'cubic-bezier(.3,.7,.25,1)' }).finished.catch(() => {});
+      if (document.hidden || d < 2 || calm()) return pos;
+      await u.cur.animate([{ transform: from }, { transform: to }], { duration: ms, easing: 'cubic-bezier(.23,1,.32,1)' }).finished.catch(() => {});
       return { ...pos };
     },
     ripple(x, y) {
+      if (calm()) return;
       const u = ensureOverlay();
       const r = document.createElement('div');
       r.className = 'rip'; r.style.left = x + 'px'; r.style.top = y + 'px';
@@ -854,14 +877,14 @@
     ask(who, why, color) {
       const u = ensureOverlay();
       if (!overlayHost.isConnected) document.documentElement.appendChild(overlayHost);
-      if (color) overlayHost.style.setProperty('--c', color);
+      paint(color);
       u.ask.querySelector('.who').textContent = `${who} needs you`;
       u.ask.querySelector('.why').textContent = why;
       u.ask.classList.add('on');
-      u.root.classList.add('on');
+      u.root.classList.add('on', 'waiting');
       this.status(`Waiting for you: ${why}`);
     },
-    clearAsk() { if (ui) ui.ask.classList.remove('on'); },
+    clearAsk() { if (ui) { ui.ask.classList.remove('on'); ui.root.classList.remove('waiting'); } },
     askRect(which = 'go') {      // test hook: where the user would click
       const b = ensureOverlay().ask.querySelector('.' + which).getBoundingClientRect();
       return { x: b.left + b.width / 2, y: b.top + b.height / 2 };
