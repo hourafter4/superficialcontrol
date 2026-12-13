@@ -236,7 +236,8 @@ Superficial Control lets software act in your signed-in browser. Treat it accord
   - Only point it at sites and tasks you'd trust the agent with.
 - **Chrome's password prompts suppress dialogs.** While Chrome shows "Save password?" or a data-breach warning, it silently blocks `alert()` and `confirm()` in that tab, and the agent isn't told.
 - **Cross-origin iframes** are flagged with their position but not read. Use a screenshot and coordinates.
-- **Chrome shows a "started debugging this browser" bar** while an agent acts. That's how `chrome.debugger` works, and it can't be hidden.
+- **Chrome shows a "started debugging this browser" bar** on an agent's tab as soon as the agent reads or acts on it, even a tab in the background. That's how `chrome.debugger` works, and it can't be hidden.
+- **A background tab an agent is working on sees itself as focused and visible.** That's how it gets drawn: lazy images load and slides finish moving. It lasts for the length of the call and two seconds after, so a page that reacts to being looked at (a chat that marks messages read, a video that pauses when hidden) may react then.
 - **The side panel stores model keys in the browser profile** (`chrome.storage.local`). Moving them into the bridge and the OS keychain is planned.
 - **The bridge needs Node.js on your machine.** A single native binary is planned.
 
