@@ -37,11 +37,9 @@ tree = t(await c.call('read_page', {}));
 await c.call('computer', { action: 'left_click', ref: ref(tree, /link "Lathe"/) });
 await new Promise(r => setTimeout(r, 1500));
 c.close();
-const pages = ctx.pages();
-const videos = await Promise.all(pages.map(p => p.video()?.path()).filter(Boolean));
+// The agent's tab is the one on the fixture server (the welcome page the extension opens is recorded too, and is not the demo).
+const best = await ctx.pages().find(p => p.url().startsWith(base)).video().path();
 await ctx.close(); srv.close();
-// The agent's tab is the longest recording.
-const best = videos.map(v => [v, fs.statSync(v).size]).sort((a, b) => b[1] - a[1])[0][0];
 execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-i', best, '-vf',
   'fps=15,scale=800:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=96[p];[b][p]paletteuse=dither=bayer',
   'docs/demo.gif']);
