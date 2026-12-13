@@ -62,6 +62,23 @@ test('at a browser zoom of 125% a screenshot still shows the whole viewport, not
   } finally { await raw.worker(`chrome.tabs.setZoom(${tab}, 1)`); }
 });
 
+test('at a browser zoom of 125% a page that is scrolled down gives the part that is in view, from the right place', async () => {
+  await A.call('navigate', { url: `${base}/corners.html?scrollzoom` });
+  const tab = await raw.worker(`chrome.tabs.query({}).then(ts => ts.find(t => t.url.includes('corners.html?scrollzoom')).id)`);
+  try {
+    await raw.worker(`chrome.tabs.setZoom(${tab}, 1.25)`);
+    await sleep(300);
+    // A teal band at 1500 px down the page, and the page scrolled to 1450: the band is 50 to 150 px (CSS) below the top of the viewport.
+    await raw.page('corners.html?scrollzoom', `document.body.insertAdjacentHTML('beforeend', '<div style="position:absolute;left:0;top:1500px;width:100%;height:100px;background:rgb(0,160,160)"></div><div style="height:4000px"></div>'); scrollTo(0, 1450)`);
+    await sleep(300);
+    const shot = await A.call('computer', { action: 'screenshot' });
+    const [w] = claimed(shot);
+    const [band, above, below] = await colors(shot, [[w / 2, 100], [w / 2, 20], [w / 2, 200]], w);
+    assert.ok(near(band, [0, 160, 160]), `where the band is, the screenshot shows ${band}`);
+    assert.ok(near(above, [238, 238, 238]) && near(below, [238, 238, 238]), `above and below the band it shows ${above} and ${below}: the page`);
+  } finally { await raw.worker(`chrome.tabs.setZoom(${tab}, 1)`); }
+});
+
 test('lazy images load when the agent scrolls to them, in a tab nobody is looking at', async () => {
   await A.call('navigate', { url: `${base}/lazy.html` });
   const loaded = id => raw.page('lazy.html', `${id}.complete && ${id}.naturalWidth > 0`);
