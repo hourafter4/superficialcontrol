@@ -15,7 +15,7 @@ const { launch, EXT_ID } = await import('./launch.js');
 const { serve } = await import('./server.js');
 const { BrowserClient } = await import('../bridge/client.js');
 
-let ctx, sw, srv, base, user;
+let ctx, sw, srv, base, user, panel;
 const clients = [];
 const agent = (name, session) => { const c = new BrowserClient(name, session); clients.push(c); return c; };
 const text = c => c.map(x => x.text || '').join('');
@@ -51,6 +51,11 @@ const later = minutes => sw.evaluate(m => {
   Date.now = () => globalThis.realNow() + m * 60000;
   return chrome.alarms.create('bridge-heartbeat', { when: globalThis.realNow() + 100, periodInMinutes: 0.5 });
 }, minutes).then(() => sleep(800));
+// The Close tabs button of an agent's card: the side panel asks the worker, by the agent's label. true once it is done.
+const closeTabs = label => panel.evaluate(async label => {
+  const status = await chrome.runtime.sendMessage({ sc: 'bridge' });
+  return chrome.runtime.sendMessage({ sc: 'session-close', id: status.sessions.find(s => s.label === label)?.id });
+}, label);
 const backToNow = () => sw.evaluate(() => { if (globalThis.realNow) Date.now = globalThis.realNow; });
 
 before(async () => {
@@ -59,6 +64,8 @@ before(async () => {
   for (let i = 0; i < 50 && !(fs.existsSync(`${SC_HOME}/run`) && fs.readdirSync(`${SC_HOME}/run`).length); i++) await sleep(100);
   user = await ctx.newPage();
   await user.goto(`${base}/item.html?i=User`);
+  panel = await ctx.newPage();                         // the side panel, opened before any session, so that no agent adopts it
+  await panel.goto(`chrome-extension://${EXT_ID}/sidepanel.html`);
   await user.bringToFront();
 });
 after(async () => { for (const c of clients) c.close(); await backToNow().catch(() => {}); await ctx?.close(); srv?.close(); });
@@ -419,6 +426,20 @@ test('tabs_close closes a tab that Chrome would not put in the group: it is the 
   assert.equal((await tab(a)).groupId, -1, 'the tab was not grouped');
   assert.match(text(await A.call('tabs_close', { tabId: a })), /^Closed tabId=/);
   await gone(a);
+});
+
+// A tab that closes while a call is working on it (the user closed it, or pressed Close tabs) used to fail the call with Chrome's own text.
+test('a call that is working on a tab when Close tabs closes it fails with a sentence, not Chrome\'s "No tab with id"', async () => {
+  const A = agent('Wrap Midcall');
+  await A.call('navigate', { url: `${base}/long.html?mid` });
+  const [t] = await tabIds(A);
+  const call = A.call('computer', { action: 'scroll', scroll_direction: 'down', to_text: 'a phrase that is not in the page', tabId: t }).then(() => 'it returned', e => e.message);
+  await sleep(800);                                    // it is searching the page, screen by screen
+  assert.equal(await closeTabs('Wrap Midcall'), true);
+  const said = await call;
+  assert.match(said, /was closed/, said);
+  assert.doesNotMatch(said, /No tab with id/, said);
+  await gone(t);
 });
 
 // Chrome stops a service worker now and then, and the sessions of the one that goes are gone with it: the host, and with it every client's connection,

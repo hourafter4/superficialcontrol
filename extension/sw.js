@@ -280,6 +280,14 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   if (msg.sc === 'perm' && ['session', 'always', 'deny'].includes(msg.choice)) answer(p, msg.choice);
 });
 
+// A tab that closes while a call is working on it (the user closed it, or pressed Close tabs) fails the call with the browser's own text, "No tab with id:
+// 41157742". Say what happened instead (and only when the tab is gone: a debugger the user cancelled on a tab that is still there says the same).
+async function closedUnder(e) {
+  const id = Number(/(?:No tab with id|Debugger is not attached to the tab with id): (\d+)/.exec(e?.message)?.[1]);
+  if (!id || await chrome.tabs.get(id).then(() => true, () => false)) return e;
+  return new Error(`tab ${id} was closed while this call was running (the user closed it, or pressed Close tabs); tabs_context lists the tabs you have`);
+}
+
 async function dispatch(s, name, args = {}) {
   if (s.stopped && name !== 'tabs_context') throw new Error(`The user paused ${s.label} in the browser's side panel. Stop and tell the user; they can resume it there.`);
   s.busy++;
@@ -292,8 +300,9 @@ async function dispatch(s, name, args = {}) {
     s.error = null;
     return r;
   } catch (e) {
-    s.error = e.message;
-    throw e;
+    const said = await closedUnder(e);
+    s.error = said.message;
+    throw said;
   } finally {
     s.busy--;
     s.actions++;
