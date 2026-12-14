@@ -262,17 +262,19 @@ await out('promo-small-440x280', `<style>${CSS}
   <p class="sub">Any agent, any model, your real browser.<br>Every action on screen.</p>
   <div class="by">by LYSIU</div>`, 440, 280);
 
-// Marquee, 1400x560: the README banner's layout, with two agents' real captures on the right.
+// Marquee, 1400x560: the README banner's layout, with two agents' real captures on the right. Scaled to ~0.6 the
+// 2 px tab outline would survive on some edges only, so its edge is cropped off; the named cursors show who acts.
 await out('marquee-1400x560', `<style>${CSS}
   .l{position:absolute;left:80px;top:0;bottom:0;width:560px;display:flex;flex-direction:column;justify-content:center}
   .l h1{font-size:54px;margin-top:26px}
   .l .sub{font-size:19px;margin-top:18px;line-height:1.5}
-  .r{position:absolute;top:110px;width:330px;height:337px}
+  .r{position:absolute;top:110px;width:330px;height:337px;overflow:hidden}
+  .r img{position:absolute;left:-2px;top:-2px;width:calc(100% + 4px);height:calc(100% + 4px)}
   </style>
   <div class="l">${brandLine}<h1>Any agent.<br>Any model.<br>Your real Chrome.</h1>
   <p class="sub">Every click and keystroke shown on screen.</p></div>
-  <img class="shot r" style="left:680px" src="${img('form')}">
-  <img class="shot r" style="left:1030px" src="${img('search')}">`, 1400, 560);
+  <div class="shot r" style="left:680px"><img src="${img('form')}"></div>
+  <div class="shot r" style="left:1030px"><img src="${img('search')}"></div>`, 1400, 560);
 
 await composer.close();
 console.log('wrote', fs.readdirSync(here).filter(f => f.endsWith('.png')).join(', '), '\nraw captures in', RAW);
