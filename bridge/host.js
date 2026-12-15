@@ -4,15 +4,18 @@
 // Harness shims (mcp.js, cli.js) reach us over a unix socket in a 0700 directory; no TCP port is opened.
 import net from 'node:net';
 import fs from 'node:fs';
-import { RUN_DIR, log } from './paths.js';
+import { RUN_DIR, log, sockPath, parseSock } from './paths.js';
+import { roleOf, parentCommand, browserCommand } from './agent-browser.js';
 
 fs.mkdirSync(RUN_DIR, { recursive: true, mode: 0o700 });
 fs.chmodSync(RUN_DIR, 0o700);
-for (const f of fs.readdirSync(RUN_DIR)) {             // clear sockets left by dead hosts
-  const pid = Number(f.split('.')[0]);
-  if (f.endsWith('.sock') && pid && !alive(pid)) fs.rmSync(`${RUN_DIR}/${f}`, { force: true });
+for (const f of fs.readdirSync(RUN_DIR)) {             // clear sockets left by dead hosts, of either role
+  const p = parseSock(f);
+  if (p && !alive(p.pid)) fs.rmSync(`${RUN_DIR}/${f}`, { force: true });
 }
-const SOCK = `${RUN_DIR}/${process.pid}.sock`;
+// Our parent is Chrome: its --user-data-dir says which browser we serve (a ps that fails means main).
+const ROLE = roleOf(parentCommand());
+const SOCK = sockPath(ROLE);
 
 function alive(pid) { try { process.kill(pid, 0); return true; } catch { return false; } }
 
@@ -77,8 +80,8 @@ const server = net.createServer(sock => {
   sock.on('error', () => {});
 });
 server.listen(SOCK, () => {
-  log(`host ${process.pid} listening on ${SOCK}`);
-  toChrome({ type: 'hello' });                        // lets the extension show "bridge connected"
+  log(`host ${process.pid} (${ROLE}) listening on ${SOCK}`);
+  toChrome({ type: 'hello', role: ROLE, cmd: browserCommand() });   // "bridge connected", plus which browser this is and what starts it
 });
 
 function shutdown() {

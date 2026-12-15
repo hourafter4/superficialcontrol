@@ -3,6 +3,14 @@ import fs from 'node:fs';
 
 export const HOME_DIR = process.env.SC_HOME || `${os.homedir()}/.superficialcontrol`;
 export const RUN_DIR = `${HOME_DIR}/run`;
+export const AGENT_PROFILE = `${HOME_DIR}/agent-browser`;   // the Chrome profile agents drive
+
+// The role is in the socket's name: <pid>.sock serves the user's own Chrome, <pid>.agent.sock the agent browser.
+export const sockPath = (role, pid = process.pid) => `${RUN_DIR}/${pid}${role === 'agent' ? '.agent' : ''}.sock`;
+export function parseSock(name) {
+  const m = /^(\d+)(\.agent)?\.sock$/.exec(name);
+  return m && { pid: Number(m[1]), role: m[2] ? 'agent' : 'main' };
+}
 
 // Logs go to a file: stdout belongs to the protocol in both the host and the MCP shim.
 export function log(...a) {

@@ -1,0 +1,105 @@
+// Which browser a host serves: the role comes from its parent's command line and goes into its socket name and hello.
+// Own SC_HOME and own host processes (a shell stands in for Chrome); the real browser and bridge are never touched.
+import { test, after } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawn, spawnSync } from 'node:child_process';
+import { roleOf, parentCommand, browserCommand } from '../bridge/agent-browser.js';
+import { RUN_DIR, sockPath, parseSock } from '../bridge/paths.js';
+
+const root = path.resolve(import.meta.dirname, '..');
+const hostJs = path.join(root, 'bridge/host.js');
+const clean = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('SC_')));
+const homes = [];
+after(() => { for (const d of homes) fs.rmSync(d, { recursive: true, force: true }); });
+
+test('roleOf says agent only for the whole --user-data-dir=<profile> argument', () => {
+  const p = '/h/agent-browser';
+  assert.equal(roleOf(`/A/Google Chrome --user-data-dir=${p} --no-first-run`, p), 'agent');
+  assert.equal(roleOf(`/A/Google Chrome --no-first-run --user-data-dir=${p}`, p), 'agent');
+  assert.equal(roleOf('/A/Google Chrome --user-data-dir=/h/My Profile/agent-browser --x', '/h/My Profile/agent-browser'), 'agent');
+  assert.equal(roleOf(`/A/Google Chrome --user-data-dir=${p}-old --user-data-dir=${p} --x`, p), 'agent');
+  for (const cmd of [
+    `/A/Google Chrome --user-data-dir=${p}-old --no-first-run`, `/A/Google Chrome --user-data-dir="${p}"`,
+    '/A/Google Chrome --user-data-dir=/h/other', '/A/Google Chrome --no-first-run', '',
+  ]) assert.equal(roleOf(cmd, p), 'main', cmd);
+});
+
+test('socket names carry the role', () => {
+  assert.equal(sockPath('main', 7), `${RUN_DIR}/7.sock`);
+  assert.equal(sockPath('agent', 7), `${RUN_DIR}/7.agent.sock`);
+  assert.equal(sockPath('agent'), `${RUN_DIR}/${process.pid}.agent.sock`);
+  assert.deepEqual(parseSock('123.sock'), { pid: 123, role: 'main' });
+  assert.deepEqual(parseSock('123.agent.sock'), { pid: 123, role: 'agent' });
+  for (const f of ['agent-launch.lock', 'x.sock', '.sock', '123.agent', '123.agent.sock.bak', '123.main.sock', '']) assert.equal(parseSock(f), null, f);
+});
+
+test('parentCommand reads a live process and gives "" when ps cannot', () => {
+  assert.match(parentCommand(process.pid), /node/);
+  assert.equal(parentCommand(spawnSync('/usr/bin/true').pid), '');   // a process that is gone
+  assert.equal(parentCommand(999999999), '');
+});
+
+test('the command to start the agent browser names this repo\'s CLI by absolute path', () => {
+  assert.equal(browserCommand(), `node ${path.join(root, 'bridge/cli.js')} browser`);
+});
+
+// ---- real hosts, with this test in Chrome's place ----
+const tmpHome = () => { const d = fs.mkdtempSync(path.join(os.tmpdir(), 'sc-roles-')); homes.push(d); return d; };
+const socks = home => fs.readdirSync(`${home}/run`).filter(f => f.endsWith('.sock'));
+
+// With `parentFlag`, a shell carrying that argument is the host's parent (the `; :` keeps it alive, so ps shows the
+// flag in its command line). Without, this test is the parent. `hello` is the host's first native frame.
+function startHost(home, parentFlag) {
+  const opts = { env: { ...clean, SC_HOME: home }, stdio: ['pipe', 'pipe', 'inherit'] };
+  const proc = parentFlag
+    ? spawn('/bin/sh', ['-c', `"${process.execPath}" "${hostJs}"; :`, 'sh', parentFlag], opts)
+    : spawn(process.execPath, [hostJs], opts);
+  const closed = new Promise(done => proc.once('close', done));
+  const hello = new Promise((resolve, reject) => {
+    let buf = Buffer.alloc(0);                          // 4-byte little-endian length + JSON
+    proc.stdout.on('data', d => {
+      buf = Buffer.concat([buf, d]);
+      if (buf.length >= 4 && buf.length >= 4 + buf.readUInt32LE(0)) resolve(JSON.parse(buf.subarray(4, 4 + buf.readUInt32LE(0))));
+    });
+    closed.then(() => reject(new Error('the host ended before its hello')));
+  });
+  return { pid: proc.pid, hello, stop: () => { proc.stdin.end(); return closed; } };
+}
+
+test('a host started by an agent-profile parent says agent', async () => {
+  const home = tmpHome();
+  const host = startHost(home, `--user-data-dir=${home}/agent-browser`);
+  try {
+    const hello = await host.hello;
+    assert.equal(hello.role, 'agent');
+    assert.match(hello.cmd, /bridge\/cli\.js browser$/);
+    assert.deepEqual(hello, { type: 'hello', role: 'agent', cmd: browserCommand() });
+    assert.match(socks(home).join(), /^\d+\.agent\.sock$/);
+  } finally { await host.stop(); }
+  assert.deepEqual(socks(home), []);                    // Chrome ending its side of the pipe ends the host and its socket
+});
+
+test('a host started by anything else says main', async () => {
+  const home = tmpHome();
+  const host = startHost(home);
+  try {
+    const hello = await host.hello;
+    assert.deepEqual(hello, { type: 'hello', role: 'main', cmd: browserCommand() });
+    assert.deepEqual(socks(home), [`${host.pid}.sock`]);
+  } finally { await host.stop(); }
+  assert.deepEqual(socks(home), []);
+});
+
+test('the sweep clears dead sockets of both roles and leaves live ones and the launch lock', async () => {
+  const home = tmpHome(), run = `${home}/run`, live = `${process.pid}.agent.sock`;
+  fs.mkdirSync(run, { recursive: true });
+  for (const f of ['999999.sock', '999998.agent.sock', live, 'agent-launch.lock']) fs.writeFileSync(`${run}/${f}`, '');
+  const host = startHost(home);
+  try {
+    await host.hello;
+    assert.deepEqual(fs.readdirSync(run).sort(), ['agent-launch.lock', live, `${host.pid}.sock`].sort());
+  } finally { await host.stop(); }
+});
