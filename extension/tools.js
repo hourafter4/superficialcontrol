@@ -280,10 +280,16 @@ export async function ov(tabId, path, args = [], ms = 700) {
 }
 
 // The session's overlay is up in this tab (an action put it there, or a card for the user): the session keeps it up with its calls (see keepUp). A new object each time.
-export function lights(session, tabId) { lit.set(tabId, { session }); }
+// Not for a session that has ended (a call that was still running when it did), nor for a tab that is no longer the session's: it is the user's now, and the
+// overlay would stay on it for the idle time. Says whether it was done.
+export function lights(session, tabId) {
+  if (session.ended || !session.tabs.has(tabId)) return false;
+  lit.set(tabId, { session });
+  return true;
+}
 
 async function begin(tabId, session, status) {
-  lights(session, tabId);
+  if (!lights(session, tabId)) return;
   session.activity = status;                       // shown in the side panel's agent list
   session.activityAt = Date.now();
   session.onActivity?.();                          // tells the side panel
@@ -295,7 +301,8 @@ async function begin(tabId, session, status) {
 // first call to the last. The page says whether an overlay is up in it (and it was not hidden meanwhile, nor the page left): a tab where none is is forgotten,
 // unless an action has shown one there since the question was asked (the answer is about the page as it was).
 export function keepUp(session) {
-  for (const [id, was] of lit) if (was.session === session) ov(id, 'rest', [idle]).then(up => { if (up !== true && lit.get(id) === was) lit.delete(id); });
+  if (session.ended) return;
+  for (const [id, was] of lit) if (was.session === session && session.tabs.has(id)) ov(id, 'rest', [idle]).then(up => { if (up !== true && lit.get(id) === was) lit.delete(id); });
 }
 
 // Tabs whose last key press left the page where it was scrolled and the focus where it was. The service worker says that nothing changed if its listing agrees (see withPage).

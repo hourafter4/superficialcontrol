@@ -312,6 +312,7 @@ async function closedUnder(e, tab) {
 }
 
 async function dispatch(s, name, args = {}) {
+  if (s.ended) throw new Error('this session has ended');          // a call that was running when it did goes on to its end; what it would start after (a batch's next action, the listing) does not
   if (s.stopped && name !== 'tabs_context') throw new Error(`The user paused ${s.label} in the browser. Stop and tell the user; they resume it with the Resume button on the page or in the side panel, then tell you to go on.`);
   s.busy++;
   if (s.collapsed) expand(s);

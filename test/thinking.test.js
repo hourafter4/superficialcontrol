@@ -74,6 +74,12 @@ const watchPill = page => inOverlay(page, sh => {
 });
 const pills = page => inOverlay(page, () => window.__pills);
 const WAITS = 'Waiting for the agent';
+// The page answers the lookup of the element of a call (a click, form_input) late: the call is in flight, and has put nothing up, for `ms`.
+const holdLookups = ms => sw.evaluate(ms => {
+  globalThis.realRun = chrome.scripting.executeScript.bind(chrome.scripting);
+  chrome.scripting.executeScript = async opts => { if (opts.args?.[0] === 'locate') await new Promise(r => setTimeout(r, ms)); return globalThis.realRun(opts); };
+}, ms);
+const releaseLookups = () => sw.evaluate(() => { chrome.scripting.executeScript = globalThis.realRun; });
 // The extension asks of the worker what the side panel's buttons do: the Close tabs button of the card of the agent named `label`.
 const closeTabs = label => ext.evaluate(async label => {
   const status = await chrome.runtime.sendMessage({ sc: 'bridge' });
@@ -277,4 +283,40 @@ test('the calm pill changes its label a second after the last call, not at once:
   await inOverlay(page, () => window.__sc.overlay.rest(60000));
   await until(async () => (await look(page)).pill === WAITS, 'the label to change', 3000);
   assert.ok(Date.now() - t0 >= 900, `it changed ${Date.now() - t0} ms after the last call`);
+});
+
+// A call that is still running when its session ends (or when Close tabs is pressed) goes on for a while after it: it waits for the page, then lists it. What it starts
+// after the end must not put the agent's overlay back on a tab that is the user's now (it would stay for the idle time, a minute), and a batch must not go on.
+test('a call still running when its session ends, or when Close tabs is pressed, does not put the overlay back on a tab that is the user\'s now', async () => {
+  await idle();
+  for (const [label, end] of [['ending', F => F.close()], ['closing', () => closeTabs('closing')]]) {
+    const F = agent(label);
+    await F.call('navigate', { url: `${base}/form.html?${label}`, foreground: true });
+    const page = pageOf(`form.html?${label}`);
+    const name = text(await F.call('read_page', {})).match(/textbox "Name" \[(ref_\d+)\]/)[1];
+    await until(async () => (await look(page))?.classes.includes('think'), `the calm state (${label})`);
+    await holdLookups(1500);
+    try {
+      const running = F.call('form_input', { ref: name, value: 'late' }).catch(() => {});
+      await sleep(400);                                                 // in flight: its element is being looked up, and nothing has been put up for it yet
+      await end(F);
+      await until(async () => !(await up(page)), `the overlay to go when the agent lets go of the tab (${label})`, 3000);
+      await sleep(2200);                                                // the lookup answers, and the call goes on
+      assert.equal(await up(page), false, `${label}: the overlay is not back`);
+      await running;
+    } finally { await releaseLookups(); }
+  }
+});
+
+test('a batch does not go on after its session has ended', async () => {
+  await idle();
+  const G = agent('batcher');
+  await G.call('navigate', { url: `${base}/form.html?batch`, foreground: true });
+  const page = pageOf('form.html?batch');
+  const batch = G.call('browser_batch', { actions: [{ tool: 'wait', duration: 1.5 }, { tool: 'scroll', scroll_direction: 'down' }, { tool: 'scroll', scroll_direction: 'down' }] }).catch(() => {});
+  await sleep(500);
+  G.close();
+  await sleep(3000);                                                    // the wait is over at 1.5 s: the scrolls would have been made by now
+  assert.equal(await page.evaluate(() => scrollY), 0, 'the scrolls after the end of the session were not made');
+  await batch;
 });
