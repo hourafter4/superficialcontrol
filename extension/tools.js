@@ -791,7 +791,7 @@ export const tools = {
           if (a.clear) await pressKey(tabId, 'ctrl+a');
         } else await begin(tabId, s, 'Typing');
         const typed = String(text);
-        await ov(tabId, 'status', [`Typing “${typed.length > 40 ? typed.slice(0, 39) + '…' : typed}”`]);
+        await ov(tabId, 'typing', [typed]);
         await typeText(tabId, typed);
         out = `Typed ${typed.length} chars.`;
         break;

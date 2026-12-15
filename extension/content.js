@@ -1038,6 +1038,8 @@
   const pauseLabel = () => { ui.pz.textContent = ui.paused ? 'Resume' : 'Pause'; };      // the button says what a click does
   let resumeTimer = 0;      // after a Resume nothing else takes the pill down (the agent's next action brings it back, and rest() takes it down again)
   let idleTimer = 0;        // the agent's last call ended long ago (see rest): the pill, ring and cursor go
+  let neutralTimer = 0;     // the agent's last call ended a second ago (see rest): the pill stops saying what it did
+  const WAITS = 'Waiting for the agent';
 
   const overlay = {
     // still: nobody is looking at this tab (it is drawn only because a call is working on it). Nothing in the overlay loops any more, so it costs
@@ -1045,7 +1047,7 @@
     show(label, color, start, still) {
       const u = ensureOverlay();
       if (!overlayHost.isConnected) document.documentElement.appendChild(overlayHost);
-      clearTimeout(resumeTimer); clearTimeout(idleTimer);
+      clearTimeout(resumeTimer); clearTimeout(idleTimer); clearTimeout(neutralTimer);
       pauseLabel();
       paint(color);
       if (start) { pos.x = start.x; pos.y = start.y; u.cur.style.transform = `translate(${pos.x}px,${pos.y}px)`; }
@@ -1057,7 +1059,7 @@
     hide(gone) {        // a paused agent's pill stays, with its Resume button, until the agent lets go of the tab (gone)
       if (!ui || (ui.paused && !gone)) return;
       if (gone) ui.paused = false;
-      clearTimeout(idleTimer);
+      clearTimeout(idleTimer); clearTimeout(neutralTimer);
       pauseLabel();
       ui.root.classList.remove('on', 'think'); ui.hl.style.opacity = 0;
     },
@@ -1073,11 +1075,22 @@
         ui.hl.style.opacity = 0;              // it is not pointing at anything now (a hover or a drag leaves its box up)
         clearTimeout(idleTimer);
         idleTimer = setTimeout(() => overlay.hide(), idle);
+        // The label is what the last action was (a click, what was typed): for a minute of thinking that is stale, and what was typed is on the screen for anyone who
+        // looks. It changes when the outline does, a second on, so that calls that follow each other do not make the text flash; the next call's label cancels it.
+        clearTimeout(neutralTimer);
+        neutralTimer = setTimeout(() => { ui.pill.textContent = WAITS; }, 1000);
       }
       return up;
     },
     visible(v) { if (overlayHost) overlayHost.style.visibility = v ? 'visible' : 'hidden'; },
-    status(text) { ensureOverlay().pill.textContent = text; },
+    status(text) { clearTimeout(neutralTimer); ensureOverlay().pill.textContent = text; },
+    // What the agent types, on the pill while it is typed: not into a password field, nor where this script cannot tell what the field is (a frame, a shadow root): there
+    // it says how much. (The pill is on the page for anyone who looks, or records the screen.)
+    typing(text) {
+      const f = document.activeElement;
+      const plain = f && (f.matches('input:not([type=password]),textarea') || f.isContentEditable);
+      this.status(plain ? `Typing “${text.length > 40 ? text.slice(0, 39) + '…' : text}”` : `Typing ${text.length} character${text.length === 1 ? '' : 's'}`);
+    },
     // show() then status() in one call, so starting an action costs one injection instead of two.
     begin(label, color, start, text, still) { this.show(label, color, start, still); this.status(text); },
     highlight(rect) {

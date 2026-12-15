@@ -1,8 +1,8 @@
 import os from 'node:os';
 // A slow model thinks for 10-30 s between two calls. The pill, outline and cursor used to go 4 s after each action, so the user saw control lost
-// in the middle of a task. Now they stay up between calls, in a calm state (the dot a ring, the outline and cursor softer, the label unchanged), and
-// go only when no call of the session comes for a minute (shortened here: the worker takes `overlayIdle`, in ms, from storage), when the agent lets
-// go of the tab, or when the user pauses (the pause is what the pill says then). A call on any tab keeps the overlay up in all of the session's tabs.
+// in the middle of a task. Now they stay up between calls, in a calm state (the dot a ring, the outline and cursor softer, the label saying that the pill waits
+// for the agent), and go only when no call of the session comes for a minute (shortened here: the worker takes `overlayIdle`, in ms, from storage), when the
+// agent lets go of the tab, or when the user pauses (the pause is what the pill says then). A call on any tab keeps the overlay up in all of the session's tabs.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -66,13 +66,21 @@ const inOverlay = async (page, fn, ...args) => {
   } })`);
   return result;
 };
+// Every text the pill shows from now on, in order (an observer in the page's extension world, so that nothing that is on it for a moment is missed).
+const watchPill = page => inOverlay(page, sh => {
+  const txt = sh.querySelector('.txt');
+  window.__pills = [txt.textContent];
+  new MutationObserver(() => window.__pills.push(txt.textContent)).observe(txt, { childList: true, characterData: true, subtree: true });
+});
+const pills = page => inOverlay(page, () => window.__pills);
+const WAITS = 'Waiting for the agent';
 // The extension asks of the worker what the side panel's buttons do: the Close tabs button of the card of the agent named `label`.
 const closeTabs = label => ext.evaluate(async label => {
   const status = await chrome.runtime.sendMessage({ sc: 'bridge' });
   return chrome.runtime.sendMessage({ sc: 'session-close', id: status.sessions.find(s => s.label === label)?.id });
 }, label);
 
-test('the pill, outline and cursor stay up past the 4 s they used to go after, calm, with the label of the last action, and the Pause button can be pressed', async () => {
+test('the pill, outline and cursor stay up past the 4 s they used to go after, calm, the pill saying that it waits for the agent, and the Pause button can be pressed', async () => {
   await idle();
   await A.call('navigate', { url: `${base}/form.html?stay` });
   const page = pageOf('form.html?stay');
@@ -81,7 +89,7 @@ test('the pill, outline and cursor stay up past the 4 s they used to go after, c
   await sleep(4600);
   const later = await look(page);
   assert.deepEqual([later.classes.includes('on'), later.classes.includes('think')], [true, true], later.classes.join(' '));
-  assert.equal(later.pill, first.pill, 'the label is still what the last action said');
+  assert.equal(later.pill, WAITS, 'a second after it, the pill does not go on saying what it did: it waits for the agent');
   assert.ok(later.cursor > 0.3 && later.cursor < 0.9, `the cursor is softer, not gone: ${later.cursor}`);
   assert.ok(later.ring > 0.3 && later.ring < 0.9, `so is the outline: ${later.ring}`);
   assert.equal(later.dot, 'rgba(0, 0, 0, 0)', 'the dot is a ring: not filled');
@@ -233,4 +241,40 @@ test('when the agent lets go of a tab the overlay goes at once, not after the id
   D.close();
   await until(async () => !(await up(leaving)), 'the overlay to go when the session ends', 3000);
   assert.ok(pageOf('form.html?leaving'), 'the tab itself stays');
+});
+
+// The pill is on the page for anyone who looks at the screen or records it. It says what the agent is doing, so what it types is on it while it is typed, but never into
+// a password field (it says how much instead), and once the agent has gone quiet it says nothing of what it did last (a minute is long for that).
+test('the pill does not say what is typed into a password field, and a calm pill says that it waits for the agent, not what it did last', async () => {
+  await idle();
+  await A.call('navigate', { url: `${base}/login.html?typing` });
+  const page = pageOf('login.html?typing');
+  const tree = text(await A.call('read_page', {}));
+  const field = re => tree.match(re)[1];
+  await until(async () => (await look(page))?.classes.includes('think'), 'the calm state');
+  await watchPill(page);
+  await A.call('computer', { action: 'type', ref: field(/textbox "Email" \[(ref_\d+)\]/), text: 'ada@example.com' });
+  await A.call('computer', { action: 'type', ref: field(/textbox "Password" \[(ref_\d+)\]/), text: 'hunter2-my-secret' });
+  const said = await pills(page);
+  assert.ok(said.includes('Typing “ada@example.com”'), `what goes into an ordinary field is on the pill while it is typed: ${JSON.stringify(said)}`);
+  assert.ok(!said.some(t => t.includes('hunter2')), `what goes into a password field never is: ${JSON.stringify(said)}`);
+  assert.ok(said.includes('Typing 17 characters'), `it says how much instead: ${JSON.stringify(said)}`);
+  await until(async () => (await look(page)).pill === WAITS, 'the calm pill to say that it waits', 4000);
+  assert.ok(!(await pills(page)).slice(-1)[0].includes('hunter2'), 'and a calm pill has no word of what was typed');
+});
+
+test('the calm pill changes its label a second after the last call, not at once: calls that follow each other do not make it flash', async () => {
+  await idle();
+  await A.call('navigate', { url: `${base}/form.html?grace` });
+  const page = pageOf('form.html?grace');
+  await until(async () => (await look(page))?.classes.includes('think'), 'the calm state');
+  await inOverlay(page, () => window.__sc.overlay.begin('Agent', '#8958FE', null, 'Clicking button "Go"'));
+  await watchPill(page);                                                // (its first entry is that label)
+  await inOverlay(page, () => { const o = window.__sc.overlay; o.rest(60000); setTimeout(() => o.begin('Agent', '#8958FE', null, 'Clicking button "Next"'), 400); });
+  await sleep(1700);                                                    // the second call came 0.4 s after the first ended: 1.3 s ago, and the first's second is long past
+  assert.deepEqual(await pills(page), ['Clicking button "Go"', 'Clicking button "Next"'], 'a call that follows within the second cancels the change');
+  const t0 = Date.now();
+  await inOverlay(page, () => window.__sc.overlay.rest(60000));
+  await until(async () => (await look(page)).pill === WAITS, 'the label to change', 3000);
+  assert.ok(Date.now() - t0 >= 900, `it changed ${Date.now() - t0} ms after the last call`);
 });
