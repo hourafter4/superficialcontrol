@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// One-command setup: registers the browser bridge with Chrome, then adds the "sc" MCP server to every
-// agent harness found on this machine.
+// One-command setup: registers the browser bridge with Chrome and with the agent browser's profile, then adds the "sc" MCP
+// server to every agent harness found on this machine.
 //   npm run setup                      everything found
 //   npm run setup -- --dry-run         show what would change, change nothing
 //   npm run setup -- --only claude,codex
@@ -12,6 +12,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { AGENT_PROFILE } from './paths.js';
+import { browserCommand } from './agent-browser.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const NAME = 'sc';
@@ -92,6 +94,12 @@ if (!remove) {
     const n = out.split('\n').filter(l => l.startsWith('installed')).length;
     console.log(`  browser bridge   registered with ${n} browser profile dir(s); restart the browser once`);
   }
+  if (dry) console.log(`  agent browser    would register the native host in ${AGENT_PROFILE}`);
+  else {
+    fs.mkdirSync(AGENT_PROFILE, { recursive: true, mode: 0o700 });
+    execFileSync(NODE, [path.join(here, 'install.js'), '--profile', AGENT_PROFILE], { encoding: 'utf8' });
+    console.log(`  agent browser    registered in ${AGENT_PROFILE}`);
+  }
 }
 
 let failed = 0;
@@ -106,7 +114,6 @@ for (const h of HARNESSES) {
 }
 
 if (!remove && !dry) {
-  console.log(`\nNext: load the extension (chrome://extensions → Developer mode → Load unpacked → ${path.resolve(here, '../extension')}),`);
-  console.log('restart the browser, then ask any of these agents to "use the sc browser tools".');
+  console.log(`\nNext: run ${browserCommand()} once and follow its steps; agents then use that browser. Restart your agents so they pick up the tools.`);
 }
 process.exitCode = failed ? 1 : 0;

@@ -5,15 +5,23 @@
 //   sc click ref_3          sc type ref_5 "hello"     sc key Enter
 //   sc screenshot out.jpg
 //   sc <tool> '<json args>' (any tool, raw)
+//   sc browser              open the agent browser; the first time, it says how to set it up
 // Calls from one agent share tabs. SC_SESSION, SC_NAME, SC_MODEL and SC_TASK override or add to what is detected.
 // A CLI session has no end the browser can see: when your task is done, close your tabs (sc tabs_context lists them, sc tabs_close '{"tabId":N}').
 import fs from 'node:fs';
 import { BrowserClient } from './client.js';
+import { openAgentBrowser } from './agent-browser.js';
 import { identify, ancestors, who } from './identity.js';
 import { prepare } from './compat.js';
 
 const [tool, ...rest] = process.argv.slice(2);
 if (!tool) { console.error('usage: sc <tool> [args]  (see header of bridge/cli.js)'); process.exit(2); }
+
+// Not a tool call: opens a browser, so there is no client to make and nobody to identify.
+if (tool === 'browser') {
+  try { await openAgentBrowser(); } catch (e) { console.error('error:', e.message); process.exit(1); }
+  process.exit(0);
+}
 
 const shorthand = {
   navigate: ([url]) => ['navigate', { url }],

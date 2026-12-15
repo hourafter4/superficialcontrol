@@ -6,7 +6,7 @@
 
 **Any agent, any model, your real browser. Every action on screen.** · by [LYSIU](https://lysiu.com)
 
-Superficial Control is a Chrome extension and a small local bridge. Any agent harness can use it to work in the Chrome you already use, signed in to everything you're signed in to: Claude Code, Codex, OpenCode, Gemini CLI, Cursor, omp, or a plain script. The built-in side panel does the same with any model you bring. Whoever drives, you watch it happen:
+Superficial Control is a Chrome extension and a small local bridge. Any agent harness can use it to work in Chrome, signed in to the sites you use: Claude Code, Codex, OpenCode, Gemini CLI, Cursor, omp, or a plain script. By default they work in [the agent browser](#the-agent-browser), a Chrome of its own that keeps its logins; your everyday Chrome works too. The built-in side panel does the same with any model you bring. Whoever drives, you watch it happen:
 
 - **an outline around the tab** in that agent's own colour;
 - **a cursor** with the agent's name that glides to each target;
@@ -25,7 +25,7 @@ Claude in Chrome feels fast and smooth because of how it's built, not only becau
 
 ## What it can do
 
-- **Your real browser and logins.** It runs in your everyday Chrome, so there's no separate automation browser. Each agent gets its own coloured tab group and can only touch tabs it opened. Agent tabs open in the background, so an agent starting work doesn't pull you away from the tab you're on, and a background tab is drawn while the agent works on it (lazy images load, slides finish moving, screenshots are of the finished page).
+- **Your real browser and logins.** It runs in real Chrome, not a separate automation browser: in [the agent browser](#the-agent-browser) by default, or in your everyday Chrome if you ask. Each agent gets its own coloured tab group and can only touch tabs it opened. Agent tabs open in the background, so an agent starting work doesn't pull you away from the tab you're on, and a background tab is drawn while the agent works on it (lazy images load, slides finish moving, screenshots are of the finished page).
 - **It tidies up after itself.** When an agent's session ends (its client exits, the bridge goes, or the extension's worker starts over), the tabs it opened close, and its group with them, including tabs its pages opened. Whatever something says is yours stays, out of the agent's group: a tab you've been to or are on (in front, or in another window), one you pinned or selected, one you dragged out of the group or were handed, one it opened in front for you, and every tab of a group you renamed or recoloured. Each agent's card in the side panel has a **Close tabs** button that does the same now. A group whose agent has made no call for 10 minutes collapses, and its next call opens it again; that is all that happens to a named session (the CLI's), which never ends. Agents are also told to close their tabs when their task is done; if one asks to close a tab you are using (one of those above), it is handed over to you instead and the agent is told so.
 - **Real input.** Clicks, typing, keys, scrolling, hover and drag-and-drop arrive as real mouse and keyboard events through `chrome.debugger`, so websites can't tell them apart from yours.
 - **Compact page reading.** The model gets one line per element, for example `button "Search" [ref_4]`. That's 5–8× smaller than Playwright MCP's snapshots on real pages (see [Evaluation](#evaluation)). Refs stay stable until the page changes and are never reused.
@@ -50,7 +50,7 @@ Claude in Chrome feels fast and smooth because of how it's built, not only becau
 
 ## Quick start
 
-You need Chrome, or another Chromium browser such as Edge, Brave, Arc or Vivaldi, and Node.js 22 or later.
+You need Google Chrome and Node.js 22 or later. The agent browser runs on macOS for now. Elsewhere, or with another Chromium browser such as Edge, Brave, Arc or Vivaldi, use your everyday browser instead ([how](#the-agent-browser)).
 
 **Chrome Web Store:** a store listing is in preparation. Until it is live, load the extension unpacked as below. The submission steps are in [`store/SUBMIT.md`](store/SUBMIT.md).
 
@@ -58,7 +58,7 @@ You need Chrome, or another Chromium browser such as Edge, Brave, Arc or Vivaldi
 git clone https://github.com/hourafter4/superficialcontrol
 cd superficialcontrol
 npm install
-npm run setup               # registers the bridge with Chrome and adds "sc" to every agent it finds
+npm run setup               # registers the bridge with Chrome and the agent browser, and adds "sc" to every agent it finds
 ```
 
 `npm run setup` finds Claude Code, Codex (CLI and desktop app, which share one config), Claude Desktop, Cursor, VS Code, Windsurf, Antigravity, Kiro, LM Studio, Gemini CLI, OpenCode and omp, and adds the `sc` MCP server to each one:
@@ -72,9 +72,8 @@ npm run setup               # registers the bridge with Chrome and adds "sc" to 
 | `--only claude,cursor` | Limit which agents are set up |
 | `--remove` | Undo the setup |
 
-1. Open `chrome://extensions`, turn on **Developer mode**, click **Load unpacked** and choose the `extension/` folder.
-2. **Restart the browser** once. Chrome only notices the bridge at startup.
-3. Check that it's connected:
+1. Run `node bridge/cli.js browser`. It opens the agent browser and prints the one-time steps: in its `chrome://extensions` tab, turn on **Developer mode**, click **Load unpacked** and choose the `extension/` folder. Then sign in to the sites your agents need.
+2. Check that it's connected:
 
    ```sh
    node bridge/cli.js navigate example.com
@@ -111,6 +110,7 @@ You can also set these environment variables, for the CLI or the MCP server:
 | `SC_NAME` | The name shown for the agent |
 | `SC_MODEL` | The model shown |
 | `SC_TASK` | The task shown |
+| `SC_BROWSER` | Which browser to use: the agent browser (default), `main` or a host process ID. See [The agent browser](#the-agent-browser). |
 
 ### Use the side panel
 
@@ -126,6 +126,24 @@ To use the built-in agent, open **Ask**, click the gear, and choose a model:
 | Anthropic | choose **Anthropic** as the provider |
 
 Then describe the task. It works on the active tab.
+
+## The agent browser
+
+Agents use a Chrome of their own, not the one you work in. It is real Google Chrome on a profile of its own (`~/.superficialcontrol/agent-browser`), with this extension loaded in it. Sites see an ordinary Chrome: it has no automation flag and no debugging port. Chrome's password manager works in it, and what you sign in to there stays signed in between runs.
+
+- **Open it with `sc browser`.** Run `node bridge/cli.js browser`, or `sc browser` if you have linked the CLI with `npm link`. It starts the agent browser, or brings it to the front if it is already running.
+- **One-time setup.** The first time, `sc browser` opens `chrome://extensions` in the agent browser and prints three steps: turn on **Developer mode**, click **Load unpacked**, and choose this repo's `extension/` folder. Then sign in to the sites your agents need.
+- **After that, agents start it for you.** An agent's first call starts the agent browser in the background, so it doesn't take your focus, and waits up to 30 seconds for it. Until the extension is loaded, the call fails at once and says to run `sc browser`.
+- **After you update the repo,** open `chrome://extensions` in the agent browser and click **Reload** on Superficial Control. Chrome can keep running the old extension code until you do.
+- **Your everyday Chrome instead.** Load the extension there too (**Load unpacked**, as above), restart it once, and set `SC_BROWSER=main`.
+
+`SC_BROWSER` says which browser the CLI or the MCP server uses:
+
+| `SC_BROWSER` | Browser |
+|---|---|
+| unset, or `agent` | The agent browser. It is started if it isn't running. |
+| `main` | Your everyday Chrome. Nothing is started. |
+| a host process ID | That bridge host: the number in the name of its socket in `~/.superficialcontrol/run` (`<pid>.sock`, or `<pid>.agent.sock` for the agent browser). Nothing is started. |
 
 ## How it works
 
@@ -185,7 +203,7 @@ Each line runs as soon as it arrives. A failed command stops the rest of the bat
 
 | | Superficial Control | Claude in Chrome | Playwright MCP |
 |---|---|---|---|
-| Browser | your Chrome profile | your Chrome profile | its own browser |
+| Browser | a Chrome profile of its own, or yours | your Chrome profile | its own browser |
 | Who decides each step | the harness's own model, or any model in the panel | Claude | the harness's model |
 | Works with | any MCP harness, CLI, any model | Claude only | any MCP harness |
 | Shows actions on screen | yes, coloured per agent | yes | no |
@@ -234,7 +252,9 @@ Superficial Control lets software act in your signed-in browser. Treat it accord
   - no prompt-injection defence;
   - `file_upload` can attach any local file the agent names.
   - Only point it at sites and tasks you'd trust the agent with.
-- **Chrome's password prompts suppress dialogs.** While Chrome shows "Save password?" or a data-breach warning, it silently blocks `alert()` and `confirm()` in that tab, and the agent isn't told.
+- **Chrome's password prompts suppress dialogs.** While Chrome shows "Save password?" or a data-breach warning, it silently blocks `alert()` and `confirm()` in that tab, and the agent isn't told. The agent browser keeps Chrome's password manager on, so this can happen there.
+- **The agent browser is a second Chrome.** It has its own icon in the Dock and its own windows, and closing its last window doesn't quit it.
+- **macOS only, for now.** `sc browser` and the automatic start use macOS's `open` and `osascript`. On other systems, use your everyday Chrome with `SC_BROWSER=main`.
 - **Cross-origin iframes** are flagged with their position but not read. Use a screenshot and coordinates.
 - **Chrome shows a "started debugging this browser" bar** on an agent's tab as soon as the agent reads or acts on it, even a tab in the background. That's how `chrome.debugger` works, and it can't be hidden.
 - **A background tab an agent is working on sees itself as focused and visible.** That's how it gets drawn: lazy images load and slides finish moving. It lasts for the length of the call and two seconds after, so a page that reacts to being looked at (a chat that marks messages read, a video that pauses when hidden) may react then.

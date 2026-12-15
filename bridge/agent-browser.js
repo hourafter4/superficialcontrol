@@ -11,6 +11,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 export const EXT_ID = 'gpphbacnojlglabncfbmmcinlnhghbfb';   // pinned by "key" in extension/manifest.json: the same in every profile
 export const LOCK = `${RUN_DIR}/agent-launch.lock`;        // holds the pid of the client that is starting the agent browser
+const COULD_NOT_START = 'Could not start Google Chrome for the agent browser.';
 
 // 'agent' iff the command line has --user-data-dir=<profile> as a whole argument. Plain text on both sides:
 // ps joins arguments with spaces and nothing is resolved, so a profile with spaces in its path still matches.
@@ -48,14 +49,16 @@ export function agentChromePid(profile = AGENT_PROFILE, psOut = processList()) {
   return null;
 }
 
-// Opens Chrome on the agent profile. An agent's call asks for it in the background (-g), so it never takes focus; the user's own
-// `sc browser` leaves that out, and may pass a page to open.
+// Opens Chrome on the agent profile; false if it could not be started (no host registered, or `open` failed). An agent's call asks
+// for it in the background (-g), so it never takes focus; the user's own `sc browser` leaves that out, and may pass a page to open.
 export function launchAgentBrowser({ background = false, url } = {}) {
   fs.mkdirSync(AGENT_PROFILE, { recursive: true, mode: 0o700 });
   fs.chmodSync(AGENT_PROFILE, 0o700);
-  execFileSync(process.execPath, [path.join(here, 'install.js'), '--profile', AGENT_PROFILE], { stdio: 'ignore' });   // the native host, in this profile
-  spawnSync(process.env.SC_OPEN || '/usr/bin/open', [...(background ? ['-g'] : []), '-na', 'Google Chrome', '--args',
+  const host = spawnSync(process.execPath, [path.join(here, 'install.js'), '--profile', AGENT_PROFILE], { stdio: 'ignore' });   // the native host, in this profile
+  if (host.status !== 0) return false;                     // it failed, or could not be run at all (status null)
+  const open = spawnSync(process.env.SC_OPEN || '/usr/bin/open', [...(background ? ['-g'] : []), '-na', 'Google Chrome', '--args',
     `--user-data-dir=${AGENT_PROFILE}`, '--no-first-run', '--no-default-browser-check', ...(url ? [url] : [])], { stdio: 'ignore' });
+  return open.status === 0;
 }
 
 const alive = pid => { try { process.kill(pid, 0); return true; } catch { return false; } };
@@ -78,7 +81,7 @@ async function takeLock(retry = true) {
 
 // Waits until ready() says a host of the agent browser answers. Whoever holds the lock starts the browser, once, unless a
 // Chrome is already on the profile (its extension is off, or not connected yet: starting another would only add a window);
-// the others only wait. `ready` is asked first, and again each interval.
+// the others only wait. A start that fails ends the wait at once. `ready` is asked first, and again each interval.
 export async function ensureAgentBrowser({ ready, timeoutMs = 30000, intervalMs = 250 }) {
   if (!extensionInstalled()) throw new Error(`The agent browser is not set up yet. Run \`${browserCommand()}\` and follow the steps it prints.`);
   fs.mkdirSync(RUN_DIR, { recursive: true, mode: 0o700 });
@@ -87,9 +90,40 @@ export async function ensureAgentBrowser({ ready, timeoutMs = 30000, intervalMs 
   let launched = !holder;
   try {
     while (!(await ready())) {
-      if (!launched) { launched = true; if (agentChromePid() === null) launchAgentBrowser({ background: true }); }
+      if (!launched) {
+        launched = true;
+        if (agentChromePid() === null && !launchAgentBrowser({ background: true })) throw new Error(`${COULD_NOT_START} Run \`${browserCommand()}\` to see why.`);
+      }
       if (Date.now() >= deadline) throw new Error(`The agent browser did not connect within 30 s. Check that the Superficial Control extension is on in its chrome://extensions, or run \`${browserCommand()}\`.`);
       await sleep(intervalMs);
     }
-  } finally { if (holder) fs.rmSync(LOCK, { force: true }); }
+  } finally { if (holder && lockPid() === process.pid) fs.rmSync(LOCK, { force: true }); }   // not if another launcher has taken it since
+}
+
+// Raises the window of the process with this unix id, through System Events. True only if that worked and the process has a window;
+// osascript exits non-zero when it is refused (no permission) or finds no such process.
+export function bringToFront(pid) {
+  const proc = `(first process whose unix id is ${pid})`;
+  const r = spawnSync(process.env.SC_OSASCRIPT || '/usr/bin/osascript', [
+    '-e', `tell application "System Events" to tell ${proc} to set frontmost to true`,
+    '-e', `tell application "System Events" to count windows of ${proc}`,
+  ], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+  return r.status === 0 && Number.parseInt(r.stdout, 10) > 0;
+}
+
+// `sc browser`: the user asks for the agent browser, so unlike an agent's call it may take focus, open chrome://extensions and
+// say what to do next. Throws if Chrome cannot be started.
+export async function openAgentBrowser({ print = console.log } = {}) {
+  const installed = extensionInstalled();
+  const pid = agentChromePid();
+  let started;
+  if (pid === null) started = launchAgentBrowser({ url: installed ? undefined : 'chrome://extensions' });
+  else if (!installed) started = launchAgentBrowser({ url: 'chrome://extensions' });   // Chrome hands the page to the one that is running
+  else started = bringToFront(pid) || launchAgentBrowser();                            // no window to raise: starting it again opens one
+  if (!started) throw new Error(`${COULD_NOT_START} Check that Google Chrome is installed and that ${AGENT_PROFILE} can be written to.`);
+  print(installed ? `Agent browser is open (profile ${AGENT_PROFILE}).` : `One-time setup, in the agent browser's chrome://extensions tab:
+  1. Turn on Developer mode (top right).
+  2. Click Load unpacked.
+  3. Choose this folder: ${path.resolve(here, '../extension')}
+Then sign in to the sites your agents need. Logins stay in this browser.`);
 }

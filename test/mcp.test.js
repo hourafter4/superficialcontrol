@@ -34,6 +34,10 @@ test('the agent is told to close its tabs when its task is done: in the server\'
   for (const name of ['navigate', 'tabs_create', 'tabs_close']) assert.match(tools.find(t => t.name === name).description, /close .*when your task is done/i, name);
 });
 
+test('the agent is told its tabs open in the agent browser, not in the user\'s own Chrome', () => {
+  assert.match(client.getInstructions(), /^Your tabs open in the agent browser, a separate Chrome the user keeps for agents \(it starts on your first call\), not in the user's own Chrome\. /);
+});
+
 test('read_page takes full: true, to list everything again when nothing changed', async () => {
   const { tools } = await client.listTools();
   assert.equal(tools.find(t => t.name === 'read_page').inputSchema.properties.full.type, 'boolean');

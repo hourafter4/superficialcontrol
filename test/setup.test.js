@@ -7,6 +7,9 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 
 const root = path.resolve(import.meta.dirname, '..');
+// paths.js puts the agent profile under SC_HOME when that is set, and under the home directory otherwise: setup must find the throwaway HOME.
+const outerEnv = { ...process.env };
+delete outerEnv.SC_HOME;
 function sandbox() {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'sc-setup-'));
   const bin = path.join(home, 'bin');
@@ -18,7 +21,7 @@ function sandbox() {
   fs.writeFileSync(path.join(home, '.cursor/mcp.json'), JSON.stringify({ mcpServers: { other: { command: 'x' } } }));
   fs.mkdirSync(path.join(home, '.omp'));
   const run = (...a) => spawnSync(process.execPath, [path.join(root, 'bridge/setup.js'), ...a],
-    { encoding: 'utf8', env: { ...process.env, HOME: home, PATH: `${bin}:/usr/bin:/bin` } });
+    { encoding: 'utf8', env: { ...outerEnv, HOME: home, PATH: `${bin}:/usr/bin:/bin` } });
   return { home, run, calls: () => fs.existsSync(`${home}/calls.log`) ? fs.readFileSync(`${home}/calls.log`, 'utf8') : '' };
 }
 
@@ -82,4 +85,35 @@ test('adds sc to VS Code, LM Studio, Antigravity and Kiro in their own config sh
   assert.equal(read(`${s.home}/.kiro/settings/mcp.json`).mcpServers.sc.args[0], mcp);
   s.run('--remove');
   assert.deepEqual(Object.keys(read(`${vscode}/mcp.json`).servers), ['other']);
+});
+
+test('registers the host in the agent profile, and says to run sc browser', () => {
+  const s = sandbox();
+  const profile = `${s.home}/.superficialcontrol/agent-browser`;
+  const r = s.run();
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.ok(fs.existsSync(`${profile}/NativeMessagingHosts/com.superficialcontrol.bridge.json`));
+  assert.equal(fs.statSync(profile).mode & 0o777, 0o700);
+  const lines = r.stdout.split('\n');
+  assert.ok(lines.includes(`  agent browser    registered in ${profile}`), r.stdout);
+  assert.ok(lines.includes(`Next: run node ${path.join(root, 'bridge/cli.js')} browser once and follow its steps; agents then use that browser. Restart your agents so they pick up the tools.`), r.stdout);
+});
+
+test('--dry-run creates no agent profile; --remove leaves it as it is', () => {
+  const s = sandbox();
+  const profile = `${s.home}/.superficialcontrol/agent-browser`;
+  const d = s.run('--dry-run');
+  assert.equal(d.status, 0, d.stdout + d.stderr);
+  assert.ok(d.stdout.split('\n').includes(`  agent browser    would register the native host in ${profile}`), d.stdout);
+  assert.ok(!fs.existsSync(profile));
+  s.run();
+  const host = `${profile}/NativeMessagingHosts/com.superficialcontrol.bridge.json`;
+  const tree = () => fs.readdirSync(profile, { recursive: true }).sort();
+  const [files, text, stat] = [tree(), fs.readFileSync(host, 'utf8'), fs.statSync(host)];
+  const rm = s.run('--remove');
+  assert.match(rm.stdout, /^Removing Superficial Control/);
+  assert.doesNotMatch(rm.stdout, /agent browser/);
+  assert.deepEqual(tree(), files);
+  assert.equal(fs.readFileSync(host, 'utf8'), text);
+  assert.equal(fs.statSync(host).mtimeMs, stat.mtimeMs);          // not even written again
 });

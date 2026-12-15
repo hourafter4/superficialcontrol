@@ -44,7 +44,7 @@ export class BrowserClient {
     let sock = await openFirst(want);
     // Nothing to talk to. Starting the agent browser is ours to do (once, under a lock); the user's own Chrome we leave alone.
     if (!sock && (!want || want === 'agent')) await ensureAgentBrowser({ ready: async () => !!(sock = await openFirst(want)) });
-    if (!sock) throw new Error(`${want === 'main' ? 'No main Chrome connected.' : `No browser with host pid ${want}.`} No browser connected. Open Chrome with the Superficial Control extension (and run \`npm run install-host\` once).`);
+    if (!sock) throw new Error(`${want === 'main' ? 'No main Chrome connected.' : `No browser with host pid ${want}.`} Open Chrome with the Superficial Control extension (and run \`npm run install-host\` once).`);
     let buf = '';
     sock.on('data', d => {
       buf += d;
