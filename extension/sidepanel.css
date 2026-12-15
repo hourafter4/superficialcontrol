@@ -136,8 +136,8 @@ code { font: 400 12px/1.4 var(--mono); background: var(--raised); padding: 0 4px
 .card .cmd button { min-height: 44px; }
 
 /* Under Connect: what went wrong in one line (a dot, not red text, on the card's grey), then the way round it */
-.say { position: relative; margin-top: -8px; padding-left: 16px; font-size: 12px; overflow-wrap: anywhere; }
-.say::before { content: ""; position: absolute; left: 0; top: .55em; width: 8px; height: 8px; border-radius: 50%; background: var(--bad); }
+#connectMsg { position: relative; margin-top: -8px; padding-left: 16px; font-size: 12px; overflow-wrap: anywhere; }
+#connectMsg::before { content: ""; position: absolute; left: 0; top: .55em; width: 8px; height: 8px; border-radius: 50%; background: var(--bad); }
 .card > .link { display: inline-flex; align-items: center; justify-self: start; min-height: 44px; margin-top: -8px; color: var(--text-secondary); font-size: 12px; }
 .card > .link:hover { color: var(--text); }
 

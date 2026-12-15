@@ -52,6 +52,7 @@ test('panel agent fills and submits the form from a streamed command batch', asy
   // The log says what happened in words: no ref, no raw command. Those, the replies and the timings sit behind each step's Details.
   assert.deepEqual(await panel.locator('.act .say').allInnerTexts(),
     ['Typed “Ada Lovelace” into Name', 'Typed “ada@example.com” into Email', 'Chose “Team” in Plan', 'Checked “Send me news”', 'Clicked “Create account”']);
+  assert.equal(await panel.locator('.act .say').first().evaluate(e => getComputedStyle(e, '::before').content), 'none', 'a step has no error dot: that style is for the Connect line only');
   assert.equal(await panel.locator('.step details').first().evaluate(d => d.open), false, 'Details start closed');
   assert.equal(await panel.locator('.step > .act, .step > .think').evaluateAll(els => els.filter(e => /ref_\d|\btok\b/.test(e.innerText)).length), 0, 'no ref or token count on show');
   assert.equal(await panel.locator('.step').count(), 1, 'the reply that only gave the answer has no card of its own');
