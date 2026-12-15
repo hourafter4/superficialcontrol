@@ -9,3 +9,6 @@ bridge/host.sh
 .playwright-mcp/
 .claude/
 dist/
+
+# Demo recordings that are not for the repo
+docs/real-run.gif

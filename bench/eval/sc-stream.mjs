@@ -1,5 +1,5 @@
 // The side-panel design: one-line commands, executed while the reply streams, one model call per batch.
-// Note: fastbrowse's eval proxy buffers each reply, so here the gain from executing mid-stream is NOT measured;
+// Note: the eval proxy buffers each reply, so here the gain from executing mid-stream is NOT measured;
 // only the batching (fewer model calls) is.
 import path from 'node:path';
 import { ROOT, startBrowser, result } from './common.mjs';

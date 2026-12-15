@@ -23,7 +23,7 @@ const { values: opt } = parseArgs({ options: {
   snapshot: { type: 'string' }, ref: { type: 'string' }, tasks: { type: 'string', default: 'all' }, repeat: { type: 'string', default: '3' },
   label: { type: 'string', default: 'run' }, parallel: { type: 'string', default: '3' }, 'max-calls': { type: 'string', default: '40' },
   timeout: { type: 'string', default: '420' }, model: { type: 'string', default: 'deepseek-v4.1-flash' },
-  base: { type: 'string', default: 'https://opencode.ai/inference/go/openai/v1' }, 'env-file': { type: 'string', default: path.join(os.homedir(), 'fastbrowse/.env') },
+  base: { type: 'string', default: 'https://opencode.ai/inference/go/openai/v1' }, 'env-file': { type: 'string', default: path.resolve('.env') },
   'max-cost': { type: 'string', default: '3' }, 'server-instructions': { type: 'boolean' }, preflight: { type: 'boolean' }, keep: { type: 'boolean' },
   out: { type: 'string' }, 'runs-dir': { type: 'string' }, md: { type: 'string' },
 } });

@@ -1,6 +1,6 @@
 // A real agent harness (its own model, loop and prompts) driving Superficial Control over MCP.
 //   EVAL_HARNESS = claude | codex | opencode | omp,   EVAL_HARNESS_MODEL = that harness's model name
-// The harness uses its own provider, so fastbrowse's proxy sees no calls (LLM columns stay empty).
+// The harness uses its own provider, so the eval proxy sees no calls (LLM columns stay empty).
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
