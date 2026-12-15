@@ -107,6 +107,10 @@ test('text near a field that is not its name is not its name: a hint, a price, a
     'row-header': 'textbox "Net pay" [ref] value="row-header"',      // the header of its row names it
     'aria-header': 'textbox "Gadget" [ref] value="aria-header"',
     'aria-cell': 'textbox [ref] value="aria-cell" (row "\u20ac5")',
+    'years-box': 'textbox "Loan term" [ref] value="years-box"',       // the text before the first of two fields names it
+    'months-box': 'textbox [ref] value="months-box"',                // "years" is the unit of the box before it
+    'unit-1': 'textbox [ref] value="unit-1"',
+    'unit-2': 'textbox [ref] value="unit-2"',                        // so is "per day", in an element of its own
   };
   assert.deepEqual(Object.fromEntries(Object.keys(want).map(v => [v, line(v)])), want);
 });

@@ -126,6 +126,14 @@
   const OTHERS = CONTROLS + ',[contenteditable],' + LIVE;
   const NOT_ITS = OTHERS + ',h1,h2,h3,h4,h5,h6,legend,[role=heading]';
   const wordy = t => /\p{L}/u.test(t);
+  // Text that comes right after a control and before this field is the control's (its unit: "years" after a box of years), not the name of this field.
+  const unitOf = s => {
+    for (let p = s.previousSibling; p; p = p.previousSibling) {
+      if (p.nodeType === 3 ? !norm(p.data) : p.nodeType !== 1 || !shown(p)) continue;
+      return p.nodeType === 1 && (p.matches(OTHERS) || !!p.querySelector(OTHERS));
+    }
+    return false;
+  };
   function before(el) {
     for (let box = el, up = 0; box && up < 4 && !box.matches(GROUPS); box = box.parentElement, up++) {
       const cell = box.matches(CELLS);
@@ -139,7 +147,7 @@
           if (s.matches('label') && s.control && s.control !== el && (el.compareDocumentPosition(s.control) & Node.DOCUMENT_POSITION_FOLLOWING)) return '';       // (for a field after this one)
           t = norm(s.innerText);
         } else continue;
-        if (wordy(t)) return t.length > 120 ? '' : t;
+        if (wordy(t)) return t.length > 120 || unitOf(s) ? '' : t;
       }
     }
     return '';

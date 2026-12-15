@@ -187,7 +187,8 @@ test('a word of the query begins a word of the page: "predet" finds "Predetermin
   await A.call('navigate', { url: `${base}/find.html` });
   assert.match(await find('predet'), /^1 match for "predet":\nlink "Predetermined price" \[ref_\d+\]$/);
   assert.equal(await find('determined'), 'Nothing on the page matches "determined": no control, heading or text has that word.', 'not as the end of a word, in a link or in the text');
-  assert.match(await find('term'), /^1 match for "term":\ntextbox/, 'the "Loan term" row, not the link');
+  // Both boxes of the "Loan term" row, and not the link: neither box is called "years" (the unit of the first, which was taken for the name of the second).
+  assert.match(await find('term'), /^2 matches for "term" \(several: choose by the row or section each is in\):\ntextbox \[ref_\d+\] \(row "Loan term years months"\)\ntextbox \[ref_\d+\] \(row "Loan term years months"\)$/);
 });
 
 test('a control the page gave no name is called what its row says, and controls come before headings', async () => {
