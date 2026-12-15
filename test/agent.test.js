@@ -143,6 +143,21 @@ test('stopping skips the commands that have not started yet; the one in flight f
   assert.deepEqual(results, ['C ref_1'], 'the command that was already running reports its result');
 });
 
+// A weak model costs a slow call for each reply: what it is told about the commands is about spending as few as it can.
+test('the model is told to write several commands per reply, not to look again after an action, and to answer as soon as the task is done', async () => {
+  let system;
+  await runAgent({
+    task: 't', cfg: {},
+    stream: async function* (cfg, sys) { system = sys; yield 'A done\n<<END>>'; },
+    exec: async () => 'ok', observe: async () => 'page',
+  });
+  assert.match(system, /Write every step you can already predict in ONE reply, several commands/);
+  assert.match(system, /a reply with one command is a wasted call/);
+  assert.match(system, /Don't use R or G to look again after an action/);
+  assert.match(system, /Stop and answer as soon as the task is done, or the answer is already on the page you were shown/);
+  assert.ok(system.length < 2400, `the prompt is sent with every call: ${system.length} characters`);
+});
+
 // Its model sees only the latest listing and has no way to ask again, so the built-in agent is never told "unchanged".
 test('the built-in agent always reads the whole page', async () => {
   const asked = [];

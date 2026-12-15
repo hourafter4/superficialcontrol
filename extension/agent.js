@@ -18,11 +18,12 @@ R                    stop here and read the page again
 A <answer>           finished: final answer for the user (one line; use \\n for line breaks)
 
 Rules:
-- Write every step you can already predict in ONE reply (e.g. fill all fields, then click submit). After the last command the page is re-read automatically and shown to you.
+- Be fast: every reply is a slow model call. Write every step you can already predict in ONE reply, several commands (e.g. fill all fields, then click submit); a reply with one command is a wasted call. After the last command the page is re-read automatically and shown to you.
+- Don't use R or G to look again after an action: the page comes back to you anyway. Use G only for text the listing does not show (results, prices, messages).
 - Only use refs from the latest page listing. After a click that loads a new page, end the batch; refs on the new page are new.
 - If a command fails, the remaining commands of that batch are skipped and you get the error.
 - If a result says a dialog is open, the page is waiting for you: answer it first, with K Enter (accept) or K Escape (cancel).
-- When the task is done, reply with A and the answer. Never invent results: read them from the page.
+- Stop and answer as soon as the task is done, or the answer is already on the page you were shown: reply with A and the answer, with no extra checks. Never invent results: read them from the page.
 End every reply with <<END>>`;
 
 export const STOP = '<<END>>';
