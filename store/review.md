@@ -1,6 +1,6 @@
 # Chrome Web Store review answers
 
-Paste these into the item's **Privacy practices** tab (and **Test instructions**). They match `extension/manifest.json` as of version 0.1.2 (permissions: alarms, notifications, debugger, tabs, tabGroups, scripting, sidePanel, nativeMessaging, storage, identity; host permission <all_urls>). If a permission is added or removed, update this file before submitting.
+Paste these into the item's **Privacy practices** tab (and **Test instructions**). They match `extension/manifest.json` as of version 0.2.0 (permissions: alarms, notifications, debugger, tabs, tabGroups, scripting, sidePanel, nativeMessaging, storage, identity; host permission <all_urls>). If a permission is added or removed, update this file before submitting.
 
 ## Single purpose
 
@@ -123,10 +123,7 @@ No account is needed. Agent programs (Claude Code, Codex...) need a separate loc
 
 1. Install the extension. A welcome page opens. It shows the one setup command for the local bridge and a "bridge connected" status. Without the bridge it will say not connected. That is expected; you do not need the bridge for this test.
 2. Click the Superficial Control toolbar icon. The side panel opens on the Agents dashboard (it lists agents controlling tabs; it is empty until one acts). Open the Ask view.
-3. Click the gear. Choose a provider and enter a key:
-   - OpenAI-compatible: Base URL https://openrouter.ai/api/v1 , API key <TEST KEY>, Model <MODEL ID>
-   - or Anthropic: choose "Anthropic", enter an Anthropic key and a model ID
-   Press Save. Site access is set to ask before an agent uses a new site; leave it.
+3. Click the gear. Press "OpenRouter", then the link "or paste a key". Paste <TEST KEY> into "Paste the key". In "Pick a model" choose "Other…" and type <MODEL ID>. Press "Connect". The model is checked with one short test question, and the section turns into a row that names OpenRouter and the model. Nothing else needs saving. (For an Anthropic key press "Claude" instead; the steps are the same.) Site access is set to ask before an agent uses a new site; leave it.
 4. Open any page in the current tab, for example https://en.wikipedia.org/wiki/Web_browser .
 5. In Ask type: "Search Wikipedia for Ada Lovelace and tell me the year she was born." and press Run.
 6. A window asks whether to allow the agent on the site. Choose "Allow for this session". ("Always allow on this site" saves it; the settings list lets you remove it. "Don't allow" stops the agent.)

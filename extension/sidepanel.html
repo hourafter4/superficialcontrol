@@ -26,17 +26,20 @@
   <p id="modelHint" hidden>Add a model to run tasks here.</p>
   <div class="model">
     <span id="modelLabel">Model</span>
-    <div class="current" id="current" hidden>
-      <span id="currentText"><span id="currentName"></span><code id="currentModel"></code></span>
-      <button type="button" id="change">Change</button>
+    <div id="current" hidden>
+      <div class="current">
+        <span id="currentText"><span id="currentName"></span><code id="currentModel"></code></span>
+        <button type="button" id="change">Change</button>
+      </div>
+      <button type="button" id="disconnect" class="link">Disconnect</button>
     </div>
     <div class="picks" id="picks" role="group" aria-label="Providers"></div>
-    <div class="card" id="card" hidden>
+    <div class="card" id="card" role="group" aria-labelledby="cardName" hidden>
       <div class="cardhead">
-        <button type="button" id="back" class="back"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" d="M10 3.5 5.5 8l4.5 4.5"/></svg>Providers</button>
+        <button type="button" id="back" class="back" aria-label="Back to providers"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" d="M10 3.5 5.5 8l4.5 4.5"/></svg>Providers</button>
         <p class="lead" id="cardName"></p>
       </div>
-      <p class="signed" id="signedIn" hidden>Signed in to OpenRouter</p>
+      <p class="signed" id="signedIn" role="status" hidden>Signed in to OpenRouter</p>
       <ol class="steps" id="steps">
         <li id="stepSignin" hidden>
           <button type="button" id="signin" class="primary cta">Sign in with OpenRouter</button>
@@ -48,6 +51,7 @@
         <li id="stepLocal" hidden>
           <span class="stitle">Start Ollama so the browser can reach it</span>
           <div class="cmd"><code id="ollamaCmd"></code><button type="button" id="ollamaCopy">Copy</button></div>
+          <p class="hint">If the Ollama app is open, quit it first.</p>
         </li>
         <li id="stepKeyPage" hidden>
           <span class="stitle">Create a key</span>

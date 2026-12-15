@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import crypto from 'node:crypto';
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { PROVIDERS, checkConnection, exchangeCode, openRouterAuthUrl, pkceChallenge, pkceVerifier } from '../extension/providers.js';
+import { PROVIDERS, byAddress, checkConnection, exchangeCode, openRouterAuthUrl, pkceChallenge, pkceVerifier, presetOf } from '../extension/providers.js';
 import { streamText } from '../extension/agent.js';
 
 const SC_HOME = `${os.tmpdir()}/sc-providers`;
@@ -44,6 +44,21 @@ test('the provider table: twelve providers in the order of the grid, with the va
   assert.equal(go.keyHelp, 'Account › Personal API keys › Add API key. Pick the workspace with your Go subscription. For DeepSeek models, allow Global under Settings › Privacy › Regions.');
   assert.match(zen.keyHelp, /Personal API keys/);
   assert.doesNotMatch(zen.keyHelp, /Global/, 'the Global setting is a Go restriction');
+});
+
+test('which provider a saved model belongs to: the preset it was saved with, else the address it uses', () => {
+  const go = 'https://opencode.ai/inference/go/openai/v1';
+  assert.equal(presetOf({ preset: 'opencode-zen', provider: 'openai', baseUrl: go }), 'opencode-zen', 'what was chosen is not second-guessed');
+  for (const baseUrl of [go, `${go}/`, 'HTTPS://OpenCode.ai/inference/go/openai/v1']) assert.equal(presetOf({ provider: 'openai', baseUrl }), 'opencode-go', baseUrl);
+  assert.equal(presetOf({ preset: 'not-a-provider', provider: 'openai', baseUrl: go }), 'opencode-go', 'a preset nobody knows counts for nothing');
+  assert.equal(presetOf({ provider: 'openai', baseUrl: 'https://openrouter.ai/api/v1' }), 'openrouter');
+  assert.equal(presetOf({ provider: 'anthropic', baseUrl: '' }), 'claude', 'Anthropic with no address is the default address');
+  assert.equal(presetOf({ provider: 'openai', baseUrl: 'http://localhost:11434/v1' }), 'ollama', 'what the old settings told people to type');
+  assert.equal(presetOf({ provider: 'openai', baseUrl: 'http://127.0.0.1:9/v1' }), 'other');
+  assert.equal(presetOf({ provider: 'openai', baseUrl: '' }), 'other');
+  assert.equal(presetOf({ provider: 'anthropic', baseUrl: 'https://api.openai.com/v1' }), 'other', 'the wire format has to agree with the address');
+  assert.equal(byAddress({ preset: 'other', provider: 'openai', baseUrl: go }), 'opencode-go', 'by address alone: the Go address typed under Other');
+  assert.equal(byAddress({ preset: 'opencode-zen', provider: 'openai', baseUrl: 'http://127.0.0.1:9/v1' }), 'other');
 });
 
 test('pkceChallenge is the RFC 7636 example, and a verifier is 32 random bytes in base64url', async () => {
@@ -88,6 +103,10 @@ test('exchangeCode refused: the error carries the status and what OpenRouter sai
   await assert.rejects(exchangeCode('c', 'v', { fetch: async () => { throw new TypeError('Failed to fetch'); } }), e => e.status === undefined && /Failed to fetch/.test(e.message));
 });
 
+test('exchangeCode gives up after the timeout too, and says so in plain words', async () => {
+  await assert.rejects(exchangeCode('c', 'v', { fetch: () => new Promise(() => {}), timeoutMs: 40 }), e => e.status === undefined && /too long/.test(e.message));
+});
+
 test('checkConnection, OpenAI-compatible: one small chat call, then ok', async () => {
   const { fetch, calls } = stubFetch(() => json(200, { choices: [{ message: { content: 'OK' } }] }));
   assert.deepEqual(await checkConnection({ ...CHAT, baseUrl: 'https://api.example.test/v1/' }, { fetch }), { ok: true });
@@ -102,23 +121,46 @@ test('checkConnection, OpenAI-compatible: one small chat call, then ok', async (
   assert.equal('authorization' in calls[1].init.headers, false, 'no key, no Authorization header (a model on this computer)');
 });
 
-test('checkConnection sorts a refusal: key, model, or could not reach', async () => {
+test('checkConnection sorts an answer: key, model, or an error of some other kind; only no answer at all is "network"', async () => {
   const check = async (reply, cfg = CHAT) => checkConnection(cfg, { fetch: stubFetch(reply).fetch });
   for (const status of [401, 403]) assert.deepEqual(await check(json(status, { error: { message: 'Incorrect API key provided' } })), { ok: false, reason: 'key', message: 'Incorrect API key provided' });
   assert.deepEqual(await check(json(404, { error: { message: 'The model `x` does not exist' } })), { ok: false, reason: 'model', message: 'The model `x` does not exist' });
   assert.equal((await check(json(400, { error: { message: 'foo/bar is not a valid model ID', code: 400 } }))).reason, 'model', 'OpenRouter answers 400 for an unknown model');
   assert.equal((await check(json(400, { error: { message: 'Model Not Exist' } }))).reason, 'model', 'so does DeepSeek');
   assert.equal((await check(json(400, { error: { message: "Model nope isn't included in OpenCode Go. See the models it includes at https://opencode.ai/console/go." } }))).reason, 'model', 'OpenCode Go answers 400 for a model outside the plan');
-  assert.equal((await check(json(400, { error: { message: "Unsupported parameter: 'max_tokens' is not supported with this model." } }))).reason, 'network', 'a rejected parameter is not a missing model');
+  assert.equal((await check(json(400, { error: { message: "Unsupported parameter: 'max_tokens' is not supported with this model." } }))).reason, 'error', 'a rejected parameter is not a missing model, and not a missing connection either');
   assert.equal((await check(json(404, { type: 'error', error: { type: 'not_found_error', message: 'model: claude-x' } }), { ...CHAT, provider: 'anthropic' })).reason, 'model');
-  for (const status of [429, 500, 502]) assert.equal((await check(json(status, { error: { message: 'busy' } }))).reason, 'network');
+  for (const status of [402, 429, 500, 502]) assert.equal((await check(json(status, { error: { message: 'busy' } }))).reason, 'error', `${status} is an answer, so it is never "could not reach"`);
   const gemini = await check(json(400, [{ error: { code: 400, message: 'API key not valid. Please pass a valid API key.' } }]));
   assert.deepEqual(gemini, { ok: false, reason: 'key', message: 'API key not valid. Please pass a valid API key.' }, "Gemini refuses a key with a 400, in a list");
   assert.deepEqual(await check(json(400, { code: 'Client specified an invalid argument', error: 'Incorrect API key provided: xai-***.' })),
     { ok: false, reason: 'key', message: 'Incorrect API key provided: xai-***.' }, 'xAI too, with the message as a string');
-  assert.deepEqual(await check(new Response('Bad gateway', { status: 502 })), { ok: false, reason: 'network', message: 'Bad gateway' });
-  assert.equal((await check(new Response('<html><body>502</body></html>', { status: 502 }))).message, '', 'an error page is not a message');
+  assert.deepEqual(await check(new Response('Bad gateway', { status: 502 })), { ok: false, reason: 'error', message: 'Bad gateway' });
+  assert.deepEqual(await check(new Response('<html><body>502</body></html>', { status: 502 })), { ok: false, reason: 'error', message: '' }, 'an error page is not a message');
   assert.deepEqual(await checkConnection(CHAT, { fetch: async () => { throw new TypeError('Failed to fetch'); } }), { ok: false, reason: 'network', message: 'Failed to fetch' });
+});
+
+const NEWER = "Unsupported parameter: 'max_tokens' is not supported with this model. Use 'max_completion_tokens' instead.";
+test('checkConnection: the ChatGPT models ask for max_completion_tokens at once, and any address that asks for it gets one more try', async () => {
+  const ASK = [{ role: 'user', content: 'Reply with OK' }];
+  const a = stubFetch(() => json(200, { choices: [{ message: { content: 'OK' } }] }));
+  assert.deepEqual(await checkConnection({ ...CHAT, baseUrl: 'https://api.openai.com/v1', preset: 'openai' }, { fetch: a.fetch }), { ok: true });
+  assert.equal(a.calls.length, 1);
+  assert.deepEqual(a.calls[0].body, { model: 'm-1', messages: ASK, max_completion_tokens: 5, stream: false }, 'newer models refuse max_tokens');
+
+  const b = stubFetch((url, init) => 'max_tokens' in JSON.parse(init.body) ? json(400, { error: { message: NEWER } }) : json(200, {}));
+  assert.deepEqual(await checkConnection(CHAT, { fetch: b.fetch }), { ok: true }, 'refused for max_tokens, then asked the other way');
+  assert.deepEqual(b.calls.map(c => Object.keys(c.body).filter(k => /tokens/.test(k))), [['max_tokens'], ['max_completion_tokens']]);
+  assert.equal(b.calls[1].body.max_completion_tokens, 5);
+
+  const c = stubFetch(() => json(400, { error: { message: 'Bad request' } }));
+  assert.equal((await checkConnection(CHAT, { fetch: c.fetch })).reason, 'error');
+  assert.equal(c.calls.length, 1, 'a refusal that does not name it is not retried');
+  const d = stubFetch(() => json(400, { error: { message: NEWER } }));
+  const r = await checkConnection(CHAT, { fetch: d.fetch });
+  assert.equal(d.calls.length, 2, 'one more try, not a loop');
+  assert.equal(r.reason, 'error');
+  assert.equal(r.message, NEWER.length > 120 ? `${NEWER.slice(0, 119)}…` : NEWER);
 });
 
 test("checkConnection trims the server's message to 120 characters", async () => {
@@ -132,8 +174,16 @@ test('checkConnection gives up after the timeout, even for a fetch that ignores 
   const r = await checkConnection(CHAT, { fetch: () => new Promise(() => {}), timeoutMs: 40 });
   assert.equal(r.ok, false);
   assert.equal(r.reason, 'network');
+  assert.equal(r.timeout, true, 'so the panel can tell a slow model from an absent one');
   assert.match(r.message, /too long/);
   assert.ok(Date.now() - t0 < 1000);
+});
+
+test('a timeout reads as a timeout also when the fetch honours its signal and rejects with an AbortError of its own', async () => {
+  const honest = (url, { signal }) => new Promise((_, no) => signal.addEventListener('abort', () => no(new DOMException('This operation was aborted', 'AbortError'))));
+  const r = await checkConnection(CHAT, { fetch: honest, timeoutMs: 40 });
+  assert.deepEqual(r, { ok: false, reason: 'network', message: 'It took too long to answer.', timeout: true });
+  await assert.rejects(exchangeCode('c', 'v', { fetch: honest, timeoutMs: 40 }), e => e.status === undefined && /too long/.test(e.message));
 });
 
 test('checkConnection, Anthropic: the native path and the headers the agent sends', async () => {
@@ -398,6 +448,7 @@ test('a refused key says so, keeps what was saved, offers Save anyway, and editi
   await page.click('#connectModel');
   await page.locator('#connectMsg').waitFor();
   assert.equal(await msg(page), 'The key was refused. Check it and try again. Incorrect API key provided');
+  assert.equal(await focused(page), 'connectModel', 'the focus came back to the button that was pressed; it did not fall to the page');
   assert.deepEqual(await saved(), { ...OTHER }, 'the config that was saved is still the one in storage');
   assert.equal(await page.locator('#card').isVisible(), true, 'the card stays for another try');
   assert.equal(await page.innerText('#connectModel'), 'Connect');
@@ -427,12 +478,14 @@ test('an unknown model, and no connection, each say so in a plain line with the 
   await page.click('#connectModel');
   await page.locator('#connectMsg').waitFor();
   assert.equal(await msg(page), "That model isn't available on OpenCode Go. Pick another. Model not found");
+  assert.equal(await focused(page), 'connectModel');
   assert.deepEqual(await saved(), { ...OTHER });
 
   await answer(t, GO_CHAT, route => route.abort('connectionrefused'));          // the same address, now unreachable: the later route wins
-  await page.click('#connectModel');
+  await page.keyboard.press('Enter');                                           // from the keyboard: Connect had the focus again, so Enter presses it
   await page.waitForFunction(() => /Couldn't reach/.test(document.getElementById('connectMsg').textContent));
   assert.equal(await msg(page), "Couldn't reach OpenCode Go. Failed to fetch");
+  assert.equal(await focused(page), 'connectModel', 'and after that failure too');
   assert.deepEqual(await saved(), { ...OTHER });
   assert.equal(calls.length, 1);
 });
@@ -546,7 +599,7 @@ test('Claude is checked on the native path with the key in x-api-key', async t =
   assert.deepEqual(await saved(), { provider: 'anthropic', baseUrl: 'https://api.anthropic.com', apiKey: 'sk-ant-test', model: 'claude-sonnet-5-5', preset: 'claude' });
 });
 
-test('Other with Anthropic and no address is checked at api.anthropic.com, and saved with the address left empty', async t => {
+test('Other with Anthropic and no address is checked at api.anthropic.com, saved with the address left empty, and counted as Claude', async t => {
   const calls = [];
   await answer(t, 'https://api.anthropic.com/v1/messages', reply(200, { content: [{ type: 'text', text: 'OK' }] }, calls));
   const page = await openPanel(t);
@@ -558,8 +611,8 @@ test('Other with Anthropic and no address is checked at api.anthropic.com, and s
   await page.click('#connectModel');
   await page.locator('#current').waitFor();
   assert.equal(calls.length, 1);
-  assert.deepEqual(await saved(), { provider: 'anthropic', baseUrl: '', apiKey: 'sk-ant-x', model: 'claude-x', preset: 'other' });
-  assert.equal(await page.innerText('#currentText'), 'Other\nclaude-x');
+  assert.deepEqual(await saved(), { provider: 'anthropic', baseUrl: '', apiKey: 'sk-ant-x', model: 'claude-x', preset: 'claude' });
+  assert.equal(await page.innerText('#currentText'), 'Claude\nclaude-x');
 });
 
 // ---------- Sign in with OpenRouter ----------
@@ -695,6 +748,20 @@ test('OpenRouter: "or paste a key" shows the steps of a key, and "or sign in wit
   assert.equal(await page.innerText('#viaKey'), 'or paste a key');
 });
 
+test('OpenRouter: Sign in stays pressed until the key is in, so a second press cannot start a second sign-in', async t => {
+  await answer(t, OR_KEYS, route => setTimeout(() => route.fulfill({ status: 200, contentType: 'application/json', headers: CORS, body: JSON.stringify({ key: 'sk-or-v1-slow' }) }), 900));
+  const page = await openPanel(t);
+  await stubSignIn(page, 'ok');
+  await page.click('#gear');
+  await pick(page, 'openrouter');
+  await page.click('#signin');
+  await page.waitForTimeout(350);                             // the window is done, the exchange is not
+  assert.equal(await page.locator('#signin').isDisabled(), true);
+  assert.equal(await page.innerText('#signin'), 'Signing in…');
+  await page.locator('#signedIn').waitFor();
+  assert.equal((await page.evaluate(() => window.__auth)).length, 1, 'one window, one key');
+});
+
 test('Change to OpenRouter with a key already saved starts in the key steps, with the sign-in one link away', async t => {
   const page = await openPanel(t, { provider: 'openai', baseUrl: 'https://openrouter.ai/api/v1', apiKey: 'sk-or-v1-saved', model: '~anthropic/claude-sonnet-latest', preset: 'openrouter' });
   await page.click('#gear');
@@ -705,6 +772,281 @@ test('Change to OpenRouter with a key already saved starts in the key steps, wit
   assert.equal(await page.inputValue('#apiKey'), 'sk-or-v1-saved', 'no second key is made on the user\'s account just to change the model');
   assert.equal(await page.inputValue('#modelPick'), '~anthropic/claude-sonnet-latest');
   assert.equal(await page.innerText('#viaKey'), 'or sign in with OpenRouter');
+});
+
+// ---------- a check that fails: what the user is told, and where the focus is ----------
+const stored = keys => sw.evaluate(k => chrome.storage.local.get(k), keys);
+const inView = (page, sel) => page.evaluate(s => {          // inside the visible part of the settings sheet?
+  const r = document.querySelector(s).getBoundingClientRect(), p = document.getElementById('settings').getBoundingClientRect();
+  return r.top >= p.top - 0.5 && r.bottom <= p.bottom + 0.5;
+}, sel);
+const OLLAMA_CHAT = 'http://localhost:11434/v1/chat/completions';
+
+test('ChatGPT models: the check asks the way newer models want it, so a good key is not turned away', async t => {
+  const calls = [];
+  await answer(t, 'https://api.openai.com/v1/chat/completions', route => {
+    const body = JSON.parse(route.request().postData());
+    calls.push(body);
+    const refuse = 'max_tokens' in body;                      // what OpenAI's newer models do
+    route.fulfill({ status: refuse ? 400 : 200, contentType: 'application/json', headers: CORS, body: JSON.stringify(refuse ? { error: { message: NEWER } } : OK) });
+  });
+  const page = await openPanel(t);
+  await page.click('#gear');
+  await pick(page, 'openai');
+  await page.fill('#apiKey', 'sk-test');
+  await page.click('#connectModel');
+  await page.locator('#current').waitFor();
+  assert.equal(calls.length, 1, 'asked once, the right way');
+  assert.equal(calls[0].max_completion_tokens, 5);
+  assert.equal('max_tokens' in calls[0], false);
+  assert.deepEqual(await saved(), { provider: 'openai', baseUrl: 'https://api.openai.com/v1', apiKey: 'sk-test', model: 'gpt-6.2-sol', preset: 'openai' });
+});
+
+test('an address that wants max_completion_tokens is asked a second time with it, and connects', async t => {
+  const page = await openPanel(t);
+  await page.click('#gear');
+  await pick(page, 'other');
+  stub.length = 0;
+  await page.fill('#baseUrl', `${base}/llm/v1`);
+  await page.fill('#apiKey', 'good-key');
+  await page.fill('#model', 'wants-completion-tokens');
+  await page.click('#connectModel');
+  await page.locator('#current').waitFor();
+  assert.deepEqual(stub.map(c => ['max_tokens' in c.body, 'max_completion_tokens' in c.body]), [[true, false], [false, true]]);
+  assert.equal((await saved()).model, 'wants-completion-tokens');
+});
+
+test('an answer that is an error says who answered, and is never worded as not reaching them', async t => {
+  const page = await openPanel(t);
+  await page.click('#gear');
+  await pick(page, 'opencode-go');
+  await page.fill('#apiKey', 'oc_sk_test');
+  for (const [status, text] of [[429, 'Rate limit exceeded'], [402, 'This request requires more credits'], [503, 'Overloaded']]) {
+    await answer(t, GO_CHAT, reply(status, { error: { message: text } }));
+    await page.click('#connectModel');
+    await page.waitForFunction(() => /answered/.test(document.getElementById('connectMsg').textContent));
+    assert.equal(await msg(page), `OpenCode Go answered with an error. ${text}`, `${status}`);
+  }
+  assert.deepEqual(await saved(), {});
+});
+
+test('a card with no key to refuse never says the key was refused', async t => {
+  const page = await openPanel(t);
+  await page.click('#gear');
+  await pick(page, 'other');
+  await page.fill('#baseUrl', `${base}/llm/v1`);
+  await page.fill('#model', 'stub-model');                    // and no key
+  await page.click('#connectModel');
+  await page.locator('#connectMsg').waitFor();
+  assert.equal(await msg(page), 'That address wants a key. Paste one and try again. Incorrect API key provided');
+});
+
+test('On this Mac: a refusal says how to let the browser in, and the other failures say what Ollama needs', async t => {
+  const page = await openPanel(t);
+  await page.click('#gear');
+  await pick(page, 'ollama');
+  assert.match(await page.innerText('#stepLocal'), /If the Ollama app is open, quit it first\./);
+  const tries = [
+    [reply(403, { error: 'forbidden' }), 'Ollama refused the browser. Quit the Ollama app, then start it with the command above. forbidden'],
+    [reply(404, { error: { message: "model 'gpt-oss:20b' not found" } }), "Ollama doesn't have that model. Run ollama pull gpt-oss:20b, or pick another. model 'gpt-oss:20b' not found"],
+    [route => route.abort('connectionrefused'), "Couldn't reach Ollama. Is it running? Failed to fetch"],
+    [reply(500, { error: { message: 'out of memory' } }), 'Ollama answered with an error. out of memory'],
+  ];
+  for (const [handler, line] of tries) {
+    await answer(t, OLLAMA_CHAT, handler);
+    await page.click('#connectModel');
+    await page.waitForFunction(l => document.getElementById('connectMsg').textContent === l, line);
+    assert.doesNotMatch(await msg(page), /key was refused|On this Mac/);
+    assert.equal(await focused(page), 'connectModel');
+  }
+  assert.deepEqual(await saved(), {});
+
+  // A big model is still loading and nothing comes back for 15 s: the clock is moved, not waited for.
+  await page.clock.install();
+  await answer(t, OLLAMA_CHAT, () => {});                     // never answered
+  await page.click('#connectModel');
+  await page.waitForFunction(() => document.getElementById('connectModel').textContent === 'Connecting…');
+  await page.clock.fastForward(16000);
+  for (let i = 0; i < 50 && !/still loading/.test(await page.textContent('#connectMsg')); i++) await new Promise(r => setTimeout(r, 100));   // polled from here: the page's timers are the ones being moved
+  assert.equal(await msg(page), 'Ollama is still loading the model. Wait a moment and press Connect again. It took too long to answer.');
+  assert.equal(await focused(page), 'connectModel');
+});
+
+// ---------- Save, Disconnect, and answers that come too late ----------
+test('Save with a card filled in connects it first: one press, nothing dropped, Saved once it is', async t => {
+  const calls = [];
+  await answer(t, GO_CHAT, reply(200, OK, calls));
+  const page = await openPanel(t);
+  await page.click('#gear');
+  await pick(page, 'opencode-go');
+  await page.fill('#apiKey', 'oc_sk_test');
+  await page.selectOption('#animate', 'off');
+  await page.click('#save');                                  // not Connect
+  await page.locator('#current').waitFor();
+  await page.waitForFunction(() => document.getElementById('save').textContent === 'Saved');
+  assert.equal(calls.length, 1, 'the card was checked like any other');
+  assert.deepEqual(await saved(), { ...GO, apiKey: 'oc_sk_test' });
+  assert.equal((await stored('animate')).animate, false, 'and the rest of settings went with it');
+  await page.locator('#settings').waitFor({ state: 'hidden', timeout: 4000 });
+});
+
+test('Save with a card that does not connect says why, where it can be seen, and neither says Saved nor closes', async t => {
+  await answer(t, GO_CHAT, reply(401, { error: { message: 'Invalid API key' } }));
+  const page = await openPanel(t);
+  await page.click('#gear');
+  await pick(page, 'opencode-go');
+  await page.fill('#apiKey', 'oc_sk_wrong');
+  await page.selectOption('#animate', 'off');
+  await page.click('#save');
+  await page.locator('#connectMsg').waitFor();
+  assert.equal(await msg(page), 'The key was refused. Check it and try again. Invalid API key');
+  assert.equal(await page.innerText('#save'), 'Save', 'not Saved: the model is not');
+  assert.equal(await focused(page), 'connectModel', 'the way to go on has the focus');
+  assert.equal(await inView(page, '#connectMsg'), true, 'and the message is on screen');
+  await page.waitForTimeout(1300);
+  assert.equal(await page.locator('#settings').isVisible(), true, 'settings did not close on a card that is not done');
+  assert.deepEqual(await saved(), {});
+  assert.equal((await stored('animate')).animate, false, 'what has nothing to do with the card is saved');
+});
+
+test('Save with a card that was only opened closes as before; with a half-filled one it says what is missing', async t => {
+  const calls = [];
+  await answer(t, GO_CHAT, reply(200, OK, calls));
+  let page = await openPanel(t);
+  await page.click('#gear');
+  await pick(page, 'opencode-go');
+  await page.click('#save');                                  // nothing was typed: there is nothing to connect
+  await page.waitForFunction(() => document.getElementById('save').textContent === 'Saved');
+  await page.locator('#settings').waitFor({ state: 'hidden', timeout: 4000 });
+  assert.equal(calls.length, 0);
+  assert.deepEqual(await saved(), {});
+
+  page = await openPanel(t);
+  await page.click('#gear');
+  await pick(page, 'opencode-go');
+  await page.fill('#apiKey', 'x');
+  await page.fill('#apiKey', '');                             // typed, then taken back
+  await page.click('#save');
+  assert.equal(await msg(page), 'Paste the key first.');
+  assert.equal(await focused(page), 'apiKey');
+  assert.equal(await page.innerText('#save'), 'Save');
+  assert.equal(calls.length, 0);
+});
+
+test('Disconnect removes the key and the model, brings the grid back, and leaves the rest of settings alone', async t => {
+  const page = await openPanel(t, { ...GO, animate: 'smooth' });
+  await page.click('#gear');
+  assert.equal(await page.locator('#disconnect').isVisible(), true);
+  assert.ok((await page.locator('#disconnect').boundingBox()).height >= 44);
+  await page.click('#change');
+  assert.equal(await page.locator('#disconnect').isVisible(), false, 'only beside the row that says what is connected');
+  await page.keyboard.press('Escape');
+  await page.click('#gear');
+  await page.click('#disconnect');
+  assert.equal(await page.locator('#picks').isVisible(), true);
+  assert.equal(await page.locator('#current').isVisible(), false);
+  assert.equal(await page.locator('#disconnect').isVisible(), false);
+  assert.equal(await page.evaluate(() => document.activeElement.dataset.provider), 'openrouter', 'the focus went to the grid');
+  assert.deepEqual(await saved(), {}, 'provider, address, key, model and preset are gone from storage');
+  assert.equal((await stored('animate')).animate, 'smooth');
+  assert.equal((await stored('permMode')).permMode, 'act');
+  assert.equal(await page.textContent('#modelTag'), 'No model set');
+  await pick(page, 'opencode-go');
+  assert.equal(await page.inputValue('#apiKey'), '', 'the key is not left in the page either');
+  await page.keyboard.press('Escape');
+  await page.click('#viewAsk');
+  await page.fill('#task', 'anything');
+  await page.click('#go');
+  await page.locator('#modelHint').waitFor();                 // Run is asking for a model again
+});
+
+test('an answer that comes after the card was left, or the settings closed, saves nothing', async t => {
+  let release;
+  const gate = new Promise(r => { release = r; });
+  const calls = [];
+  await answer(t, GO_CHAT, async route => { calls.push(1); await gate; route.fulfill({ status: 200, contentType: 'application/json', headers: CORS, body: JSON.stringify(OK) }); });
+  const page = await openPanel(t);
+  await page.click('#gear');
+  for (const leave of [() => page.click('#back'), () => page.keyboard.press('Escape')]) {
+    await pick(page, 'opencode-go');
+    await page.fill('#apiKey', 'oc_sk_test');
+    await page.click('#connectModel');
+    await page.waitForFunction(() => document.getElementById('connectModel').textContent === 'Connecting…');
+    await leave();
+    if (await page.locator('#settings').isHidden()) await page.click('#gear');
+  }
+  release();
+  await page.waitForTimeout(500);
+  assert.equal(calls.length, 2, 'both checks went out');
+  assert.deepEqual(await saved(), {}, 'and neither answer saved anything');
+  assert.equal(await page.locator('#picks').isVisible(), true);
+  assert.equal(await page.locator('#current').isVisible(), false);
+});
+
+// ---------- a model saved without a preset ----------
+test('a model saved without a preset, or with the Go address under Other, gets the preset of its address: a run then sends the session id', async t => {
+  const seen = [];
+  await answer(t, GO_CHAT, route => {
+    seen.push(route.request().headers());
+    route.fulfill({ status: 200, contentType: 'text/event-stream', headers: CORS, body: 'data: {"choices":[{"delta":{"content":"A done"}}]}\n\ndata: [DONE]\n\n' });
+  });
+  const target = await ctx.newPage();
+  t.after(() => target.close());
+  await target.goto(`${base}/form.html`);
+  const tabId = await sw.evaluate(async u => (await chrome.tabs.query({ url: u }))[0].id, `${base}/form.html`);
+  const { preset: _, ...legacy } = GO;
+  for (const [what, seed] of [['saved before the picker', legacy], ['saved under Other', { ...legacy, preset: 'other' }]]) {
+    seen.length = 0;
+    const page = await openPanel(t, seed, `?tab=${tabId}`);
+    assert.equal((await saved()).preset, 'opencode-go', `${what}: the preset was written back before the panel showed anything`);
+    await page.click('#viewAsk');
+    await page.fill('#task', 'hello');
+    await page.click('#go');
+    await page.locator('.answer').waitFor({ timeout: 20000 });
+    assert.equal(seen.length, 1);
+    assert.match(seen[0]['x-opencode-session'], /^ses_[0-9a-f]+$/, `${what}: the run sent the id`);
+  }
+});
+
+test('the preset migration: a known address gets its provider, an unknown one and a chosen provider are left alone', async t => {
+  for (const [seed, want] of [
+    [{ provider: 'openai', baseUrl: 'https://openrouter.ai/api/v1', apiKey: 'k', model: 'm' }, 'openrouter'],
+    [{ provider: 'anthropic', baseUrl: '', apiKey: 'k', model: 'm' }, 'claude'],
+    [{ provider: 'openai', baseUrl: 'http://localhost:11434/v1', apiKey: '', model: 'm' }, 'ollama'],
+    [{ provider: 'openai', baseUrl: 'http://127.0.0.1:9/v1', apiKey: 'k', model: 'm' }, undefined],
+    [{ provider: 'openai', baseUrl: 'http://127.0.0.1:9/v1', apiKey: 'k', model: 'm', preset: 'other' }, 'other'],
+    [{ ...GO, preset: 'opencode-zen' }, 'opencode-zen'],
+    [{ provider: 'openai', baseUrl: GO.baseUrl, apiKey: 'k', model: '' }, undefined],       // nothing connected: nothing to migrate
+  ]) {
+    await openPanel(t, seed);
+    assert.equal((await saved()).preset, want, JSON.stringify(seed));
+  }
+});
+
+test('Connect on the Other card with the address of a known provider saves that provider, and the check carries its header', async t => {
+  const calls = [];
+  await answer(t, GO_CHAT, reply(200, OK, calls));
+  const page = await openPanel(t);
+  await page.click('#gear');
+  await pick(page, 'other');
+  await page.fill('#baseUrl', GO.baseUrl);
+  await page.fill('#apiKey', 'oc_sk_test');
+  await page.fill('#model', 'deepseek-v4.1-flash');
+  await page.click('#connectModel');
+  await page.locator('#current').waitFor();
+  assert.match(calls[0].headers['x-opencode-session'], /^ses_[0-9a-f]+$/);
+  assert.deepEqual(await saved(), { ...GO, apiKey: 'oc_sk_test' });
+  assert.equal(await page.innerText('#currentText'), 'OpenCode Go\ndeepseek-v4.1-flash');
+});
+
+test('names for assistive technology: the back button says where it goes, the card is a named group, sign-in is announced', async t => {
+  const page = await openPanel(t);
+  await page.click('#gear');
+  await pick(page, 'opencode-go');
+  assert.equal(await page.getAttribute('#back', 'aria-label'), 'Back to providers');
+  assert.equal(await page.getByRole('group', { name: 'OpenCode Go' }).count(), 1);
+  assert.equal(await page.getByRole('group', { name: 'Providers' }).count(), 0, 'the grid is not showing, so there is one group of that name less');
+  assert.equal(await page.getAttribute('#signedIn', 'role'), 'status');
 });
 
 // ---------- one id per chat for OpenCode Go ----------
@@ -742,7 +1084,7 @@ test('a run in the panel sends one x-opencode-session per chat, and New chat sta
 test('every state fits 360 px, and the new controls are at least 44 px tall', async t => {
   const page = await openPanel(t);
   await stubSignIn(page, 'ok');
-  const CONTROLS = ['#picks .pick', '#back', '#change', '#connectModel', '#signin', '#keyPage', '#viaKey', '#ollamaCopy', '#modelPick', '#apiKey', '#model', '#code', '#provider', '#baseUrl'];
+  const CONTROLS = ['#picks .pick', '#back', '#change', '#connectModel', '#signin', '#keyPage', '#viaKey', '#ollamaCopy', '#modelPick', '#apiKey', '#reveal', '#model', '#code', '#provider', '#baseUrl'];
   const check = async what => {
     const h = await heights(page, CONTROLS);
     const small = Object.entries(h).filter(([, v]) => v < 43.5);
@@ -779,27 +1121,39 @@ test('every state fits 360 px, and the new controls are at least 44 px tall', as
 
 test('what is pressed gives scale .97 on the panel\'s easing, and does not move under reduced motion', async t => {
   const page = await openPanel(t);
+  const connected = await openPanel(t, GO);
   await page.click('#gear');
-  const pressed = async sel => {                              // hold the button down, read how it looks, let go away from it so nothing is clicked
-    await page.hover(sel);
-    await page.mouse.down();
-    await page.waitForTimeout(260);
-    const look = await page.evaluate(s => { const cs = getComputedStyle(document.querySelector(s)); return { transform: cs.transform, ease: cs.transitionTimingFunction, property: cs.transitionProperty }; }, sel);
-    await page.mouse.move(2, 2);
-    await page.mouse.up();
+  await connected.click('#gear');
+  const pressed = async (p, sel) => {                         // hold the button down, read how it looks, let go away from it so nothing is clicked
+    await p.hover(sel);
+    await p.mouse.down();
+    await p.waitForTimeout(260);
+    const look = await p.evaluate(s => { const cs = getComputedStyle(document.querySelector(s)); return { transform: cs.transform, ease: cs.transitionTimingFunction, property: cs.transitionProperty }; }, sel);
+    await p.mouse.move(2, 2);
+    await p.mouse.up();
     return look;
   };
   const SCALE = 'matrix(0.97, 0, 0, 0.97, 0, 0)';
-  const tile = await pressed('#picks .pick');
+  const tile = await pressed(page, '#picks .pick');
   assert.equal(tile.transform, SCALE);
   assert.match(tile.property, /transform/);
   assert.match(tile.ease, /cubic-bezier\(0\.23, 1, 0\.32, 1\)/, "the panel's own easing");
+  assert.equal((await pressed(connected, '#change')).transform, SCALE, '#change');
   await pick(page, 'opencode-go');
-  for (const sel of ['#back', '#keyPage', '#connectModel']) assert.equal((await pressed(sel)).transform, SCALE, sel);
-  await page.emulateMedia({ reducedMotion: 'reduce' });
-  for (const sel of ['#back', '#keyPage', '#connectModel']) assert.equal((await pressed(sel)).transform, 'none', `${sel} under reduced motion`);
+  const CARD = ['#back', '#keyPage', '#reveal', '#connectModel'];
+  for (const sel of CARD) assert.equal((await pressed(page, sel)).transform, SCALE, sel);
   await page.click('#back');
-  assert.equal((await pressed('#picks .pick')).transform, 'none');
+  await pick(page, 'ollama');
+  assert.equal((await pressed(page, '#ollamaCopy')).transform, SCALE, '#ollamaCopy');
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await connected.emulateMedia({ reducedMotion: 'reduce' });
+  assert.equal((await pressed(page, '#ollamaCopy')).transform, 'none', '#ollamaCopy under reduced motion');
+  assert.equal((await pressed(connected, '#change')).transform, 'none', '#change under reduced motion');
+  await page.click('#back');
+  await pick(page, 'opencode-go');
+  for (const sel of CARD) assert.equal((await pressed(page, sel)).transform, 'none', `${sel} under reduced motion`);
+  await page.click('#back');
+  assert.equal((await pressed(page, '#picks .pick')).transform, 'none');
 });
 
 test('nothing in this file reached a real address', () => {

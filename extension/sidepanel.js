@@ -1,6 +1,6 @@
 import { runAgent, observePage, describe, refNames } from './agent.js';
 import { REPO, SETUP, bridgeStatus, copyOnClick, watchBridge } from './onboard.js';
-import { PROVIDERS, checkConnection, exchangeCode, newSession, openRouterAuthUrl, pkceChallenge, pkceVerifier } from './providers.js';
+import { PROVIDERS, byAddress, checkConnection, exchangeCode, newSession, openRouterAuthUrl, pkceChallenge, pkceVerifier, presetOf } from './providers.js';
 
 const $ = id => document.getElementById(id);
 const FIELDS = ['provider', 'baseUrl', 'apiKey', 'model'];
@@ -13,6 +13,13 @@ let chatSession = newSession();       // OpenCode Go wants one id per chat; New 
 async function loadSettings() {
   const s = await chrome.storage.local.get([...FIELDS, 'preset', 'animate', 'permMode', 'sites']);
   cfg = { provider: s.provider || 'openai', baseUrl: s.baseUrl || '', apiKey: s.apiKey || '', model: s.model || '', preset: s.preset || '' };
+  // A model saved before the picker (or its address typed under Other) has no preset that names its provider, and agent.js decides
+  // from the preset whether OpenCode Go's session header goes along. The address says which provider it is: write that back.
+  const found = byAddress(cfg);
+  if (!needsModel() && found !== 'other' && !(providerOf(cfg.preset) && cfg.preset !== 'other')) {
+    cfg.preset = found;
+    await chrome.storage.local.set({ preset: found });
+  }
   savedFields = { ...modelFields(cfg), animate: s.animate === false ? 'off' : s.animate === 'smooth' ? 'smooth' : 'fast', permMode: s.permMode === 'act' ? 'act' : 'ask' };
   fillFields();
   renderSites(s.sites || {});
@@ -272,11 +279,13 @@ function syncProvider() {
 }
 $('provider').onchange = syncProvider;
 $('gear').onclick = () => { $('settings').hidden = !$('settings').hidden; };
-// Save keeps the rest of settings (animation, site access); the model is saved by Connect, after its check.
+// Save keeps the rest of settings (animation, site access). The model is saved by Connect, after its check; a card that was filled in
+// is connected first, so pressing Save never drops what was typed. If it does not connect, nothing says Saved and settings stay open on it.
 $('save').onclick = async () => {
   const pace = $('animate').value, permMode = $('permMode').value;
   await chrome.storage.local.set({ animate: pace === 'off' ? false : pace, permMode });
   Object.assign(savedFields, { animate: pace, permMode });
+  if (card?.touched && !$('connectModel').hidden && !(await connect())) return;
   $('save').textContent = 'Saved';
   clearTimeout(saveTimer);                     // a second Save before the first one closes settings must not leave two timers
   saveTimer = setTimeout(closeSettings, 1000);
@@ -318,7 +327,7 @@ function closeSettings(refocus = $('settings').contains(document.activeElement))
 window.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('settings').hidden && !running) closeSettings(true); }, true);
 $('settings').addEventListener('input', e => {   // editing again: the message is stale, and a pending auto-close must not discard the edit
   if (e.target === $('baseUrl')) baseError(false);
-  if (card && e.target.closest('#card')) clearMsg();
+  if (card && e.target.closest('#card')) { card.touched = true; clearMsg(); }
   clearTimeout(saveTimer);
   $('save').textContent = 'Save';
 });
@@ -329,15 +338,13 @@ $('settings').addEventListener('input', e => {   // editing again: the message i
 let card = null;                              // the open card: { p: provider, mode, verifier }; mode is 'signin', 'signedin', 'code' or 'key'
 let checkSeq = 0;                             // anything that comes back after the card was left or closed is dropped
 const OLLAMA_CMD = 'OLLAMA_ORIGINS=chrome-extension://* ollama serve';
-const REFUSED = { key: () => 'The key was refused. Check it and try again.', model: where => `That model isn't available on ${where}. Pick another.`, network: where => `Couldn't reach ${where}.` };
+const REFUSED = {
+  key: () => 'The key was refused. Check it and try again.',
+  model: where => `That model isn't available on ${where}. Pick another.`,
+  error: where => `${where[0].toUpperCase()}${where.slice(1)} answered with an error.`,
+  network: where => `Couldn't reach ${where}.`,
+};
 const providerOf = id => PROVIDERS.find(p => p.id === id);
-
-// Which provider a saved model came from: the one it says, else the one whose address it uses (a model saved before the picker has none).
-function presetOf(c) {
-  if (providerOf(c.preset)) return c.preset;
-  const base = (c.baseUrl || (c.provider === 'anthropic' ? 'https://api.anthropic.com' : '')).replace(/\/$/, '');
-  return PROVIDERS.find(p => p.baseUrl && p.baseUrl === base)?.id || 'other';
-}
 // Show a state with a short rise. The class comes off again, so opening settings later does not replay it.
 function reveal(n) {
   n.hidden = false;
@@ -367,11 +374,18 @@ function showPicks(focusId) {                 // Change, and the back button
   ($('picks').querySelector(`[data-provider="${focusId}"]`) || $('picks').firstElementChild).focus();
 }
 $('change').onclick = () => showPicks(presetOf(cfg));
+$('disconnect').onclick = async () => {       // the key and the model leave this browser; animation and site access stay
+  await chrome.storage.local.remove([...FIELDS, 'preset']);
+  cfg = { provider: 'openai', baseUrl: '', apiKey: '', model: '', preset: '' };
+  Object.assign(savedFields, modelFields(cfg));
+  applyModel();
+  showPicks();
+};
 $('back').onclick = () => showPicks(card.p.id);
 
 function openCard(p) {
   const mine = !needsModel() && presetOf(cfg) === p.id ? cfg : null;    // back to the connected provider: its key and model are already in
-  card = { p, mode: p.kind === 'oauth' && !mine?.apiKey ? 'signin' : 'key', verifier: '' };
+  card = { p, mode: p.kind === 'oauth' && !mine?.apiKey ? 'signin' : 'key', verifier: '', touched: false };   // touched: something was typed or minted here
   checkSeq++;
   const custom = p.kind === 'custom', model = mine?.model || p.models[0] || '';
   $('provider').value = custom ? mine?.provider || 'openai' : p.provider; syncProvider();
@@ -384,7 +398,7 @@ function openCard(p) {
   $('cardName').textContent = p.name;
   $('keyPageText').textContent = `Open ${p.name} keys page`;
   $('keyHelp').textContent = p.keyHelp;
-  showKey(false); baseError(false); clearMsg(); busy(false);
+  showKey(false); baseError(false); clearMsg(); refocus = false; busy(false);
   $('signin').disabled = false; $('signin').textContent = 'Sign in with OpenRouter';
   $('picks').hidden = true; $('current').hidden = true; reveal($('card'));
   layoutCard();
@@ -431,15 +445,33 @@ $('viaKey').onclick = () => { card.mode = card.mode === 'key' ? 'signin' : 'key'
 $('card').addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.matches('input') && !$('connectModel').hidden) { e.preventDefault(); connect(); } });
 
 // What went wrong, in one line under the button; the server's own words follow.
-const say = (text, detail = '') => { $('connectMsg').textContent = detail ? `${text} ${detail}` : text; $('connectMsg').hidden = false; };
+const say = (text, detail = '') => {
+  $('connectMsg').textContent = detail ? `${text} ${detail}` : text;
+  $('connectMsg').hidden = false;
+  $('connectMsg').scrollIntoView({ block: 'nearest' });       // the sheet scrolls: the line must not be left below the edge
+};
 function clearMsg() { $('connectMsg').hidden = true; $('connectMsg').textContent = ''; $('saveAnyway').hidden = true; }
-function complain(text, fieldId) { say(text); $(fieldId).focus(); }
-function busy(on) { $('connectModel').disabled = on; $('connectModel').textContent = on ? 'Connecting…' : 'Connect'; }
+function complain(text, fieldId) { say(text); $(fieldId).focus(); return false; }
+// A disabled button that had the focus drops it to the page: it is given back when the button can be pressed again.
+let refocus = false;
+function busy(on) {
+  if (on) refocus = document.activeElement === $('connectModel');
+  $('connectModel').disabled = on; $('connectModel').textContent = on ? 'Connecting…' : 'Connect';
+  if (!on && refocus) { refocus = false; $('connectModel').focus(); }
+}
+// The line under Connect for a check that failed. Ollama has no key, so there a refusal means the browser was not let in.
+function refusal(r, p, c) {
+  const local = p.kind === 'local', where = local ? 'Ollama' : p.kind === 'custom' ? 'that address' : p.name;
+  if (r.reason === 'key') return local ? 'Ollama refused the browser. Quit the Ollama app, then start it with the command above.' : c.apiKey ? REFUSED.key() : 'That address wants a key. Paste one and try again.';
+  if (r.reason === 'model') return local ? `Ollama doesn't have that model. Run ollama pull ${c.model}, or pick another.` : REFUSED.model(where);
+  if (r.reason === 'network' && local) return r.timeout ? 'Ollama is still loading the model. Wait a moment and press Connect again.' : "Couldn't reach Ollama. Is it running?";
+  return REFUSED[r.reason](where);
+}
 
 // Sign in with OpenRouter. The window opens from this click. If it cannot finish (the user closes it, or OpenRouter would not take
 // the callback address this extension is given), OpenRouter's own page opens in a tab and shows a code to paste instead.
 async function signIn() {
-  const mine = card;
+  const mine = card, had = document.activeElement === $('signin');
   clearMsg();
   $('signin').disabled = true; $('signin').textContent = 'Signing in…';
   mine.verifier = pkceVerifier();
@@ -450,8 +482,11 @@ async function signIn() {
     code = new URL(back).searchParams.get('code') || '';
   } catch { /* the window was closed, or the address was refused: the pasted code needs neither */ }
   if (card !== mine) return;
+  const got = code && await takeKey(code);               // still "Signing in…" while the key is fetched: a second press would start a second sign-in
+  if (card !== mine) return;
   $('signin').disabled = false; $('signin').textContent = 'Sign in with OpenRouter';
-  if (code) { if (await takeKey(code) && card === mine) $('modelPick').focus(); return; }
+  if (got) return $('modelPick').focus();
+  if (code) { if (had) $('signin').focus(); return; }    // refused or not reachable: the line is under the button, and it can be pressed again
   chrome.tabs.create({ url: openRouterAuthUrl(challenge) });
   mine.mode = 'code'; layoutCard(); $('code').focus();
 }
@@ -462,7 +497,7 @@ async function takeKey(code) {
   try {
     const key = await exchangeCode(code, mine.verifier);
     if (card !== mine) return false;
-    $('apiKey').value = key; mine.mode = 'signedin'; layoutCard();
+    $('apiKey').value = key; mine.mode = 'signedin'; mine.touched = true; layoutCard();
     return true;
   } catch (e) {
     if (card === mine) say(e.status ? "OpenRouter didn't accept the code. Sign in again." : REFUSED.network('OpenRouter'), e.message);
@@ -470,9 +505,9 @@ async function takeKey(code) {
   }
 }
 
-// Connect: check, then save. "Save anyway" is the same without the check.
+// Connect: check, then save. "Save anyway" is the same without the check. True when the model was saved.
 async function connect({ anyway = false } = {}) {
-  if ($('connectModel').disabled) return;
+  if ($('connectModel').disabled) return false;
   const mine = card, p = mine.p, seq = ++checkSeq, custom = p.kind === 'custom';
   clearMsg();
   if (mine.mode === 'code') {                 // the code OpenRouter showed becomes the key first
@@ -480,25 +515,25 @@ async function connect({ anyway = false } = {}) {
     if (!code) return complain('Paste the code first.', 'code');
     busy(true);
     const got = await takeKey(code);
-    if (seq !== checkSeq) return;
+    if (seq !== checkSeq) return false;
     busy(false);
-    if (!got) return;
+    if (!got) return false;
   }
-  const c = {
-    provider: custom ? $('provider').value : p.provider, baseUrl: custom ? $('baseUrl').value.trim() : p.baseUrl,
-    apiKey: p.kind === 'local' ? '' : $('apiKey').value.trim(), model: $('model').value.trim(), preset: p.id,
-  };
-  if (custom && !(c.baseUrl ? isHttpUrl(c.baseUrl) : c.provider === 'anthropic')) { baseError(true); $('baseUrl').focus(); return; }   // Anthropic may leave it out
+  const provider = custom ? $('provider').value : p.provider, baseUrl = custom ? $('baseUrl').value.trim() : p.baseUrl;
+  // The address of a provider that has its own button counts as that provider, whichever way it was typed in.
+  const c = { provider, baseUrl, apiKey: p.kind === 'local' ? '' : $('apiKey').value.trim(), model: $('model').value.trim(), preset: custom ? byAddress({ provider, baseUrl }) : p.id };
+  if (custom && !(c.baseUrl ? isHttpUrl(c.baseUrl) : c.provider === 'anthropic')) { baseError(true); $('baseUrl').focus(); return false; }   // Anthropic may leave it out
   if (!c.apiKey && (p.kind === 'key' || p.kind === 'oauth')) return complain('Paste the key first.', 'apiKey');
   if (!c.model) return complain('Add a model first.', 'model');
   busy(true);
   const r = anyway ? { ok: true } : await checkConnection({ ...c, session: chatSession });
-  if (seq !== checkSeq) return;
+  if (seq !== checkSeq) return false;
   busy(false);
   if (!r.ok) {
-    say(REFUSED[r.reason](custom ? 'that address' : p.name), r.message);
+    say(refusal(r, p, c), r.message);
     $('saveAnyway').hidden = false;
-    return;
+    if (document.activeElement === $('save')) $('connectModel').focus();   // pressed from Save: the way on is Connect, and the line is right under it
+    return false;
   }
   await chrome.storage.local.set(c);
   cfg = c;
@@ -506,6 +541,7 @@ async function connect({ anyway = false } = {}) {
   applyModel();
   reveal($('current'));
   $('change').focus();
+  return true;
 }
 $('connectModel').onclick = () => connect();
 $('saveAnyway').onclick = () => connect({ anyway: true });

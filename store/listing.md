@@ -42,7 +42,7 @@ FAST AND COMPACT
 • Handles dialogs, pop-up tabs, iframes, shadow DOM, file uploads and drag and drop
 
 BRING ANY MODEL TO THE SIDE PANEL
-The Ask view is a built-in chat agent. Click the toolbar icon, open the settings and enter an OpenAI-compatible endpoint (a hosted provider or a model server on your own computer) or an Anthropic key. Your key stays in this browser profile and is sent only to the provider you chose.
+The Ask view is a built-in chat agent. Click the toolbar icon, open the settings and press your provider: OpenRouter, OpenCode, Claude, ChatGPT models, DeepSeek, Gemini, Groq, Mistral, xAI, a model on your own computer through Ollama, or any other OpenAI-compatible or Anthropic address. Each one shows the few steps it needs: paste a key, or sign in with OpenRouter. Connect checks the model before it saves it. Your key stays in this browser profile and is sent only to the provider you chose; Disconnect removes it.
 
 CONNECT AN AGENT HARNESS
 Agent harnesses reach the extension through a free local bridge, installed from the GitHub repository. On install, a welcome page opens with the one command and shows "bridge connected" when it works:

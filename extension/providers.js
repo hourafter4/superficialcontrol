@@ -18,11 +18,35 @@ export const PROVIDERS = [
   { id: 'other', name: 'Other', hint: 'Any OpenAI-compatible or Anthropic URL', kind: 'custom', provider: 'openai', baseUrl: '', keyUrl: '', keyHelp: '', models: [] },
 ];
 
+// ---------- which provider a saved model belongs to ----------
+const sameAddress = (a, b) => a.replace(/\/+$/, '').toLowerCase() === b.replace(/\/+$/, '').toLowerCase();
+// By address alone: the provider whose address (and wire format) a config uses, else 'other'. Anthropic with no address is the default one.
+export function byAddress(c) {
+  const base = c.baseUrl || (c.provider === 'anthropic' ? 'https://api.anthropic.com' : '');
+  return PROVIDERS.find(p => p.baseUrl && p.provider === c.provider && sameAddress(p.baseUrl, base))?.id || 'other';
+}
+// The provider a saved model came from: the preset it was saved with, else (a model saved before the picker has none) its address.
+export const presetOf = c => PROVIDERS.some(p => p.id === c.preset) ? c.preset : byAddress(c);
+
 const hex = bytes => [...bytes].map(b => b.toString(16).padStart(2, '0')).join('');
 // OpenCode Go asks for a stable id per conversation in x-opencode-session (the panel makes one per chat).
 export const newSession = () => `ses_${hex(crypto.getRandomValues(new Uint8Array(12)))}`;
 
 const clip = (s, n) => s.length > n ? s.slice(0, n - 1) + '…' : s;
+
+// A call that gives up after `ms`, even for a fetch that ignores its signal: every wait goes through within().
+function patient(ms) {
+  const ctl = new AbortController();
+  let timer;
+  const late = new Promise((_, no) => {
+    timer = setTimeout(() => {
+      const slow = Object.assign(new Error('It took too long to answer.'), { slow: true });
+      no(slow);                                          // first: a fetch that honours the signal rejects with its own AbortError, and must not win the race
+      ctl.abort(slow);
+    }, ms);
+  });
+  return { signal: ctl.signal, within: p => Promise.race([p, late]), done: () => clearTimeout(timer) };
+}
 
 // What a server said about a failure, on one line: the message of a JSON error body (OpenAI, Anthropic, Gemini's list, xAI's
 // plain string) or the plain text; nothing for an HTML error page.
@@ -42,8 +66,8 @@ const modelWords = t => /\bmodel\b/i.test(t) && /not (a )?(valid|found|exist|ava
 
 // One small call to the model, to find out before saving whether the key, the model and the address work.
 // cfg: { provider, baseUrl, apiKey, model, preset, session? }. Resolves to { ok: true } or { ok: false, reason, message }:
-// reason is 'key' (refused), 'model' (not there) or 'network' (no answer, in time or at all, or any other failure);
-// message is what the server itself said, trimmed to 120 characters.
+// reason is 'key' (refused), 'model' (not there), 'error' (it answered, with some other error) or 'network' (no answer, in time or
+// at all; `timeout: true` when it was the time); message is what the server itself said, trimmed to 120 characters.
 export async function checkConnection(cfg, { fetch = globalThis.fetch, timeoutMs = 15000 } = {}) {
   const messages = [{ role: 'user', content: 'Reply with OK' }];
   const req = cfg.provider === 'anthropic'
@@ -58,22 +82,29 @@ export async function checkConnection(cfg, { fetch = globalThis.fetch, timeoutMs
         'content-type': 'application/json', ...(cfg.apiKey ? { authorization: `Bearer ${cfg.apiKey}` } : {}),
         ...(cfg.preset === 'opencode-go' ? { 'x-opencode-session': cfg.session || newSession() } : {}),
       },
-      body: { model: cfg.model, messages, max_tokens: 5, stream: false },
+      // OpenAI's newer models refuse max_tokens and want max_completion_tokens; every other address is asked the usual way first.
+      body: { model: cfg.model, messages, [cfg.preset === 'openai' ? 'max_completion_tokens' : 'max_tokens']: 5, stream: false },
     };
-  const ctl = new AbortController();
-  let timer;
-  const late = new Promise((_, no) => { timer = setTimeout(() => { ctl.abort(); no(new Error('It took too long to answer.')); }, timeoutMs); });
+  const wait = patient(timeoutMs);
+  const post = body => wait.within(fetch(req.url, { method: 'POST', headers: req.headers, body: JSON.stringify(body), signal: wait.signal }));
   try {
-    const res = await Promise.race([fetch(req.url, { method: 'POST', headers: req.headers, body: JSON.stringify(req.body), signal: ctl.signal }), late]);
+    let res = await post(req.body), text = '';
+    if (!res.ok) {
+      text = await wait.within(res.text());
+      if (res.status === 400 && 'max_tokens' in req.body && cfg.provider !== 'anthropic' && /max_completion_tokens/.test(text)) {   // an address that wants the newer name: one more try
+        const { max_tokens: cap, ...rest } = req.body;
+        res = await post({ ...rest, max_completion_tokens: cap });
+        text = res.ok ? '' : await wait.within(res.text());
+      }
+    }
     if (res.ok) { res.body?.cancel().catch(() => {}); return { ok: true }; }   // the answer itself does not matter
-    const text = await Promise.race([res.text(), late]), message = said(text);
-    const refusal = res.status === 400 || res.status === 422;
+    const message = said(text), refusal = res.status === 400 || res.status === 422;
     if (res.status === 401 || res.status === 403 || (refusal && keyWords(text))) return { ok: false, reason: 'key', message };
     if (res.status === 404 || (refusal && modelWords(text))) return { ok: false, reason: 'model', message };
-    return { ok: false, reason: 'network', message };
+    return { ok: false, reason: 'error', message };
   } catch (e) {
-    return { ok: false, reason: 'network', message: clip(String(e?.message || e), 120) };
-  } finally { clearTimeout(timer); }
+    return { ok: false, reason: 'network', message: clip(String(e?.message || e), 120), ...(e?.slow ? { timeout: true } : {}) };
+  } finally { wait.done(); }
 }
 
 // ---------- Sign in with OpenRouter (OAuth PKCE: no client id, no secret) ----------
@@ -89,15 +120,18 @@ export function openRouterAuthUrl(challenge, callbackUrl) {
 }
 
 // The code OpenRouter gave, for the user's own API key. A refusal throws an Error with .status and what OpenRouter said;
-// a failure to reach it throws whatever fetch threw (no .status).
-export async function exchangeCode(code, verifier, { fetch = globalThis.fetch } = {}) {
-  const res = await fetch('https://openrouter.ai/api/v1/auth/keys', {
-    method: 'POST', headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ code, code_verifier: verifier, code_challenge_method: 'S256' }),
-  });
-  const text = await res.text();
-  if (!res.ok) throw Object.assign(new Error(said(text) || `OpenRouter answered ${res.status}.`), { status: res.status });
-  const { key } = JSON.parse(text);
-  if (!key) throw new Error('OpenRouter sent no key.');
-  return key;
+// no answer in time or at all throws an Error without one.
+export async function exchangeCode(code, verifier, { fetch = globalThis.fetch, timeoutMs = 15000 } = {}) {
+  const wait = patient(timeoutMs);
+  try {
+    const res = await wait.within(fetch('https://openrouter.ai/api/v1/auth/keys', {
+      method: 'POST', headers: { 'content-type': 'application/json' }, signal: wait.signal,
+      body: JSON.stringify({ code, code_verifier: verifier, code_challenge_method: 'S256' }),
+    }));
+    const text = await wait.within(res.text());
+    if (!res.ok) throw Object.assign(new Error(said(text) || `OpenRouter answered ${res.status}.`), { status: res.status });
+    const { key } = JSON.parse(text);
+    if (!key) throw new Error('OpenRouter sent no key.');
+    return key;
+  } finally { wait.done(); }
 }

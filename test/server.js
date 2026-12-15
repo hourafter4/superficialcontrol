@@ -6,7 +6,8 @@ import { fileURLToPath } from 'node:url';
 const dir = path.join(path.dirname(fileURLToPath(import.meta.url)), 'fixtures');
 
 // POST /llm/v1/chat/completions (OpenAI style, Authorization: Bearer good-key) and POST /llm/v1/messages (Anthropic style,
-// x-api-key: good-key) answer 200; any other key is 401; the model "missing-model" is 404. Every request is kept in `calls`.
+// x-api-key: good-key) answer 200; any other key is 401; the model "missing-model" is 404; "wants-completion-tokens" is 400 until the call
+// says max_completion_tokens instead of max_tokens, as OpenAI's newer models do. Every request is kept in `calls`.
 async function llm(req, res, calls) {
   let body = '';
   for await (const c of req) body += c;
@@ -18,6 +19,7 @@ async function llm(req, res, calls) {
   const key = req.headers['x-api-key'] || (req.headers.authorization || '').replace(/^Bearer /, '');
   if (key !== 'good-key') return send(401, { error: { message: 'Incorrect API key provided' } });
   if (json.model === 'missing-model') return send(404, { error: { message: 'The model `missing-model` does not exist' } });
+  if (json.model === 'wants-completion-tokens' && 'max_tokens' in json) return send(400, { error: { message: "Unsupported parameter: 'max_tokens' is not supported with this model. Use 'max_completion_tokens' instead." } });
   send(200, pathname.endsWith('/messages') ? { content: [{ type: 'text', text: 'OK' }] } : { choices: [{ message: { content: 'OK' } }] });
 }
 

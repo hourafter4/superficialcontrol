@@ -93,7 +93,7 @@ Text on an agent colour (the name pill) uses its **ink**: the colour darkened to
 
 - The run log reads as sentences (`Typed “Ada Lovelace” into Name`); the raw commands with their refs, the replies, the timings and the tokens sit behind a "Details" disclosure on each step.
 - Settings: sentence-case labels, and a sheet that covers the content row and scrolls on its own, so the empty state is never cut off under it.
-- The model picker (the sheet's Model section) is three states in one place: a grid of provider buttons (two columns, radius 8, at least 44 px tall, a name and one short hint), one provider's card (radius 12) of numbered steps ending in a primary Connect, and a row for what is connected with a Change button. What is pressed there is at least 44 px tall and gives `scale(.97)` (`--press`); states swap with the panel's 200 ms rise. Connect asks the model one small question before it saves, and a failure is one line under the button: a danger-coloured dot, the card's own text colour, the server's words after ours.
+- The model picker (the sheet's Model section) is three states in one place: a grid of provider buttons (two columns, radius 8, at least 44 px tall, a name and one short hint), one provider's card (radius 12) of numbered steps ending in a primary Connect, and a row for what is connected with a Change button and, under it, a quiet Disconnect. What is pressed there is at least 44 px tall and gives `scale(.97)` (`--press`); states swap with the panel's 200 ms rise. Connect asks the model one small question before it saves, and a failure is one line under the button: a danger-coloured dot, the card's own text colour, the server's words after ours.
 
 ## Do and don't
 

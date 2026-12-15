@@ -246,7 +246,7 @@ test('Connect: the address check is not case sensitive, and what is saved is wha
   assert.equal(s.model, 'new-model');
   assert.equal(s.apiKey, 'good-key');
   assert.equal(s.animate, SEED.animate, 'the rest of settings is left to Save');
-  assert.equal(await page.innerText('#currentText'), 'Other · new-model');
+  assert.equal(await page.innerText('#currentText'), 'Other\nnew-model');
 });
 
 test('editing while Saved is showing keeps settings open; Escape closes at once and resets the button', async t => {
