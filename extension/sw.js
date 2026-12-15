@@ -172,14 +172,14 @@ function setPaused(s, on) {
 chrome.runtime.onMessage.addListener((msg, sender) => {
   if (msg?.sc !== 'user-pause' || sender.id !== chrome.runtime.id || sender.tab?.id == null) return;
   const s = [...sessions.values()].find(x => x.tabs.has(sender.tab.id));
-  if (s && s.id !== 'panel') setPaused(s, msg.pause);
+  if (s) setPaused(s, msg.pause);
 });
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   const a = asks.get(sender.tab?.id);
   if (a && msg?.sc === 'user-active') a.seen = Date.now();
   if (!a || msg?.sc !== 'user') return;
   a.result = msg.choice;
-  reply({ heard: a.waiters.size > 0 });          // is a request_user call waiting? If not, the card tells the user to tell the agent
+  reply({ heard: a.waiters.size > 0 || Date.now() < (a.expectUntil || 0) });          // is a request_user call waiting, or about to be? If not, the card tells the user to tell the agent
   for (const w of a.waiters) w();
   pushStatus();
 });
@@ -219,11 +219,15 @@ async function requestUser(s, tabId, args) {
     await new Promise(res => { const t = setTimeout(done, 1000); function done() { clearTimeout(t); a.waiters.delete(done); res(); } a.waiters.add(done); });
   }
   if (!a.result && !present() && Date.now() - start >= NOBODY_MS) {
+    a.expectUntil = 0;                                   // told to stop: an answer from here on is not heard
     return `Nobody has come to the tab (asked ${Math.round((Date.now() - a.start) / 1000)} s ago); the user is probably away. `
       + `Stop here and tell them in your reply what you need ("${a.why}"); the card stays up in the tab. `
       + 'When they say they are done, call request_user with user_done: true. Call it without that only if they are expected at the browser now.';
   }
-  if (!a.result) return `Still waiting for the user ("${a.why}"). Call request_user again to keep waiting; don't act in this tab meanwhile.`;
+  if (!a.result) {
+    a.expectUntil = Date.now() + 30000;                  // told to call again: an answer in the gap before it does is heard (its next call has it)
+    return `Still waiting for the user ("${a.why}"). Call request_user again to keep waiting; don't act in this tab meanwhile.`;
+  }
   asks.delete(tabId);
   chrome.notifications?.clear(`ask-${tabId}`);
   ov(tabId, 'clearAsk');

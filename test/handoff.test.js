@@ -70,22 +70,6 @@ test('still-waiting after timeout, then declined', async () => {
   assert.match(text(await pending), /The user declined/);
 });
 
-test('Done pressed after the agent stopped waiting: the card says to tell the agent, and its next call gets the answer', async () => {
-  await A.call('navigate', { url: `${base}/login.html?late` });
-  assert.match(text(await A.call('request_user', { reason: 'Sign in late', timeout_s: 1 })), /Still waiting for the user/);   // nobody is waiting now
-  await new Promise(r => setTimeout(r, 300));
-  await userClicks('go');
-  await new Promise(r => setTimeout(r, 300));
-  const page = ctx.pages().find(p => p.url().includes('login.html?late'));
-  const tabId = await sw.evaluate(async u => (await chrome.tabs.query({ url: u }))[0].id, page.url());
-  const [{ result: ok }] = await sw.evaluate(id => chrome.scripting.executeScript({ target: { tabId: id }, func: () => window.__sc.overlay.askRect('ok') }), tabId);
-  assert.ok(ok.x > 0 && ok.y > 0, 'the card now shows its note and OK button');
-  await assert.rejects(A.call('computer', { action: 'scroll', scroll_direction: 'down' }), /has answered your request_user in the browser/);
-  assert.match(text(await A.call('request_user', {})), /The user is done \("Sign in late"\)\. Page now:/);
-  const [{ result: gone }] = await sw.evaluate(id => chrome.scripting.executeScript({ target: { tabId: id }, func: () => window.__sc.overlay.askRect('ok') }), tabId);
-  assert.deepEqual(gone, { x: 0, y: 0 }, 'the card is taken down once the agent has the answer');
-});
-
 test('the Pause button on the page pauses the agent, Resume lets it go on', async () => {
   await A.call('navigate', { url: `${base}/login.html?pause` });
   const page = ctx.pages().find(p => p.url().includes('login.html?pause'));
@@ -93,13 +77,14 @@ test('the Pause button on the page pauses the agent, Resume lets it go on', asyn
   const pill = async () => (await sw.evaluate(id => chrome.scripting.executeScript({ target: { tabId: id }, func: () => window.__sc.overlay.pauseRect() }), tabId))[0].result;
   let b = await pill();
   assert.equal(b.label, 'Pause');
+  assert.deepEqual([b.on, b.visibility, b.pointerEvents], [true, 'visible', 'auto'], 'the pill is up, and its button can be clicked, when the user clicks it');
   await page.mouse.click(b.x, b.y);
   await new Promise(r => setTimeout(r, 300));
   await assert.rejects(A.call('computer', { action: 'scroll', scroll_direction: 'down' }), /paused you|paused agent|The user paused/);
   await new Promise(r => setTimeout(r, 4500));                          // past the 4 s after which an idle agent's pill goes: a paused one stays
   b = await pill();
   assert.equal(b.label, 'Resume');
-  assert.ok(b.x > 0 && b.y > 0, 'the paused pill is still on screen');
+  assert.deepEqual([b.on, b.visibility], [true, 'visible'], 'the paused pill is still on screen');
   await page.mouse.click(b.x, b.y);
   await new Promise(r => setTimeout(r, 300));
   assert.match(text(await A.call('computer', { action: 'scroll', scroll_direction: 'down' })), /Scrolled/);

@@ -780,8 +780,9 @@
         max-width:70vw;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;transition:opacity .2s var(--ease),transform .2s var(--ease);display:flex;gap:8px;align-items:center}
       .on .pill{opacity:1;transform:translateX(-50%)}
       .pill .txt{overflow:hidden;text-overflow:ellipsis}
-      .pz{pointer-events:auto;flex:none;font:600 12px/1 var(--sans);color:#f4f4f5;background:rgba(255,255,255,.14);border:0;border-radius:999px;padding:4px 10px;margin:-4px -6px -4px 4px;cursor:pointer;
+      .pz{pointer-events:none;visibility:hidden;flex:none;font:600 12px/1 var(--sans);color:#f4f4f5;background:rgba(255,255,255,.14);border:0;border-radius:999px;padding:4px 10px;margin:-4px -6px -4px 4px;cursor:pointer;
         transition:background-color .15s var(--ease),transform .15s var(--ease)}
+      .on .pz{pointer-events:auto;visibility:inherit}   /* not "visible": the host is hidden while a screenshot is taken for the model */
       .pz:hover{background:rgba(255,255,255,.22)}
       .pz:active{transform:scale(.97)}
       .pz:focus-visible{outline:2px solid #f4f4f5;outline-offset:2px}
@@ -815,13 +816,20 @@
         <div class="note"><div class="why told-why"></div><div class="row"><button class="go ok">OK</button></div></div></div></div>`;
     document.documentElement.appendChild(overlayHost);
     const q = s => sh.querySelector(s);
-    ui = { sh, root: q('.root'), cur: q('.cur'), tag: q('.tag'), hl: q('.hl'), pill: q('.txt'), ask: q('.ask') };
+    ui = { sh, root: q('.root'), cur: q('.cur'), tag: q('.tag'), hl: q('.hl'), pill: q('.txt'), ask: q('.ask'), pz: q('.pz') };
     // Only real clicks by the user count: page scripts can't reach this closed shadow root, and synthetic
     // events (isTrusted=false) are ignored so a page can't answer on the user's behalf.
+    // The host is in the page's own DOM, so the page can restyle it with !important CSS (scale it up) until a click anywhere lands on a
+    // button: a click counts only on a button of the size it was made, on screen.
+    const real = e => {
+      if (!e.isTrusted) return false;
+      const r = e.currentTarget.getBoundingClientRect();
+      return r.width <= 200 && r.height <= 60 && r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight;
+    };
     const close = () => { ui.ask.classList.remove('on', 'told'); ui.root.classList.remove('waiting'); };
     for (const [cls, choice] of [['.ask-btns .go', 'done'], ['.ask-btns .no', 'declined']]) {
       q(cls).addEventListener('click', async e => {
-        if (!e.isTrusted) return;
+        if (!real(e)) return;
         // The answer reaches the agent only while it is waiting on request_user. If it has stopped waiting, say so:
         // it can't be woken from here, and the user has to tell it in its own chat.
         const r = await chrome.runtime.sendMessage({ sc: 'user', choice }).catch(() => null);
@@ -833,10 +841,10 @@
         overlay.status(`Tell ${who} in its chat`);
       });
     }
-    q('.ok').addEventListener('click', e => { if (e.isTrusted) close(); });
+    q('.ok').addEventListener('click', e => { if (real(e)) close(); });
     // Pause or resume this agent from the page itself (the side panel has the same switch). Real clicks only.
     q('.pz').addEventListener('click', e => {
-      if (!e.isTrusted) return;
+      if (!real(e)) return;
       chrome.runtime.sendMessage({ sc: 'user-pause', pause: !ui.paused }).catch(() => {});
     });
     // While the card is up, tell the extension someone is at the tab (real input only, at most once a
@@ -865,6 +873,8 @@
   };
   const paint = color => { if (color) { overlayHost.style.setProperty('--c', color); overlayHost.style.setProperty('--ink', inkOf(color)); } };
   const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;     // the cursor jumps and nothing ripples
+  const pauseLabel = () => { ui.pz.textContent = ui.paused ? 'Resume' : 'Pause'; };      // the button says what a click does
+  let resumeTimer = 0;      // after a Resume nothing else takes the pill down (the agent's next action brings it back, and its own timer takes it down again)
 
   const overlay = {
     // still: nobody is looking at this tab (it is drawn only because a call is working on it). Nothing in the overlay loops any more, so it costs
@@ -872,6 +882,8 @@
     show(label, color, start, still) {
       const u = ensureOverlay();
       if (!overlayHost.isConnected) document.documentElement.appendChild(overlayHost);
+      clearTimeout(resumeTimer);
+      pauseLabel();
       paint(color);
       if (start) { pos.x = start.x; pos.y = start.y; u.cur.style.transform = `translate(${pos.x}px,${pos.y}px)`; }
       u.tag.textContent = label || 'Agent';
@@ -881,6 +893,7 @@
     hide(gone) {        // a paused agent's pill stays, with its Resume button, until the agent lets go of the tab (gone)
       if (!ui || (ui.paused && !gone)) return;
       if (gone) ui.paused = false;
+      pauseLabel();
       ui.root.classList.remove('on'); ui.hl.style.opacity = 0;
     },
     visible(v) { if (overlayHost) overlayHost.style.visibility = v ? 'visible' : 'hidden'; },
@@ -931,14 +944,16 @@
     paused(on, who) {
       const u = ensureOverlay();
       u.paused = !!on;
+      clearTimeout(resumeTimer);
       if (on) u.root.classList.add('on');
-      u.sh.querySelector('.pz').textContent = on ? 'Resume' : 'Pause';
+      else resumeTimer = setTimeout(() => overlay.hide(), 3000);
+      pauseLabel();
       this.status(on ? `${who} is paused` : `${who} can go on`);
     },
     clearAsk() { if (ui) { ui.ask.classList.remove('on', 'told'); ui.root.classList.remove('waiting'); } },
-    pauseRect() {                // test hook: where the user would click to pause or resume
-      const b = ensureOverlay().sh.querySelector('.pz').getBoundingClientRect();
-      return { x: b.left + b.width / 2, y: b.top + b.height / 2, label: ui.sh.querySelector('.pz').textContent };
+    pauseRect() {                // test hook: where the user would click to pause or resume, and whether the button is there to be clicked
+      const pz = ensureOverlay().pz, b = pz.getBoundingClientRect(), c = getComputedStyle(pz);
+      return { x: b.left + b.width / 2, y: b.top + b.height / 2, w: b.width, h: b.height, label: pz.textContent, on: ui.root.classList.contains('on'), visibility: c.visibility, pointerEvents: c.pointerEvents };
     },
     askRect(which = 'go') {      // test hook: where the user would click
       const b = ensureOverlay().ask.querySelector(which === 'ok' ? '.ok' : '.ask-btns .' + which).getBoundingClientRect();

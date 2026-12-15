@@ -167,3 +167,28 @@ test('the ask card is a neutral surface in the user\'s colour scheme with a dot 
   }
   await page.emulateMedia({ colorScheme: 'light' });
 });
+
+// The Pause button is part of the pill: it is there to be clicked only while the pill is up, and a screenshot for the model (which hides the overlay) has no trace of it.
+test('the Pause button is clickable only while the pill is up, and is not in the model\'s screenshots', async () => {
+  const page = await overlayPage('pz');
+  const look = () => inOverlay(page, sh => { const c = getComputedStyle(sh.querySelector('.pz')); return [sh.querySelector('.root').classList.contains('on'), c.visibility, c.pointerEvents]; });
+  assert.deepEqual(await look(), [true, 'visible', 'auto']);
+  await inOverlay(page, () => window.__sc.overlay.visible(false));
+  assert.equal((await look())[1], 'hidden');
+  await inOverlay(page, () => window.__sc.overlay.visible(true));
+  await inOverlay(page, () => window.__sc.overlay.hide());
+  assert.deepEqual(await look(), [false, 'hidden', 'none']);
+});
+
+test('the Pause button says what a click does: Resume while the agent is paused, Pause again once it lets go of the tab', async () => {
+  const page = await overlayPage('pzlabel');
+  const look = () => inOverlay(page, sh => ({ label: sh.querySelector('.pz').textContent, on: sh.querySelector('.root').classList.contains('on') }));
+  await inOverlay(page, () => window.__sc.overlay.paused(true, 'Agent'));
+  assert.deepEqual(await look(), { label: 'Resume', on: true });
+  await inOverlay(page, () => window.__sc.overlay.hide());
+  assert.deepEqual(await look(), { label: 'Resume', on: true }, 'a paused agent\'s pill stays');
+  await inOverlay(page, () => window.__sc.overlay.hide(true));
+  assert.deepEqual(await look(), { label: 'Pause', on: false });
+  await inOverlay(page, () => window.__sc.overlay.show('Agent'));
+  assert.deepEqual(await look(), { label: 'Pause', on: true });
+});
