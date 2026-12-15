@@ -752,27 +752,38 @@
   }
   const inSection = e => { const s = sectionOf(e); return s ? ` (in ${JSON.stringify(s)})` : ''; };
 
+  // `w` begins a word of `text` (both folded): "term" is in "terms" and not in "predetermined", "2" is in "20" and not in "12".
+  const starts = (text, w) => {
+    for (let i = text.indexOf(w); i >= 0; i = text.indexOf(w, i + 1)) if (i === 0 || !/[\p{L}\p{N}]/u.test(text[i - 1])) return true;
+    return false;
+  };
+
   function find(query, floor) {
     seed(floor);
     const said = String(query ?? ''), q = fold(said), words = q.split(' ').filter(Boolean), asked = JSON.stringify(clip(said, 60));
     if (!words.length) throw new Error('find needs words to look for, e.g. {query: "Add to cart"}');
     const frames = { blind: false }, rows = new Map(), close = [], strong = words.filter(w => w.length >= 3);
-    let hits = [];
-    let hidden = 0;
+    let hits = [], hidden = 0;
+    // What the row of a control says (folded; '' for none, or for a row that is a page's layout).
+    const rowText = e => {
+      const row = e.closest('tr,[role=row],li');
+      if (!row) return '';
+      let t = rows.get(row);
+      if (t === undefined) rows.set(row, t = row.textContent.length <= ROW_MAX * 4 ? fold(row.innerText).slice(0, ROW_MAX) : '');
+      return t;
+    };
     for (const [e, r] of listables(document.body || document.documentElement, frames)) {
       const n = name(e, r), st = state(e, r, n), fn = fold(n);
-      const own = fold(`${r} ${SAYS[r] || ''} ${n} ${[e.placeholder, e.title].filter(t => typeof t === 'string').join(' ')} ${st.replace(/(?:^| )(?:level|expanded)=\S+/g, ' ').replace(/(?:^| )value=/, ' ')}`);
-      let rank = words.every(w => own.includes(w)) ? (fn === q ? 0 : fn.includes(q) ? 1 : 2) : -1;
+      // A control the page gave no name is called what its row says (the listing writes it after the control): the words may be in that.
+      const own = fold(`${r} ${SAYS[r] || ''} ${n} ${[e.placeholder, e.title].filter(t => typeof t === 'string').join(' ')} ${st.replace(/(?:^| )(?:level|expanded)=\S+/g, ' ').replace(/(?:^| )value=/, ' ')}`) + (n ? '' : ` ${rowText(e)}`);
+      const ownHas = w => starts(own, w);
+      let rank = words.every(ownHas) ? (fn === q ? 0 : fn.includes(q) ? 1 : 2) : -1;
       if (rank < 0) {            // the words may be what its row says (the Edit button of Alice's row)
-        const row = e.closest('tr,[role=row],li');
-        if (row) {
-          let t = rows.get(row);
-          if (t === undefined) rows.set(row, t = row.textContent.length <= ROW_MAX * 4 ? fold(row.innerText).slice(0, ROW_MAX) : '');
-          if (t && words.every(w => own.includes(w) || t.includes(w))) rank = words.some(w => own.includes(w)) ? 3 : 4;
-        }
+        const t = rowText(e);
+        if (t && words.every(w => ownHas(w) || starts(t, w))) rank = words.some(ownHas) ? 3 : 4;
       }
       if (rank < 0) {
-        const have = strong.filter(w => own.includes(w)).length;
+        const have = strong.filter(ownHas).length;
         if (have && words.length > 1) close.push({ e, r, n, st, have });
         continue;
       }
@@ -780,9 +791,9 @@
       hits.push({ e, r, n, st, rank });
     }
     // Only the best kind of hit: all the words in the control's own, else some in it and the rest in its row, else all in its row (what Alice's row has, with no word of it
-    // in the control). Within a kind, a name that is the query, then one that has it whole, then the rest, each in page order.
+    // in the control). Within a kind, controls before headings (they are what is acted on), a name that is the query, then one that has it whole, then the rest, in page order.
     const kind = h => Math.max(0, h.rank - 2), best = hits.reduce((m, h) => Math.min(m, kind(h)), Infinity);
-    hits = hits.filter(h => kind(h) === best).sort((a, b) => a.rank - b.rank);
+    hits = hits.filter(h => kind(h) === best).sort((a, b) => (a.r === 'heading') - (b.r === 'heading') || a.rank - b.rank);
     // A hit as read_page lists it, and where it is: what its row says besides the control itself, else its section.
     const line = h => {
       const row = h.e.closest('tr,[role=row],li'), rest = row && row.textContent.length <= ROW_MAX * 4 ? restOf(row, h.e) : '';
@@ -798,6 +809,7 @@
     const texts = [], told = new Set();
     for (const place of places(said)) {
       if (!spots(place).length || !visible(place.e)) { hidden++; continue; }
+      if (/[\p{L}\p{N}]/u.test(place.range.startContainer.data?.[place.range.startOffset - 1] ?? '')) continue;          // (the phrase is the end of a longer word: not what was asked)
       const fits = b => b && norm(b.innerText).length > 0 && norm(b.innerText).length <= 200;
       const block = [place.e.closest('tr,[role=row]'), place.e.closest('li,dd,dt,p,blockquote,figcaption,h1,h2,h3,h4,h5,h6'), place.e].find(fits) || place.e;
       let t = norm(block.innerText || block.textContent);

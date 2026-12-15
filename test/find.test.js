@@ -85,15 +85,15 @@ test('an exact name comes before one that only has the words', async () => {
 test('more than 20 matches: 20 are listed, and it says how many there are and to narrow the words', async () => {
   await A.call('navigate', { url: `${base}/find.html` });
   const r = await find('item 2');
-  assert.equal(r.split('\n')[0], '8 matches for "item 2" (several: choose by the row or section each is in):');      // Item 2, 12, 20..25: all listed, the exact one first
-  assert.equal(r.split('\n').length, 1 + 8);
+  assert.equal(r.split('\n')[0], '7 matches for "item 2" (several: choose by the row or section each is in):');      // Item 2 and 20..25, not 12: a word of the query begins a word
+  assert.equal(r.split('\n').length, 1 + 7);
   assert.match(r.split('\n')[1], /^link "Item 2" \[ref_\d+\]$/);
   const many = await find('item');
   const [head, ...lines] = many.split('\n');
-  assert.equal(head, '20 of 26 matches for "item" (add words to narrow it):');      // the 25 links and the heading "Items"
+  assert.equal(head, '20 of 26 matches for "item" (add words to narrow it):');      // the 25 links and the heading "Items", which comes after the controls
   assert.equal(lines.length, 20);
-  assert.match(lines[0], /^heading "Items" \[ref_\d+\] level=2$/);
-  assert.match(lines[1], /^link "Item 1" \[ref_\d+\]$/);
+  assert.match(lines[0], /^link "Item 1" \[ref_\d+\]$/);
+  assert.match(lines[19], /^link "Item 20" \[ref_\d+\]$/);
 });
 
 test('nothing matches: it says so plainly, and names the controls that have some of the words', async () => {
@@ -181,4 +181,21 @@ test('find without words says what it needs', async () => {
   await A.call('navigate', { url: `${base}/find.html` });
   for (const query of ['', '   ']) assert.equal(await fails(A.call('find', { query })), 'find needs query, e.g. {query: "Add to cart"}');
   assert.equal(await fails(A.call('find', {})), 'find needs query, e.g. {query: "Add to cart"}');
+});
+
+test('a word of the query begins a word of the page: "predet" finds "Predetermined", "determined" does not', async () => {
+  await A.call('navigate', { url: `${base}/find.html` });
+  assert.match(await find('predet'), /^1 match for "predet":\nlink "Predetermined price" \[ref_\d+\]$/);
+  assert.equal(await find('determined'), 'Nothing on the page matches "determined": no control, heading or text has that word.', 'not as the end of a word, in a link or in the text');
+  assert.match(await find('term'), /^1 match for "term":\ntextbox/, 'the "Loan term" row, not the link');
+});
+
+test('a control the page gave no name is called what its row says, and controls come before headings', async () => {
+  await A.call('navigate', { url: `${base}/find.html` });
+  const [head, first, second] = (await find('loan amount')).split('\n');
+  assert.equal(head, '2 matches for "loan amount" (several: choose by the row or section each is in):');
+  assert.match(first, /^textbox \[ref_\d+\] \(row "Loan amount"\)$/, 'the field of that row, which has no name of its own');
+  assert.match(second, /^heading "Loan amount" \[ref_\d+\] level=3$/);
+  const term = await find('loan term');
+  assert.match(term, /^textbox \[ref_\d+\] \(row "Loan term years months"\)$/m);
 });
