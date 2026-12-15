@@ -28,6 +28,7 @@ The extension sends nothing to LYSIU or to anyone else.
 ## What is stored, and where
 
 - **Side panel settings, including your API key**, are stored in `chrome.storage.local`, in this browser profile on this computer. They are not synced to your Google account. Removing the extension deletes them.
+- **Which browser the bridge serves, and how to open the agent browser.** The extension remembers whether its bridge serves the agent browser or your everyday Chrome (`agent` or `main`), and the command that opens the agent browser (a path on your computer). Both are kept in `chrome.storage.local`, like the settings above, and are never sent anywhere.
 - **The bridge** keeps a small log of its own start-up and errors in `~/.superficialcontrol/bridge.log` on your computer. It does not record page content.
 - Screenshots that an agent saves to a file (for example with `bridge/cli.js screenshot`) are saved where that agent puts them, on your computer.
 

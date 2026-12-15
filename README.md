@@ -132,6 +132,7 @@ Then describe the task. It works on the active tab.
 Agents use a Chrome of their own, not the one you work in. It is real Google Chrome on a profile of its own (`~/.superficialcontrol/agent-browser`), with this extension loaded in it. Sites see an ordinary Chrome: it has no automation flag and no debugging port. Chrome's password manager works in it, and what you sign in to there stays signed in between runs.
 
 - **Open it with `sc browser`.** Run `node bridge/cli.js browser`, or `sc browser` if you have linked the CLI with `npm link`. It starts the agent browser, or brings it to the front if it is already running.
+- **Raising the window uses System Events.** If macOS asks to let your terminal control System Events, allow it. Otherwise `sc browser` opens a new window instead.
 - **One-time setup.** The first time, `sc browser` opens `chrome://extensions` in the agent browser and prints three steps: turn on **Developer mode**, click **Load unpacked**, and choose this repo's `extension/` folder. Then sign in to the sites your agents need.
 - **After that, agents start it for you.** An agent's first call starts the agent browser in the background, so it doesn't take your focus, and waits up to 30 seconds for it. Until the extension is loaded, the call fails at once and says to run `sc browser`.
 - **After you update the repo,** open `chrome://extensions` in the agent browser and click **Reload** on Superficial Control. Chrome can keep running the old extension code until you do.
@@ -254,7 +255,7 @@ Superficial Control lets software act in your signed-in browser. Treat it accord
   - Only point it at sites and tasks you'd trust the agent with.
 - **Chrome's password prompts suppress dialogs.** While Chrome shows "Save password?" or a data-breach warning, it silently blocks `alert()` and `confirm()` in that tab, and the agent isn't told. The agent browser keeps Chrome's password manager on, so this can happen there.
 - **The agent browser is a second Chrome.** It has its own icon in the Dock and its own windows, and closing its last window doesn't quit it.
-- **macOS only, for now.** `sc browser` and the automatic start use macOS's `open` and `osascript`. On other systems, use your everyday Chrome with `SC_BROWSER=main`.
+- **macOS only, for now.** `sc browser` uses macOS's `open` and `osascript`; the automatic start uses `open`. On other systems, use your everyday Chrome with `SC_BROWSER=main`.
 - **Cross-origin iframes** are flagged with their position but not read. Use a screenshot and coordinates.
 - **Chrome shows a "started debugging this browser" bar** on an agent's tab as soon as the agent reads or acts on it, even a tab in the background. That's how `chrome.debugger` works, and it can't be hidden.
 - **A background tab an agent is working on sees itself as focused and visible.** That's how it gets drawn: lazy images load and slides finish moving. It lasts for the length of the call and two seconds after, so a page that reacts to being looked at (a chat that marks messages read, a video that pauses when hidden) may react then.

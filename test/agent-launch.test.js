@@ -49,9 +49,10 @@ function install(file = 'Secure Preferences') {
 }
 const calls = () => (fs.existsSync(CALLS) ? fs.readFileSync(CALLS, 'utf8').trim().split('\n') : []);
 const use = want => { if (want === undefined) delete process.env.SC_BROWSER; else process.env.SC_BROWSER = want; };
-const NOT_SET_UP = () => `The agent browser is not set up yet. Run \`${browserCommand()}\` and follow the steps it prints.`;
-const COULD_NOT_START = () => `Could not start Google Chrome for the agent browser. Run \`${browserCommand()}\` to see why.`;
-const DID_NOT_CONNECT = () => `The agent browser did not connect within 30 s. Check that the Superficial Control extension is on in its chrome://extensions, or run \`${browserCommand()}\`.`;
+// What an agent reads. `sc browser` takes the user's focus, so the agent is told to ask the user for it, never to run it.
+const NOT_SET_UP = () => `The agent browser is not set up yet. Ask the user to run \`${browserCommand()}\` and follow the steps it prints.`;
+const COULD_NOT_START = () => `Could not start Google Chrome for the agent browser. Ask the user to run \`${browserCommand()}\` to see why.`;
+const DID_NOT_CONNECT = () => `The agent browser did not connect within 30 s. Ask the user to check that the Superficial Control extension is on in its chrome://extensions, or to run \`${browserCommand()}\`.`;
 
 // A stand-in for a host: answers every call line with `reply`, as a connected browser would.
 function fakeHost(file = sockPath('agent'), reply = 'ok') {
@@ -417,6 +418,38 @@ test('sc browser with the agent browser running and the extension in it: raises 
   try {
     assert.equal(await printed(), IS_OPEN());
     assert.deepEqual(osa(), raise(chrome.pid));
+    assert.equal(fs.existsSync(CALLS), false);
+  } finally { await stopChrome(chrome); }
+});
+
+// The side panel sends the user to `sc browser` when the agent browser does not connect, so even when it is up and set up, the
+// command writes the native host registration again.
+const HOST_FILE = () => `${AGENT_PROFILE}/NativeMessagingHosts/com.superficialcontrol.bridge.json`;
+for (const [what, before] of [['missing', null], ['pointing at another checkout', '{"path":"/old/checkout/bridge/host.sh"}']]) {
+  test(`sc browser with the agent browser running and the extension in it registers the native host again: it was ${what}`, async () => {
+    reset();
+    install();
+    if (before) { fs.mkdirSync(path.dirname(HOST_FILE()), { recursive: true }); fs.writeFileSync(HOST_FILE(), before); }
+    fs.writeFileSync(OSA_COUNT, '1\n');
+    const chrome = await standInChrome();
+    try {
+      assert.equal(await printed(), IS_OPEN());
+      assert.equal(JSON.parse(fs.readFileSync(HOST_FILE(), 'utf8')).path, path.resolve(import.meta.dirname, '../bridge/host.sh'));
+      assert.deepEqual(osa(), raise(chrome.pid));                  // and it was still raised, not started again
+      assert.equal(fs.existsSync(CALLS), false);
+    } finally { await stopChrome(chrome); }
+  });
+}
+
+test('sc browser with the agent browser running and the extension in it, but the host cannot be registered: says so, and raises nothing', async () => {
+  reset();
+  install();
+  fs.writeFileSync(`${AGENT_PROFILE}/NativeMessagingHosts`, 'a file where install.js wants a folder');
+  fs.writeFileSync(OSA_COUNT, '1\n');
+  const chrome = await standInChrome();
+  try {
+    await assert.rejects(printed(), { message: `Could not start Google Chrome for the agent browser. Check that Google Chrome is installed and that ${AGENT_PROFILE} can be written to.` });
+    assert.deepEqual(osa(), []);
     assert.equal(fs.existsSync(CALLS), false);
   } finally { await stopChrome(chrome); }
 });

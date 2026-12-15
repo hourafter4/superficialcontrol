@@ -92,7 +92,7 @@ if (!remove) {
   else {
     const out = execFileSync(NODE, [path.join(here, 'install.js')], { encoding: 'utf8' });
     const n = out.split('\n').filter(l => l.startsWith('installed')).length;
-    console.log(`  browser bridge   registered with ${n} browser profile dir(s); restart the browser once`);
+    console.log(`  browser bridge   registered with ${n} browser profile dir(s) (restart Chrome only if you use SC_BROWSER=main)`);
   }
   if (dry) console.log(`  agent browser    would register the native host in ${AGENT_PROFILE}`);
   else {
