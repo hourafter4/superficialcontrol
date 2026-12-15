@@ -291,3 +291,14 @@ test('form_input and navigate take an expect like every action; the expect of a 
   const out = text(await A.call('browser_batch', { actions: [{ ...calc, args: { action: 'left_click', ref: at3(/button "Calculate"/) } }], expect: { text: 'Definitely not on this page' } }));
   assert.match(out.split('\n\n')[0], /\n {3}Expect ok: text "Payment every month" .*\n {3}Expect failed after 3 s \(the action above was done\): text "Definitely not on this page" is not on the page/s, 'the one of the batch is not dropped because its item has its own');
 });
+
+test('expect on a password field says only that it is filled or empty: a wrong guess is not told apart from a right one', async () => {
+  const at = await load();
+  const pw = at(/textbox "Password"/);
+  const set = text(await A.call('form_input', { ref: pw, value: 'correct horse', expect: { ref: pw, value: 'a guess' } }));
+  assert.equal(set, 'textbox "Password": value set\nExpect ok: textbox "Password" shows "filled".');
+  assert.doesNotMatch(set, /correct horse|guess"\)/);
+  const bad = await fails(A.call('computer', { action: 'wait', duration: 0.1, expect: { ref: pw, value: '' } }));
+  assert.match(bad, /^Waited\.\nExpect failed after 3 s \(the action above was done\): textbox "Password" shows "filled", not ""\./);
+  assert.doesNotMatch(bad, /correct horse/);
+});

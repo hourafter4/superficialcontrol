@@ -1248,10 +1248,12 @@
       const chosen = [...e.selectedOptions];
       return { desc, shows: chosen.map(o => norm(o.text)).join(', '), ok: chosen.some(o => same(o.text, w) || same(o.value, w)) };
     }
+    // A password is never said, and never compared (a guess would be answered): it is filled, or it is not, and that is all that is asked of it.
+    if (e.type === 'password') { const filled = !!e.value; return { desc, shows: filled ? 'filled' : 'empty', ok: filled === !!w.trim() }; }
     const field = e.tagName === 'INPUT' || e.tagName === 'TEXTAREA' || e.isContentEditable || ['textbox', 'searchbox', 'combobox', 'listbox', 'spinbutton', 'slider'].includes(r);
-    const shown = e.type === 'password' ? '(a password)' : field ? clip(e.isContentEditable ? e.innerText : shows(e), 40) : clip(e.innerText || e.textContent, 40);
+    const shown = field ? clip(e.isContentEditable ? e.innerText : shows(e), 40) : clip(e.innerText || e.textContent, 40);
     // A field must show what was asked; anything else that has text (a heading, a status) has it among its words.
-    return { desc, shows: shown, ok: field ? same(e.type === 'password' ? e.value : shown, w) || same(norm(e.isContentEditable ? e.innerText : shows(e)), w) : fold(e.innerText || e.textContent).includes(fold(w)) };
+    return { desc, shows: shown, ok: field ? same(shown, w) || same(norm(e.isContentEditable ? e.innerText : shows(e)), w) : fold(e.innerText || e.textContent).includes(fold(w)) };
   }
   // For expect: does the page show it now? text: its words are in what the page shows; gone: they are; ref and value: that control shows that value. The line that has the
   // words is said (when it is one line: a phrase may run over two elements).
