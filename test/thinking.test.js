@@ -349,3 +349,12 @@ test('a page that answers a keep-up late is not forgotten: the next call of the 
     await until(async () => !(await up(one)), 'it to go in the end', 4000);
   } finally { await sw.evaluate(() => { chrome.scripting.executeScript = globalThis.realRun; }); }
 });
+
+// overlayIdle is read from storage for the tests; a value that would take the overlay down before the call that follows could keep it is not taken.
+test('an idle time of less than a second is not taken: the minute stands', async () => {
+  await idle(200);
+  await A.call('navigate', { url: `${base}/form.html?clamp` });
+  const page = pageOf('form.html?clamp');
+  await sleep(1500);
+  assert.equal(await up(page), true, 'the overlay is up 1.5 s after the call');
+});

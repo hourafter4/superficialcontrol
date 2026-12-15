@@ -16,10 +16,10 @@ export const bind = (tabId, s) => spaceOf.set(tabId, space(s));
 let pace = 'fast';
 const toPace = v => v === false ? 'off' : v === 'smooth' ? 'smooth' : 'fast';
 // How long an agent's pill, outline and cursor stay up in a tab after its last call there: a model may think for a minute before the next one.
-// The page takes them down itself (see rest() in content.js), so that they go whatever the worker is doing. Only tests set another time (overlayIdle, ms).
+// The page takes them down itself (see rest() in content.js), so that they go whatever the worker is doing. Only tests set another time (overlayIdle, ms; not under a second).
 const IDLE = 60000;
 let idle = IDLE;
-const toIdle = v => v > 0 ? v : IDLE;
+const toIdle = v => v >= 1000 ? v : IDLE;
 chrome.storage.local.get(['animate', 'overlayIdle']).then(v => { pace = toPace(v.animate); idle = toIdle(v.overlayIdle); });
 chrome.storage.onChanged.addListener(c => { if (c.animate) pace = toPace(c.animate.newValue); if (c.overlayIdle) idle = toIdle(c.overlayIdle.newValue); });
 
