@@ -1,6 +1,6 @@
 // Service worker: sessions, tab ownership, and the two ways in —
 // the native bridge (external harnesses via MCP/CLI) and the side panel (built-in agent).
-import { tools, notes, note, call, ov, pageOpener, busy, keepUp, ACTIONS, actionOf, urlOf, usage, bind, foreign, dialogOf, dialogLine, answers, release, drawing, stayed, DialogOpen } from './tools.js';
+import { tools, notes, note, call, ov, pageOpener, busy, keepUp, lights, ACTIONS, actionOf, urlOf, usage, bind, foreign, dialogOf, dialogLine, answers, release, drawing, stayed, DialogOpen } from './tools.js';
 
 const HOST = 'com.superficialcontrol.bridge';
 const COLORS = [['#8958FE', 'purple'], ['#2F6FEB', 'blue'], ['#0D9488', 'cyan'], ['#D97706', 'yellow'], ['#DB2777', 'pink']];   // an agent's colour and the tab group colour that matches it
@@ -161,6 +161,7 @@ const asks = new Map();   // tabId -> { why, session, result, waiters: Set<fn> }
 const READ_ONLY = new Set(['tabs_context', 'read_page', 'get_page_text', 'request_user']);
 
 async function showAsk(tabId, a) {
+  lights(a.session, tabId);                              // the agent's overlay is in this tab now: its calls keep it up, once the card is gone
   await ov(tabId, 'show', [a.session.label, a.session.color]);
   await ov(tabId, 'ask', [a.session.label, a.why, a.session.color], 1500);
 }

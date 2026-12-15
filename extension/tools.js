@@ -279,8 +279,11 @@ export async function ov(tabId, path, args = [], ms = 700) {
   try { return await withTimeout(call(tabId, 'overlay.' + path, args), ms); } catch { /* chrome:// page, mid-navigation, etc. */ }
 }
 
+// The session's overlay is up in this tab (an action put it there, or a card for the user): the session keeps it up with its calls (see keepUp). A new object each time.
+export function lights(session, tabId) { lit.set(tabId, { session }); }
+
 async function begin(tabId, session, status) {
-  lit.set(tabId, { session });
+  lights(session, tabId);
   session.activity = status;                       // shown in the side panel's agent list
   session.activityAt = Date.now();
   session.onActivity?.();                          // tells the side panel

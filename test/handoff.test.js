@@ -117,3 +117,53 @@ test('a user working in the tab keeps request_user waiting past 15 s', async () 
   assert.match(text(await pending), /The user is done \("Sign in again"\)/);
   assert.ok(Date.now() - t0 > 17000);
 });
+
+// The card for the user is exempt from the idle time (it stays as long as it waits), but what is left of the overlay when it goes away (the agent's outline, cursor and
+// pill) is not: nothing took it down, because only a call of the agent starts the time, and the agent had made none in that tab.
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+async function until(probe, what, ms) {
+  for (const t0 = Date.now(); !(await probe());) { if (Date.now() - t0 > ms) assert.fail(`${what}: not there after ${ms} ms`); await sleep(50); }
+}
+const tab = async part => {
+  await until(() => ctx.pages().find(p => p.url().includes(part)), `the tab ${part}`, 5000);
+  const page = ctx.pages().find(p => p.url().includes(part));
+  return { page, id: await sw.evaluate(async u => (await chrome.tabs.query({ url: u }))[0].id, page.url()) };
+};
+const inTab = async (id, fn, ...args) => (await sw.evaluate(`chrome.scripting.executeScript({ target: { tabId: ${id} }, args: ${JSON.stringify(args)}, func: ${fn.toString()} })`))[0].result;
+const overlayOn = id => inTab(id, () => window.__sc?.overlay.pauseRect().on);
+const button = (id, which) => inTab(id, w => window.__sc?.overlay.askRect(w) ?? { x: 0 }, which);       // (x is 0 while the card is not shown)
+const press = async ({ page, id }, which) => {
+  await until(async () => (await button(id, which)).x > 0, `the ${which} button`, 5000);
+  const b = await button(id, which);
+  await page.mouse.click(b.x, b.y);
+};
+const idleOf = async (t, ms) => {                                       // a minute, shortened
+  await sw.evaluate(ms => chrome.storage.local.set({ overlayIdle: ms }), ms);
+  t.after(() => sw.evaluate(() => chrome.storage.local.remove('overlayIdle')));
+  await sleep(150);
+};
+
+test('when the user declines the card the rest of the overlay goes after the idle time, not never', async t => {
+  await idleOf(t, 1500);
+  await A.call('tabs_create', { url: `${base}/login.html?declined` });
+  const declined = await tab('login.html?declined');
+  const asking = A.call('request_user', { reason: 'Sign in', timeout_s: 20 });
+  await press(declined, 'no');
+  assert.match(text(await asking), /The user declined/);
+  const t0 = Date.now();
+  await until(async () => !(await overlayOn(declined.id)), 'the overlay to go after the idle time', 6000);
+  assert.ok(Date.now() - t0 < 4500, `it went ${Date.now() - t0} ms after the card did`);
+});
+
+test('when the agent had stopped waiting, and the user is told so on the card and closes that, the rest of the overlay goes after the idle time, not never', async t => {
+  await idleOf(t, 1500);
+  await A.call('tabs_create', { url: `${base}/login.html?stopped` });
+  const stopped = await tab('login.html?stopped');
+  assert.match(text(await A.call('request_user', { reason: 'Sign in', timeout_s: 50 })), /Nobody has come to the tab/);       // (after 15 s)
+  await sleep(2200);                                                    // past the idle time, whose keep-up the card was given when the call ended: it does not take the card down
+  assert.deepEqual([await overlayOn(stopped.id), (await button(stopped.id, 'go')).x > 0], [true, true], 'the card is still up');
+  await press(stopped, 'go');
+  await press(stopped, 'ok');
+  await until(async () => !(await overlayOn(stopped.id)), 'the overlay to go after the idle time, once the note was closed', 6000);
+  assert.match(text(await A.call('request_user', { user_done: true })), /The user is done/);       // (the agent takes the answer it was not there for)
+});

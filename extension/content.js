@@ -988,7 +988,7 @@
       const r = e.currentTarget.getBoundingClientRect();
       return r.width <= 200 && r.height <= 60 && r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight;
     };
-    const close = () => { ui.ask.classList.remove('on', 'told'); ui.root.classList.remove('waiting'); };
+    const close = () => { ui.ask.classList.remove('on', 'told'); ui.root.classList.remove('waiting'); overlay.rest(restIdle); };
     for (const [cls, choice] of [['.ask-btns .go', 'done'], ['.ask-btns .no', 'declined']]) {
       q(cls).addEventListener('click', async e => {
         if (!real(e)) return;
@@ -1039,6 +1039,7 @@
   let resumeTimer = 0;      // after a Resume nothing else takes the pill down (the agent's next action brings it back, and rest() takes it down again)
   let idleTimer = 0;        // the agent's last call ended long ago (see rest): the pill, ring and cursor go
   let neutralTimer = 0;     // the agent's last call ended a second ago (see rest): the pill stops saying what it did
+  let restIdle = 60000;     // the idle time rest() was last given: a card that goes away starts the same wait (rest refuses while it is up, and nothing else would)
   const WAITS = 'Waiting for the agent';
 
   const overlay = {
@@ -1069,6 +1070,7 @@
     // pause: they have their own.
     // Says whether an overlay is up here (for the service worker to know which tabs to go on keeping up).
     rest(idle) {
+      restIdle = idle;
       const up = !!ui && ui.root.classList.contains('on');
       if (up && !ui.root.classList.contains('waiting') && !ui.paused) {
         ui.root.classList.add('think');
@@ -1145,7 +1147,7 @@
       pauseLabel();
       this.status(on ? `${who} is paused` : `${who} can go on`);
     },
-    clearAsk() { if (ui) { ui.ask.classList.remove('on', 'told'); ui.root.classList.remove('waiting'); } },
+    clearAsk() { if (ui) { ui.ask.classList.remove('on', 'told'); ui.root.classList.remove('waiting'); this.rest(restIdle); } },
     pauseRect() {                // test hook: where the user would click to pause or resume, and whether the button is there to be clicked
       const pz = ensureOverlay().pz, b = pz.getBoundingClientRect(), c = getComputedStyle(pz);
       return { x: b.left + b.width / 2, y: b.top + b.height / 2, w: b.width, h: b.height, label: pz.textContent, on: ui.root.classList.contains('on'), visibility: c.visibility, pointerEvents: c.pointerEvents };
