@@ -123,6 +123,9 @@ test('fields may be written as an object of refs and values, as models do; witho
     const r = await c.callTool({ name: 'form_input', arguments: { fields: { 3: 'a', ref_4: 'b' } } });
     assert.notEqual(r.isError, true, r.content?.[0]?.text);
     assert.deepEqual(sent()[0].args.fields, [{ ref: 'ref_3', value: 'a' }, { ref: 'ref_4', value: 'b' }]);
+    const one = await c.callTool({ name: 'form_input', arguments: { fields: { ref: 7, value: 'c' } } });
+    assert.notEqual(one.isError, true, one.content?.[0]?.text);
+    assert.deepEqual(sent()[1].args.fields, [{ ref: 'ref_7', value: 'c' }], 'one {ref, value} is one field, not a map of two');
   });
   caps = null; got = [];
   await fresh(async c => {

@@ -70,10 +70,10 @@ test('what does not hold: the action was done, each thing that is wrong is said,
   assert.match(r, /^Clicked button "Submit empty"\.\nExpect failed after 3 s \(the action above was done\): the address is "http:\/\/127\.0\.0\.1:\d+\/expect\.html", which has no "\/nope"; text "Thank you" is not on the page; "Email is required" is still on the page \("Email is required"\)\. The page shows: message "Email is required" \| "Calculate Slow calculate Submit empty Go to thanks Load"\. The page may still be working: read it again before repeating the action\.$/);      // (the line that has "thank", the nearest to the words)
 });
 
-test('a field that shows something else than expected says what it shows, and a value the page changed is told by form_input itself', async () => {
+test('a field that shows something else than expected says what it shows', async () => {
   const at = await load();
-  const r = await fails(A.call('form_input', { ref: at(/textbox "Locked"/), value: 'x', expect: { ref: at(/textbox "Locked"/), value: 'x' } }));
-  assert.equal(r, 'textbox "Locked": value set, but it shows "keep" now\nExpect failed after 3 s (the action above was done): textbox "Locked" shows "keep", not "x". The page may still be working: read it again before repeating the action.');
+  const r = await fails(A.call('computer', { action: 'wait', duration: 0.1, expect: { ref: at(/textbox "Locked"/), value: 'x' } }));
+  assert.equal(r, 'Waited.\nExpect failed after 3 s (the action above was done): textbox "Locked" shows "keep", not "x". The page may still be working: read it again before repeating the action.');
 });
 
 test('a batch stops at the first expect that does not hold: what follows is not run, and the page is as it was', async () => {
@@ -143,14 +143,48 @@ test('fields in a batch item read as the item\'s own, and an expect after them i
   assert.match(bad, /^1\. form_input: FAILED Not all fields were set:\n {3}1\. textbox "Loan amount": value set\n {3}2\. ref_99999: FAILED ref_99999 is stale or not found\. Re-read the page\.\nStopped; 1 later action\(s\) not run\./);
 });
 
-test('form_input says what a field shows when it is not what it was given: a number box that refuses the comma, a date it cannot read, a mask, a page that puts its own value back', async () => {
+test('form_input says what a field shows when it is not what it was given: a mask is a note, a field that did not keep the value is a failure', async () => {
   const at = await load();
-  assert.equal(text(await A.call('form_input', { ref: at(/spinbutton "Term"/), value: '27,500' })), 'spinbutton "Term": value set, but it shows "" now');
-  assert.equal(text(await A.call('form_input', { ref: at(/textbox "Date"/), value: '15 Mar 2027' })), 'textbox "Date": value set, but it shows "" now');
-  assert.equal(text(await A.call('form_input', { ref: at(/textbox "Phone"/), value: '5551234567' })), 'textbox "Phone": value set, but it shows "(555) 123-4567" now');
-  assert.equal(text(await A.call('form_input', { ref: at(/textbox "Locked"/), value: 'x' })), 'textbox "Locked": value set, but it shows "keep" now');
+  const kept = text(await A.call('form_input', { ref: at(/textbox "Phone"/), value: '5551234567' }));
+  assert.equal(kept, 'textbox "Phone": value set, but it shows "(555) 123-4567" now', 'a mask wrote it another way: said, and the value is in it');
   assert.equal(text(await A.call('form_input', { ref: at(/textbox "Loan amount"/), value: '27500' })), 'textbox "Loan amount": value set', 'what it was given: nothing to add');
   assert.equal(text(await A.call('form_input', { ref: at(/spinbutton "Term"/), value: 4 })), 'spinbutton "Term": value set', 'a number for a number box');
+  const hint = ' It may refuse this format (a number box takes digits only), or the page may put its own value back.';
+  assert.equal(await fails(A.call('form_input', { ref: at(/spinbutton "Term"/), value: '27,500' })), 'spinbutton "Term": the field did not keep the value: it shows "" now.' + hint, 'a number box that refuses the comma');
+  assert.equal(await fails(A.call('form_input', { ref: at(/textbox "Date"/), value: '15 Mar 2027' })), 'textbox "Date": the field did not keep the value: it shows "" now.' + hint, 'a date it cannot read');
+  assert.equal(await fails(A.call('form_input', { ref: at(/textbox "Locked"/), value: 'x' })), 'textbox "Locked": the field did not keep the value: it shows "keep" now.' + hint, 'a page that puts its own value back');
+});
+
+test('a field that did not keep the value ends fields and a batch there: the next field is not set and the click after it is not made', async () => {
+  const at = await load();
+  const bad = await fails(A.call('form_input', { fields: [{ ref: at(/spinbutton "Term"/), value: '27,500' }, { ref: at(/textbox "Loan amount"/), value: '5' }] }));
+  assert.match(bad, /^Not all fields were set:\n1\. ref_\d+: FAILED spinbutton "Term": the field did not keep the value: it shows "" now\./);
+  assert.match(bad, /\nStopped; 1 later field\(s\) not set\.$/);
+  assert.match(await tree(), /^textbox "Loan amount" \[ref_\d+\] value="100000"/m, 'the second field was not set');
+  const out = text(await A.call('browser_batch', { actions: [
+    { tool: 'form_input', args: { ref: at(/spinbutton "Term"/), value: '27,500' } },
+    { tool: 'computer', args: { action: 'left_click', ref: at(/button "Calculate"/) } },
+  ] }));
+  assert.match(out, /^1\. form_input: FAILED spinbutton "Term": the field did not keep the value: it shows "" now\./);
+  assert.match(out, /\nStopped; 1 later action\(s\) not run\./);
+  await sleep(600);
+  assert.doesNotMatch(await pageText(), /Payment every month/, 'Calculate was not clicked on an empty box');
+});
+
+test('text typed into a box that offers a list is a note on its own and a failure when more is to be done: in fields, in a batch', async () => {
+  const nav = text(await A.call('navigate', { url: `${base}/choosing.html` }));
+  const city = ref(nav, /combobox "City"/);
+  assert.equal(text(await A.call('form_input', { ref: city, value: 'Vil' })), 'combobox "City": value set (typed only: pick an option from the list)');
+  const fields = await fails(A.call('form_input', { fields: [{ ref: city, value: 'Vil' }, { ref: ref(nav, /combobox "Gender"/), value: 'Female' }] }));
+  assert.match(fields, /^Not all fields were set:\n1\. ref_\d+: FAILED combobox "City": the text is typed, but no option is picked: click an option of its list\nStopped; 1 later field\(s\) not set\.$/);
+  const out = text(await A.call('browser_batch', { actions: [{ tool: 'form_input', args: { ref: city, value: 'Vil' } }, { tool: 'wait', duration: 0.1 }] }));
+  assert.match(out, /^1\. form_input: FAILED combobox "City": the text is typed, but no option is picked: click an option of its list\nStopped; 1 later action\(s\) not run\./);
+});
+
+test('fields given one {ref, value} is one field', async () => {
+  const at = await load();
+  const r = text(await A.call('form_input', { fields: { ref: at(/textbox "Loan amount"/), value: '5000' } }));
+  assert.equal(r, '1. textbox "Loan amount": value set');
 });
 
 test('a check that held before the action is not "ok": it proves nothing about the action, and the reply says so', async () => {

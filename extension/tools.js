@@ -632,7 +632,7 @@ export const expectOf = v => {
   for (const [to, from] of [['text', 'contains'], ['gone', 'absent'], ['url', 'url_contains']]) if (from in o) { o[to] ??= o[from]; delete o[from]; }
   return o;
 };
-export const fieldsOf = v => v && typeof v === 'object' && !Array.isArray(v) ? Object.entries(v).map(([ref, value]) => ({ ref, value })) : v;
+export const fieldsOf = v => v && typeof v === 'object' && !Array.isArray(v) ? ('ref' in v ? [v] : Object.entries(v).map(([ref, value]) => ({ ref, value }))) : v;       // (one {ref, value} is one field)
 const EXPECT_SAYS = 'text, gone, url, or ref with value, e.g. {text: "Thank you"} or {ref: "ref_3", value: "4"}';
 // Why this cannot be checked, or null. Not a key it does not have (it would be ignored, and the agent would believe it was checked).
 export function expectProblem(v) {
@@ -767,8 +767,9 @@ async function shut(tabId, a, look) {
   return true;
 }
 
-// One field of form_input: where it is, what the page says when it is set (a dropdown the page draws is picked with clicks).
-async function setField(tabId, a, s) {
+// One field of form_input: where it is, what the page says when it is set (a dropdown the page draws is picked with clicks). With more to do after it (the next field, the next
+// action of a batch), text typed into a box that offers a list is not a choice made: that is a failure, so that they are not done on it.
+async function setField(tabId, a, s, more = false) {
   const loc = await call(tabId, 'locate', [a.ref]);
   await begin(tabId, s, `Setting ${loc.desc}`);
   await moveTo(tabId, loc);
@@ -776,6 +777,7 @@ async function setField(tabId, a, s) {
   if (r?.pick) r = await pick(tabId, a, loc);
   ov(tabId, 'ripple', [loc.x, loc.y]);
   ov(tabId, 'highlight', [null]);
+  if (more && /\(typed only: pick an option/.test(r)) throw new Error(`${loc.desc}: the text is typed, but no option is picked: click an option of its list`);
   return `${loc.desc}: ${r}`;
 }
 
@@ -845,12 +847,12 @@ export const tools = {
 
   async form_input(tabId, a, s) {
     await attach(tabId);
-    if (a.fields == null) return setField(tabId, a, s);
+    if (a.fields == null) return setField(tabId, a, s, a.inBatch);
     // Several fields in one call: each as form_input sets one, each result said. The first that fails ends it (what follows may need it: a dropdown that shows the next field),
     // and the reply says which were not set. A page that opens a dialog meanwhile ends it too, and the dialog is the end of the reply.
     const list = fieldsOf(a.fields), lines = [];
     for (const [i, f] of list.entries()) {
-      try { lines.push(`${i + 1}. ${await setField(tabId, { ref: f.ref, value: f.value }, s)}`); } catch (e) {
+      try { lines.push(`${i + 1}. ${await setField(tabId, { ref: f.ref, value: f.value }, s, true)}`); } catch (e) {
         const later = list.length - i - 1;
         if (e instanceof DialogOpen) { lines.push(`${i + 1}. ${f.ref}: the page opened a dialog${later ? `; ${later} later field(s) not set` : ''}`); return lines.join('\n'); }
         lines.push(`${i + 1}. ${f.ref}: FAILED ${e.message}`);

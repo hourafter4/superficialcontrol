@@ -1029,9 +1029,15 @@
     }
     e.dispatchEvent(new Event('input', { bubbles: true }));
     e.dispatchEvent(new Event('change', { bubbles: true }));
-    // Said as it is: a field that took something else (a number box that refuses "27,500", a date it cannot read, a mask) shows what it has, not what was asked.
+    // Said as it is: a field that took something else shows what it has, not what was asked. A mask that wrote the value another way ("(555) 123-4567") is a note; a field that
+    // is empty now, or has none of it (a number box that refuses "27,500", a date it cannot read, a page that puts its own value back), did not take it: a failure, so that
+    // the next field of the call, and the click after it in a batch, are not made on it.
     const now = e.tagName === 'SELECT' || e.type === 'password' ? null : e.isContentEditable ? e.innerText : e.value;
-    if (now != null && !same(now, String(value))) return `value set, but it shows ${JSON.stringify(clip(now, 40))} now`;
+    if (now != null && !same(now, String(value))) {
+      const shows = JSON.stringify(clip(now, 40));
+      if (!kept(now, value)) throw new Error(`${r || e.tagName.toLowerCase()} ${JSON.stringify(name(e, r))}: the field did not keep the value: it shows ${shows} now. It may refuse this format (a number box takes digits only), or the page may put its own value back.`);
+      return `value set, but it shows ${shows} now`;
+    }
     return r === 'combobox' && e.tagName !== 'SELECT' ? 'value set (typed only: pick an option from the list)' : 'value set';       // (a box that offers a list: the text is not a choice)
   }
 
@@ -1174,6 +1180,13 @@
     end();
     return lines;
   }
+  // Does what a field shows have what it was given? Its letters and digits in order, whatever a mask puts between them: "5551234567" is in "(555) 123-4567", "1000" in "$1,000.00".
+  const kept = (now, value) => {
+    const [a, b] = [now, value].map(t => fold(t).replace(/[^\p{L}\p{N}]/gu, ''));
+    let i = 0;
+    for (const c of a) if (c === b[i]) i++;
+    return !!a && i === b.length;
+  };
   // The same words (case, accents and spacing aside), or the same number ("27,500" and "27500": a page may write what it was given as it likes), or one of a list ("A, B").
   const number = t => /^[-+]?\d[\d,\s]*(?:\.\d+)?$/.test(norm(t)) ? Number(norm(t).replace(/[,\s]/g, '')) : NaN;
   const same = (a, b) => fold(a) === fold(b) || (number(a) === number(b) && !Number.isNaN(number(a))) || fold(a).split(/\s*[,;|]\s*/).includes(fold(b));

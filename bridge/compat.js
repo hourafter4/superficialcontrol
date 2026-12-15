@@ -34,7 +34,7 @@ export const expectOf = v => {
   return o;
 };
 // fields as models write it: a list of {ref, value}, or {"ref_3": "x", "ref_4": "y"}.
-export const fieldsOf = v => v && typeof v === 'object' && !Array.isArray(v) ? Object.entries(v).map(([ref, value]) => ({ ref, value })) : v;
+export const fieldsOf = v => v && typeof v === 'object' && !Array.isArray(v) ? ('ref' in v ? [v] : Object.entries(v).map(([ref, value]) => ({ ref, value }))) : v;       // (one {ref, value} is one field)
 
 // The arguments of a call as the extension should get them: refs written properly, `value` or `key` for the `text` of type and key, a url without
 // the JSON around it, and each item of a batch in its long form ({tool: "wait"} is {tool: "computer", args: {action: "wait"}}).

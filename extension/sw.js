@@ -465,7 +465,7 @@ async function dispatchTool(s, name, args) {
       const nest = t => tool === 'find' || (tool === 'form_input' && a.fields != null) || a.expect != null ? t.replace(/\n/g, '\n   ') : t;
       try {
         const before = both ? await holding(s, a, tool, args.expect) : null;
-        let r = await dispatch(s, tool, a);
+        let r = await dispatch(s, tool, tool === 'form_input' ? { ...a, inBatch: true } : a);       // (a field that is typed and not chosen is a failure here: more follows)
         if (both) r = await expected(s, { ...a, expect: args.expect }, r, before);
         lines.push(`${i + 1}. ${tool}${a.action ? ' ' + a.action : ''}: ${nest(typeof r === 'string' ? r : r.text)}`);
         if (dialogOf(a.tabId ?? s.tabId) && i + 1 < actions.length) { lines.push(`Stopped; ${actions.length - i - 1} later action(s) not run: the page is waiting on that dialog.`); break; }
