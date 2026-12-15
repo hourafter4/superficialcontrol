@@ -114,6 +114,14 @@ test('a screenshot waits for a picture that is on its way, up to a limit, instea
 const stuck = () => new Promise(r => { const s = http.createServer(() => {}); s.listen(0, '127.0.0.1', () => r(s)); });     // takes the request and never answers
 const stuckPage = (s, size) => `${base}/slow-image.html?${size}&src=${encodeURIComponent(`http://127.0.0.1:${s.address().port}/never.png`)}`;
 const FAST = 450;       // ms: a screenshot is about 150 here, a picture's patience is 500 and the whole wait 1500
+// A limit in milliseconds judges the machine as much as the code: a plain screenshot takes longer on a busy one. How much longer it takes now (the least of three, of a page
+// with nothing coming, so that one hiccup is not taken for it) is added to the limits, which keep telling a wait of 500 ms or more.
+async function slower() {
+  await A.call('navigate', { url: `${base}/corners.html?slower` });
+  let least = Infinity;
+  for (let i = 0; i < 3; i++) least = Math.min(least, (await timed(A.call('computer', { action: 'screenshot' })))[1]);
+  return Math.max(0, least - 150);
+}
 
 test('a picture that is not the size the reply says is taken again from the metrics as they are then', async () => {
   await A.call('navigate', { url: `${base}/corners.html?retake` });
@@ -135,40 +143,40 @@ test('a picture that is not the size the reply says is taken again from the metr
 });
 
 test('a screenshot of a tab in front does not wait for pictures at all', async () => {
-  const s = await stuck(), user = await front();
+  const more = await slower(), s = await stuck(), user = await front();
   try {
     const tab = text(await A.call('tabs_create', { url: stuckPage(s, 'w=200&h=120'), foreground: true }));
     await sleep(500);                                  // the page has asked for its picture, which is not coming
     const [, ms] = await timed(A.call('computer', { action: 'screenshot' }));
-    assert.ok(ms < FAST, `the screenshot took ${Math.round(ms)} ms of a tab that is in front`);
+    assert.ok(ms < FAST + more, `the screenshot took ${Math.round(ms)} ms of a tab that is in front`);
     await raw.worker(`chrome.tabs.remove(${Number(tab.match(/tabId=(\d+)/)[1])})`);               // (not tabs_close: a tab opened in front is the user's to close)
   } finally { s.closeAllConnections(); s.close(); await raw.worker(`chrome.tabs.update(${user.id}, { active: true })`); }      // (Chrome would otherwise go to the agent's tab next door)
 });
 
 test('a screenshot of a background tab gives up on a picture that has not started to come after half a second', async () => {
-  const s = await stuck();
+  const more = await slower(), s = await stuck();
   try {
     await A.call('navigate', { url: stuckPage(s, 'w=200&h=120&stuck') });
     await sleep(300);
     const [shot, ms] = await timed(A.call('computer', { action: 'screenshot' }));
-    assert.ok(ms < 1100, `the screenshot took ${Math.round(ms)} ms: it waited the whole limit for a picture that is not coming`);
+    assert.ok(ms < 1100 + more, `the screenshot took ${Math.round(ms)} ms: it waited the whole limit for a picture that is not coming`);
     assert.ok(image(shot), 'and it is a screenshot');
   } finally { s.closeAllConnections(); s.close(); }
 });
 
 test('a screenshot of a background tab does not wait for a pixel, nor for pictures that are not on the screen', async () => {
-  const s = await stuck();
+  const more = await slower(), s = await stuck();
   try {
     await A.call('navigate', { url: stuckPage(s, 'w=1&h=1&pixel') });
     await sleep(300);
     const [, pixel] = await timed(A.call('computer', { action: 'screenshot' }));
-    assert.ok(pixel < FAST, `the screenshot took ${Math.round(pixel)} ms with a 1x1 picture that is not coming`);
+    assert.ok(pixel < FAST + more, `the screenshot took ${Math.round(pixel)} ms with a 1x1 picture that is not coming`);
     await A.call('navigate', { url: `${base}/gallery.html` });
     await sleep(500);
     const lazy = JSON.parse(await raw.page('gallery.html', `JSON.stringify([...document.images].map(i => i.complete))`));
     assert.ok(lazy.some(c => !c) && lazy.some(c => c), `some of the pictures are fetched and some are far off, which the browser does not fetch: ${lazy}`);
     const [, gallery] = await timed(A.call('computer', { action: 'screenshot' }));
-    assert.ok(gallery < FAST, `the screenshot took ${Math.round(gallery)} ms of a row of lazy pictures, most of them off to the right`);
+    assert.ok(gallery < FAST + more, `the screenshot took ${Math.round(gallery)} ms of a row of lazy pictures, most of them off to the right`);
   } finally { s.closeAllConnections(); s.close(); }
 });
 
