@@ -35,7 +35,16 @@ test('panel agent fills and submits the form from a streamed command batch', asy
   await panel.locator('#noSessions').waitFor({ state: 'visible', timeout: 10000 });
   const welcome = await ctx.newPage();
   await welcome.goto(`chrome-extension://${EXT_ID}/welcome.html`);
-  assert.equal(await panel.locator('#noSessions code').innerText(), await welcome.locator('#mainIntro .try code').textContent());
+  assert.equal(await panel.locator('#noSessions code').innerText(), await welcome.locator('#mainIntro code', { hasText: 'Use the sc browser tools' }).textContent());
+
+  // This is the user's own Chrome, and agents work in the agent browser unless told otherwise: neither the welcome page nor the connect card
+  // may say that agents use this browser, and the page says where they do work and how to change it.
+  await welcome.locator('#statusText', { hasText: 'Connected' }).waitFor({ timeout: 10000 });
+  assert.match(await welcome.locator('#statusText').textContent(), /agent browser[^]*SC_BROWSER=main/);
+  const intro = await welcome.locator('#mainIntro').innerText();
+  assert.match(intro, /agent browser/i);
+  assert.doesNotMatch(intro, /use this browser|signed-in browser/);
+  assert.doesNotMatch(await panel.locator('#connectSub').textContent(), /this browser/);
   await welcome.close();
 
   // The setup command (the first-run card, shown here over a connected browser) wraps at spaces and after a "/", never inside a word or a flag,
