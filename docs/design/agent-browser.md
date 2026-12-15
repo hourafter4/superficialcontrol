@@ -28,6 +28,9 @@ with this extension inside. Fastbrowse stays as it is (frozen); nothing in it ch
    the hand-over card and the first-run steps for the agent browser: HIG fidelity, motion and anti-slop. The source is
    an extension page, not React Native, so take those rules but not its stack. Do at least two review passes, each with
    screenshots, and fix what each finds.
+   - Scope: markup, CSS and copy on the Agents view, the welcome page, the connect card and the hand-over card.
+   - No logic changes in `content.js`.
+   - The overlay's pixel tests and `status-push.test.js` are updated to match the new text.
 
 ## Non-goals
 
@@ -53,8 +56,10 @@ with this extension inside. Fastbrowse stays as it is (frozen); nothing in it ch
 - `Extensions.loadUnpacked` over `--remote-debugging-pipe` (how `scripts/chrome-demo.js` loads the extension) lasts only
   for that run of Chrome. After a restart the extension is gone. Chrome also quits when the process holding the pipe
   exits.
-- An extension loaded through **Load unpacked** in `chrome://extensions` stays in that profile. Chrome reads it from
-  disk at each start, so a restart picks up new code.
+- An extension loaded through **Load unpacked** in `chrome://extensions` stays in that profile. But Chrome may keep an
+  old `sw.js` while the manifest version is unchanged (`chrome-demo.js` clears `Default/Service Worker` for this reason).
+  So in this work: bump the manifest version with each extension change, and document **Reload** in
+  `chrome://extensions`. Never delete anything from the agent profile.
 - The extension ID is pinned by `key` in `manifest.json`, so it is the same in every profile. The native host must be
   registered in the profile's own `NativeMessagingHosts` (`install.js --profile DIR` does that).
 - `BrowserClient.openSocket` takes the newest `RUN_DIR/<pid>.sock`, whichever browser it belongs to.
@@ -99,9 +104,23 @@ be a problem in practice.
   the front (for example via System Events and its unix id).
 - Leave the profile's password-manager preferences at Chrome's defaults.
 
+**Starts an agent causes vs starts the user asks for.** The user has complained about windows taking keyboard focus.
+- Only an explicit `sc browser` does any of the following:
+  - brings the browser to the front;
+  - opens `chrome://extensions`;
+  - makes sure a window exists. Chrome stays running with no window after the last one closes.
+- An automatic start from an agent call uses `open -g`, in the background, and never raises a browser that is already
+  running.
+- If the extension isn't installed in the profile, an agent call fails at once and launches nothing. The error carries
+  the command to run.
+- Every message names the command as `node <absolute repo path>/bridge/cli.js browser`, because `sc` is not on the
+  PATH unless the user has linked it. `sc browser` works when it is.
+
 **Which browser a host serves** (`host.js`).
 - At start, the host reads its parent's command line (`ps -o command= -p <ppid>`). If it contains
   `--user-data-dir=<agent profile>`, its role is `agent`; otherwise `main`.
+- The host also sends its role to the extension in its `hello`. The welcome page and the side panel's connect card
+  then show agent-browser text, not "git clone and npm run setup", and the status snapshot carries it.
 - The host publishes its role next to its socket. Whether that is a name such as `agent-<pid>.sock` or a sidecar file
   is the builder's call. The stale-socket sweep and the client's lookup must both understand it.
 
@@ -139,10 +158,19 @@ Everything else is as today: tab groups per agent, the overlay, hand-overs and t
 - **Manual, with the user at the keyboard:**
   1. Fresh `sc browser`: do the one-time step.
   2. An MCP call (`navigate example.com`) lands in the agent browser and not the main Chrome.
-  3. Sign in to Google and App Store Connect there, including a passkey through iCloud Keychain.
+  3. Sign in to Google and App Store Connect there, including a passkey through iCloud Keychain. Do it twice:
+     - by hand, in a tab no agent has touched;
+     - through an agent's `request_user`. The debugger is attached to that tab, with Chrome's "debugging this browser"
+       bar showing.
+
+     Report both results. If only the hand-over fails, detaching the debugger during `request_user` is a follow-up the
+     user approves separately; until then, signing in by hand once is the accepted flow.
   4. Quit and run `sc browser` again: still signed in, and the extension still connected.
   5. `SC_BROWSER=main` reaches the main Chrome.
   6. No `DevToolsActivePort` appears in the agent profile.
+
+**Tests never launch the real agent browser.** `test/launch.js`, `test/raw.js`, the bench and the scripts that use
+`BrowserClient` set `SC_BROWSER=main`.
 
 ## Left to the builder
 
