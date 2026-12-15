@@ -112,15 +112,13 @@ test('what the user has taken over stays, ungrouped: a tab they switched to, one
   await user.bringToFront();
 });
 
-test('a tab handed over with request_user stays, and its question goes with the agent', async () => {
+test('a tab handed over with request_user stays, and its question goes with the agent', async tc => {
+  await sw.evaluate(() => chrome.storage.local.set({ overlayIdle: 1000 }));       // the navigation's own ring stays for the idle time (a minute): here, 1 s
+  tc.after(() => sw.evaluate(() => chrome.storage.local.remove('overlayIdle')));
+  await sleep(150);
   const A = agent('Wrap Three');
   await A.call('navigate', { url: `${base}/login.html?w3` });
   const [t] = await tabIds(A);
-  assert.match(text(await A.call('request_user', { reason: 'Sign in', timeout_s: 1 })), /Still waiting for the user/);     // the card is up, and nobody is waiting on it now
-  assert.equal((await tab(t)).active, true, 'the tab came to the front');
-  await user.bringToFront();
-  const card = () => sw.evaluate(id => chrome.scripting.executeScript({ target: { tabId: id }, func: () => window.__sc.overlay.askRect('go') }).then(([r]) => r.result), t);
-  assert.notDeepEqual(await card(), { x: 0, y: 0 }, 'the card is showing its button');
   const page = ctx.pages().find(p => p.url().includes('login.html?w3'));
   // The overlay lives in a closed shadow root: the DevTools protocol can see into it. 'on' is the ring, the cursor and the status line.
   const ringOn = async () => {
@@ -132,6 +130,12 @@ test('a tab handed over with request_user stays, and its question goes with the 
       return el.attributes[el.attributes.indexOf('class') + 1].split(' ').includes('on');
     } finally { await cdp.detach(); }
   };
+  await until(async () => !(await ringOn()), 'the navigation\'s own ring to go: what is up in the tab after that is what request_user puts up');
+  assert.match(text(await A.call('request_user', { reason: 'Sign in', timeout_s: 1 })), /Still waiting for the user/);     // the card is up, and nobody is waiting on it now
+  assert.equal((await tab(t)).active, true, 'the tab came to the front');
+  await user.bringToFront();
+  const card = () => sw.evaluate(id => chrome.scripting.executeScript({ target: { tabId: id }, func: () => window.__sc.overlay.askRect('go') }).then(([r]) => r.result), t);
+  assert.notDeepEqual(await card(), { x: 0, y: 0 }, 'the card is showing its button');
   assert.equal(await ringOn(), true, 'the agent\'s ring is on');
   A.close();
   await until(async () => (await tab(t)).groupId === -1, 'the tab to be ungrouped');

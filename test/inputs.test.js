@@ -192,7 +192,11 @@ test('a url wrapped in JSON is the address inside: navigate, back, tabs_create, 
   assert.match(text(await A.call('navigate', { url: JSON.stringify('back') })), /^Navigated\. Catalogue — \S+\/list\.html/);
   const made = text(await A.call('tabs_create', { url: `{"url":"${base}/fields.html"}` }));
   assert.match(made, /^Created tabId=\d+/);
-  assert.match(text(await A.call('tabs_context', {})), new RegExp(`\\* tabId=${made.match(/\d+/)[0]} .* — \\S+/fields\\.html`), 'the new tab is on that page');
+  // tabs_create returns before the new tab has committed its page: until it has, tabs_context lists it as "(untitled) — " with no address.
+  const onFields = new RegExp(`\\* tabId=${made.match(/\d+/)[0]} .* — \\S+/fields\\.html`);
+  let listed = '';
+  for (let i = 0; i < 100 && !onFields.test(listed = text(await A.call('tabs_context', {}))); i++) await new Promise(r => setTimeout(r, 100));
+  assert.match(listed, onFields, 'the new tab is on that page');
   assert.match(await fails(A.call('navigate', { url: '{"url":"chrome://version"}' })), /off limits/);
   assert.match(text(await A.call('navigate', { url: `${base}/list.html?q={"a":1}` })), /^Navigated\. Catalogue — \S+\/list\.html\?q=/, 'an address that has braces in it is not wrapped');
 });
