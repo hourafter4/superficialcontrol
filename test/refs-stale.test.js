@@ -29,7 +29,7 @@ before(async () => {
   fs.cpSync(path.resolve(import.meta.dirname, '../extension'), ext, { recursive: true });
   const content = fs.readFileSync(`${ext}/content.js`, 'utf8');
   const old = content.replaceAll('seed(floor);', '').replace(', floors: true', '');
-  assert.equal(content.split('seed(floor);').length, 3, 'the page script seeds itself in a read and in a lookup');
+  assert.equal(content.split('seed(floor);').length, 4, 'the page script seeds itself in a read, a find and a lookup');
   assert.ok(content.includes(', floors: true'), 'the page script says that it takes the numbers');
   fs.writeFileSync(`${ext}/content.js`, old);
   ({ srv, base } = await serve());
