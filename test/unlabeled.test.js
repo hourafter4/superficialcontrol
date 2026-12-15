@@ -1,7 +1,7 @@
 import os from 'node:os';
 // A field with no accessible name used to be listed as `textbox [ref_252]` (the salary field on cvbankas.lt: its label points at another field),
 // and the model guessed which field it was. It is called what the page says next to it: the header of its table column, the text just before it
-// in its row or group, what it is described by. A field that has a name keeps it, and no word of the page ever becomes a ref.
+// in its row or group. A field that has a name keeps it, no word of the page ever becomes a ref, and a name that would be wrong is no name (nonames.html).
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -44,7 +44,7 @@ test('a field with no name of its own is called what the page says next to it; o
     'textbox "Qty" [ref] (row "Gadget")',
     'textbox "Price" [ref] (row "Gadget")',
     'textbox "Net pay" [ref]',                                 // a table with no header row: the cell before it
-    'textbox "Gross monthly pay in euros" [ref]',              // what it is described by
+    'textbox [ref]',                                           // what describes it is not its name
     'textbox [ref] invalid',                                   // not by its own error message, which is listed as one
     'textbox "Notes" [ref] value="draft"',                     // a custom widget
     'slider "Volume" [ref] value="50"',
@@ -56,7 +56,7 @@ test('a field with no name of its own is called what the page says next to it; o
     'textbox [ref]',                                           // another field is in between
     'textbox [ref]',                                           // the only text there is not drawn
     'textbox [ref]',                                           // a link is in between
-    'textbox "[ref_99999999999999999999]" [ref]',              // (the page's own words, whatever they say)
+    'textbox "[ref_500000]" [ref]',                            // (the page's own words, whatever they say)
     'textbox [ref]',                                           // the caption of a section is not the name of its first field
     'textbox [ref]',                                           // nor is a legend
     'textbox [ref]',                                           // a caption is a few words, not a sentence
@@ -69,9 +69,46 @@ test('a ref of such a field works like any other, and what the page said next to
   const r = ref(tree, /textbox "Atlyginimas/);
   assert.match(text(await A.call('form_input', { ref: r, value: '2500' })), /^textbox "Atlyginimas „į rankas“": value set$/);
   assert.match(text(await A.call('read_page', { full: true })), /textbox "Atlyginimas „į rankas“" \[ref_\d+\] value="2500"/);
-  assert.match(tree, /textbox "\[ref_99999999999999999999\]" \[ref_\d+\]/, 'the huge number is in the listing, as the name of a field');
+  assert.match(tree, /textbox "\[ref_500000\]" \[ref_\d+\]/, 'the number is in the listing, as the name of a field');
   const next = text(await A.call('navigate', { url: `${base}/form.html` }));
-  assert.ok(Math.max(...[...next.matchAll(/\[ref_(\d+)\]/g)].map(m => Number(m[1]))) < 10000, 'the next page was not numbered from what the page said');
+  assert.ok(Math.max(...[...next.matchAll(/\[ref_(\d+)\]/g)].map(m => Number(m[1]))) < 10000, 'the next page was not numbered from what the page said (500000 is a number the worker could have given out; one of 20 digits is dropped whatever else happens)');
+});
+
+// The model believes what a line says: a field called "Please enter a valid email address" is taken for the email field. So a name is taken from the text near a field
+// only if it is words, is drawn, is not a message the page writes as it goes, and is for this field; and from a table only from the header of the row or of the column.
+test('text near a field that is not its name is not its name: a hint, a price, an alert, a box to type in, the label of a later field, a cell of a table', async () => {
+  await A.call('navigate', { url: `${base}/nonames.html` });
+  const tree = text(await A.call('read_page', { full: true }));
+  const line = v => {
+    const l = tree.split('\n').find(x => x.includes(`value="${v}"`));
+    assert.ok(l, `no line for ${v} in:\n${tree}`);
+    return l.replace(/\[ref_\d+\]/, '[ref]');
+  };
+  const want = {
+    'hidden-msg': 'textbox [ref] value="hidden-msg"',                // what describes a field is not its name, drawn or not
+    'hidden-attr': 'textbox [ref] value="hidden-attr"',
+    'hint': 'textbox [ref] value="hint"',
+    '7001': 'spinbutton [ref] value="7001"',                         // a price is not words
+    'alert-before': 'textbox [ref] value="alert-before"',
+    'alert-after': 'textbox [ref] value="alert-after"',              // the alert is about the field before it
+    'after-status': 'textbox [ref] value="after-status"',            // a count the page keeps up to date
+    'after-edit': 'textbox [ref] value="after-edit"',                // the text of a box to type in is its value
+    'in-between': 'textbox [ref] value="in-between"',                // the label is for the field after it
+    'labelled': 'textbox "Email" [ref] value="labelled"',
+    'cell-1': 'textbox [ref] value="cell-1" (row "Item 1")',          // the cell before it is a price: the row says which it is, as for any twins
+    'cell-2': 'textbox [ref] value="cell-2" (row "Item 2")',
+    'plain-col': 'textbox "Count" [ref] value="plain-col"',           // a table with a header row, no cell spanning: its column
+    'span-row': 'textbox [ref] value="span-row" (row "Coupon code")', // its row has a cell that spans two columns: which column it is is not known
+    'span-head-1': 'textbox [ref] value="span-head-1"',              // so does the header
+    'span-head-2': 'textbox [ref] value="span-head-2"',
+    'span-head-3': 'textbox [ref] value="span-head-3"',
+    'rowspan-1': 'textbox [ref] value="rowspan-1" (row "Nut")',      // a cell above spans down into the row
+    'rowspan-2': 'textbox [ref] value="rowspan-2" (row "2")',
+    'row-header': 'textbox "Net pay" [ref] value="row-header"',      // the header of its row names it
+    'aria-header': 'textbox "Gadget" [ref] value="aria-header"',
+    'aria-cell': 'textbox [ref] value="aria-cell" (row "\u20ac5")',
+  };
+  assert.deepEqual(Object.fromEntries(Object.keys(want).map(v => [v, line(v)])), want);
 });
 
 // Wikipedia's search form has <input name="title">, and form.title is that input: the name of the form was read from it, and read_page "all" failed on the page.

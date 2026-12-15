@@ -12,6 +12,7 @@
   const INTERACTIVE = new Set(['draggable', 'link', 'button', 'textbox', 'searchbox', 'checkbox', 'radio', 'combobox',
     'slider', 'switch', 'tab', 'menuitem', 'menuitemradio', 'menuitemcheckbox', 'treeitem', 'option', 'spinbutton', 'listbox']);
   const CONTROLS = 'a[href],button,input,select,textarea,[role=button],[role=link],[tabindex]';
+  const LIVE = '[role=alert],[role=status],[aria-live],output';
   const LANDMARK = new Set(['heading', 'navigation', 'main', 'form', 'dialog', 'list', 'listitem',
     'table', 'row', 'cell', 'img', 'banner', 'contentinfo', 'region', 'article']);
 
@@ -116,20 +117,26 @@
 
   // A field the page gave no name (its label points at some other id, as on cvbankas.lt; a field in a grid; a custom widget) is called what the page says
   // beside it: the header of its table column when the table has a header row (what the row says is carried by the twins, below), else the text just before it,
-  // in its row or group (the siblings before it and before the boxes it is in, four boxes out at most), else what it is described by. The look ends at another
-  // control (the text is that control's), at the caption of a section (a heading, a legend: it names the group, not the field), and at more text than a caption
-  // has. Cheap: only a field with no name gets here, and it reads little.
+  // in its row or group (the siblings before it and before the boxes it is in, four boxes out at most). A name that is wrong is worse than none (the agent
+  // believes it), so the look ends at what is not its own: another control (the text is that control's), a box to type in, a message the page writes as it goes
+  // (an alert, a count), the caption of a section (a heading, a legend), a label that is for a field after it, a cell of a table that is not the header of its
+  // row, more text than a caption has; and it names only with words (a price, a number is not one). Cheap: only a field with no name gets here, and it reads little.
   const GROUPS = 'tr,[role=row],li,fieldset,[role=group],[role=radiogroup],form';
-  const NOT_ITS = CONTROLS + ',h1,h2,h3,h4,h5,h6,legend,[role=heading]';
-  const wordy = t => /[\p{L}\p{N}]/u.test(t);
+  const CELLS = 'td,th,[role=cell],[role=gridcell],[role=rowheader],[role=columnheader]';
+  const OTHERS = CONTROLS + ',[contenteditable],' + LIVE;
+  const NOT_ITS = OTHERS + ',h1,h2,h3,h4,h5,h6,legend,[role=heading]';
+  const wordy = t => /\p{L}/u.test(t);
   function before(el) {
     for (let box = el, up = 0; box && up < 4 && !box.matches(GROUPS); box = box.parentElement, up++) {
+      const cell = box.matches(CELLS);
       let seen = 0;
       for (let s = box.previousSibling, t; s && seen < 4; s = s.previousSibling) {
         if (s.nodeType === 3) t = norm(s.data);
         else if (s.nodeType === 1 && shown(s)) {                 // (not a comment, nor something that is not drawn)
           seen++;
-          if (s.matches(NOT_ITS) || s.querySelector(CONTROLS) || s.childElementCount > 8 || s.textContent.length > 400) return '';
+          if (s.matches(NOT_ITS) || s.querySelector(OTHERS) || s.childElementCount > 8 || s.textContent.length > 400) return '';
+          if (cell && !s.matches('th,[role=rowheader]')) return '';          // (the cell before this one is something else of the row, unless it is what the row is called)
+          if (s.matches('label') && s.control && s.control !== el && (el.compareDocumentPosition(s.control) & Node.DOCUMENT_POSITION_FOLLOWING)) return '';       // (for a field after this one)
           t = norm(s.innerText);
         } else continue;
         if (wordy(t)) return t.length > 120 ? '' : t;
@@ -138,12 +145,13 @@
     return '';
   }
   function nearby(el) {
-    const cell = el.closest('td,th'), table = cell?.closest('table');
+    const cell = el.closest('td,th'), row = cell?.parentElement, table = cell?.closest('table');
     const head = table && (table.tHead?.rows[0] ?? [table.rows[0]].find(r => r && [...r.cells].every(c => c.tagName === 'TH')));
-    const col = head && head !== cell.parentElement ? head.cells[cell.cellIndex] : null;
+    // A cell's index is its column only if no cell spans: the header and the field's row need a cell for each column, and none that spans.
+    const plain = r => [...r.cells].every(c => c.colSpan === 1 && c.rowSpan === 1);
+    const col = head && row?.cells && head !== row && head.cells.length === row.cells.length && plain(head) && plain(row) ? head.cells[cell.cellIndex] : null;
     const said = t => wordy(t = norm(t)) ? clip(t, 60) : '';
-    const described = () => (el.getAttribute('aria-describedby') || '').split(/\s+/).map(id => el.getRootNode().getElementById?.(id)?.innerText || '').join(' ');
-    return (col && shown(col) && said(col.innerText)) || said(before(el)) || (!invalid(el) && said(described())) || '';
+    return (col && shown(col) && said(col.innerText)) || said(before(el));
   }
 
   function name(el, r) {
@@ -260,8 +268,6 @@
     const b = el.getBoundingClientRect();
     return b.width > 0 && b.height > 0;
   }
-
-  const LIVE = '[role=alert],[role=status],[aria-live],output';
 
   // One observer for the life of the page. It only notes when the DOM last changed (our own overlay doesn't
   // count), so quiet() can answer at once when nothing has moved for a while. It watches the document, not the
