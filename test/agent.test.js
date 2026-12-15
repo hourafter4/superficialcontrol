@@ -143,6 +143,21 @@ test('stopping skips the commands that have not started yet; the one in flight f
   assert.deepEqual(results, ['C ref_1'], 'the command that was already running reports its result');
 });
 
+// The panel tells the worker when a run is over, and the worker takes the overlay down: a run that has failed must not have a command still on its way to the page.
+test('when the model\'s stream breaks, the command that is running finishes, what is queued behind it is not run, and only then does the run fail', async () => {
+  const log = [];
+  const run = runAgent({
+    task: 't', cfg: {},
+    stream: async function* () { yield 'C ref_1\nC ref_2\n'; await new Promise(r => setTimeout(r, 20)); throw new Error('the connection dropped'); },
+    exec: async (tool, args) => { log.push(`start ${args.ref}`); await new Promise(r => setTimeout(r, 150)); log.push(`end ${args.ref}`); return 'ok'; },
+    observe: async () => 'page',
+  });
+  await assert.rejects(run, /the connection dropped/);
+  assert.deepEqual(log, ['start ref_1', 'end ref_1'], 'nothing is still running when the run has failed');
+  await new Promise(r => setTimeout(r, 300));
+  assert.deepEqual(log, ['start ref_1', 'end ref_1'], 'and the second command never started');
+});
+
 // A weak model costs a slow call for each reply: what it is told about the commands is about spending as few as it can.
 test('the model is told to write several commands per reply, not to look again after an action, and to answer as soon as the task is done', async () => {
   let system;

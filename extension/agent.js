@@ -228,7 +228,8 @@ export async function runAgent({ task, cfg, exec, observe, emit = () => {}, sign
       for await (const chunk of stream(cfg, SYSTEM_PROMPT, messages, ctl.signal, usage)) { text += chunk; split.push(chunk); }
       split.end();
     } catch (e) {
-      if (!ctl.signal.aborted) throw e;      // aborted because a command failed: expected
+      if (!ctl.signal.aborted) { failed = true; await queue; throw e; }      // the model's stream broke: what is still queued is not run, and the run is not over while a command is
+      // (aborted because a command failed: expected)
     } finally {
       signal?.removeEventListener('abort', onAbort);
     }

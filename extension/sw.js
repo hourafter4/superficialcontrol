@@ -700,6 +700,10 @@ chrome.alarms.onAlarm.addListener(a => { if (a.name === 'bridge-heartbeat') { co
 chrome.runtime.onConnect.addListener(p => {
   if (p.name !== 'panel') return;
   p.onMessage.addListener(async msg => {
+    if (msg.ended) {                    // its run is over (answered, failed or stopped): the overlay goes at once, as a session's does when it ends (a pause stays: it is the user's)
+      if (sessions.get('panel')?.tabs.has(msg.tabId)) ov(msg.tabId, 'hide');
+      return;
+    }
     const s = session('panel', msg.label || 'Agent');
     s.label = msg.label || s.label;
     try {

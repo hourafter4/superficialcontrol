@@ -563,6 +563,10 @@ function tool(name, args, tabId) {
     port.postMessage({ id, tool: name, args, tabId, label: cfg.model || 'Agent' });
   });
 }
+// A run is over (answered, failed or stopped): the overlay on its tab is not "thinking" any more, so the worker takes it down at once.
+function runEnded(tabId) {
+  try { port.postMessage({ ended: true, tabId }); } catch { /* the worker restarted and the port is gone: the page takes its overlay down itself after its idle time */ }
+}
 
 async function targetTab() {
   const forced = new URLSearchParams(location.search).get('tab');   // tests open the panel as a tab
@@ -717,6 +721,7 @@ $('ask').onsubmit = async e => {
   } finally {
     running = null; runTab = null;
     syncRun(); showTarget();
+    runEnded(tabId);
   }
 };
 $('stop').onclick = stopRun;
