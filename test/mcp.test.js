@@ -86,3 +86,15 @@ test('calls through to the browser; errors come back as isError', async () => {
   assert.equal(bad.isError, true);
   assert.match(bad.content[0].text, /stale or not found/);
 });
+
+test('tabs_close needs no tabId and says so, and the model argument has no model name to copy', async () => {
+  const { tools } = await client.listTools();
+  const close = tools.find(t => t.name === 'tabs_close');
+  assert.ok(!(close.inputSchema.required ?? []).includes('tabId'));
+  assert.match(close.description, /with no tabId, all of them/);
+  assert.match(client.getInstructions(), /It needs no tabId/);
+  assert.doesNotMatch(tools.find(t => t.name === 'navigate').inputSchema.properties.model.description, /claude-/);
+  const r = await client.callTool({ name: 'tabs_close', arguments: {} });
+  assert.notEqual(r.isError, true, r.content[0].text);
+  assert.match(r.content[0].text, /^Closed tabId=\d+|^No tabs to close/);
+});

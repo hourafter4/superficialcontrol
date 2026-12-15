@@ -427,6 +427,47 @@ test('tabs_close closes a tab that Chrome would not put in the group: it is the 
   await gone(a);
 });
 
+// A weak model could not close "its tab": no reply ever said which tab it was, and tabs_close wanted the number (6.5% of the calls of the real-site benchmark went on that).
+test('the first reply that uses a tab says which tab it is, once for each tab', async () => {
+  const A = agent('Tab Said');
+  const first = text(await A.call('navigate', { url: `${base}/form.html?TabSaid` }));
+  const [a] = await tabIds(A);
+  assert.match(first.split('\n')[0], new RegExp(`^Navigated\\. .* — \\S+ \\(tabId=${a}\\)$`));
+  assert.doesNotMatch(text(await A.call('read_page', {})).split('\n')[0], /tabId=/, 'said once');
+  assert.doesNotMatch(text(await A.call('navigate', { url: `${base}/list.html?TabSaid` })).split('\n')[0], /tabId=/);
+  const B = agent('Tab Said First Shot');                                // a session whose first call is not a navigate: a tab is opened for it
+  const read = text(await B.call('computer', { action: 'screenshot' }));
+  const [b] = await tabIds(B);
+  assert.match(read.split('\n')[0], new RegExp(`\\(tabId=${b}\\)$`));
+  A.close(); B.close();
+  await gone(a, b);
+});
+
+test('tabs_close with no tabId closes every tab the session opened and says which; with none open it says so', async () => {
+  const A = agent('Close All');
+  await A.call('navigate', { url: `${base}/form.html?CloseAll` });
+  await A.call('tabs_create', { url: `${base}/form.html?CloseAllB` });
+  await A.call('tabs_create', { url: `${base}/form.html?CloseAllC` });
+  const ids = await tabIds(A);
+  assert.equal(ids.length, 3);
+  assert.equal(text(await A.call('tabs_close', {})), `Closed ${ids.map(id => `tabId=${id}`).join(', ')}. Current tab: none`);
+  await gone(...ids);
+  assert.deepEqual(await tabIds(A), []);
+  assert.equal(text(await A.call('tabs_close', {})), 'No tabs to close: this session has none open.');
+});
+
+test('tabs_close with no tabId keeps a tab the user is on, as with a tabId, and says so', async () => {
+  const { A, a, b } = await twoTabs('Close All User');
+  await activate(a);
+  assert.equal(text(await A.call('tabs_close', {})), `Closed tabId=${b}. Current tab: none\n${KEPT(a)}`);
+  await gone(b);
+  assert.ok(await tab(a), 'the tab the user is on is still open');
+  assert.equal((await tab(a)).groupId, -1, 'and it is theirs: out of the agent\'s group');
+  assert.deepEqual(await tabIds(A), []);
+  await sw.evaluate(ids => chrome.tabs.remove(ids), [a]);
+  await user.bringToFront();
+});
+
 // A tab that closes while a call is working on it (the user closed it, or pressed Close tabs) used to fail the call with Chrome's own text.
 test('a call that is working on a tab when Close tabs closes it fails with a sentence, not Chrome\'s "No tab with id"', async () => {
   const A = agent('Wrap Midcall');

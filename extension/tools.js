@@ -560,7 +560,6 @@ export function usage(name, a) {
     case 'navigate': return a.url ? null : 'navigate needs url, e.g. {url: "https://example.com"} (or "back", "forward")';
     case 'form_input': return a.ref && a.value != null ? null : 'form_input needs ref and value, e.g. {ref: "ref_3", value: "text"}';
     case 'file_upload': return a.ref && Array.isArray(a.paths) && a.paths.length ? null : 'file_upload needs ref and paths, e.g. {ref: "ref_3", paths: ["/path/to/file"]}';
-    case 'tabs_close': return a.tabId != null ? null : 'tabs_close needs tabId (tabs_context lists them)';
     case 'browser_batch': return Array.isArray(a.actions) && a.actions.length ? null : 'browser_batch needs actions, e.g. [{tool: "computer", args: {action: "left_click", ref: "ref_3"}}]';
     case 'computer': {
       const act = actionOf(a);

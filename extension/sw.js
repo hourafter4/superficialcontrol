@@ -19,6 +19,7 @@ function session(id, label) {
     s = { id, label: clean(label, 40) || id, color, groupColor, tabs: new Set(), tabId: null, who: {}, said: {}, title: '',
       busy: 0, actions: 0, activity: '', activityAt: 0, error: null, stopped: false, since: Date.now(),
       opened: new Set(), pageOpened: new Map(), grouped: new Set(), kept: new Set(), named: '', collapsed: false,   // see "the end of a session"
+      tabsTold: new Set(),                                          // the tabs whose id the agent has been told (see mention)
       onActivity: pushStatus };   // tools.js calls it when `activity` changes
     sessions.set(id, s);
   }
@@ -72,6 +73,7 @@ chrome.tabs.onCreated.addListener(async tab => {
     (s.linked ??= new Set()).add(tab.id);
     // Chrome brings the new tab to the front. If the user wasn't watching the agent's tab, put them back where they were.
     if (before != null && before !== opener) chrome.tabs.update(before, { active: true }).catch(() => {});
+    s.tabsTold.add(tab.id);
     note(opener, `The page opened a new tab (tabId=${tab.id}); it is now this session's current tab.`);
     return;
   }
@@ -347,6 +349,27 @@ const OFF_LIMITS = [
 ];
 const offLimits = url => OFF_LIMITS.find(([re]) => re.test(url))?.[1];
 
+// The first reply that uses a tab says which tab it is, on its first line (a model cannot close or switch to "its tab" without the number, and spent 6.5% of its
+// calls on finding it out): once for each tab. The side panel's agent works on the user's own tab and is not told.
+function mention(s, tabId, r) {
+  if (s.id === 'panel' || s.tabsTold.has(tabId)) return r;
+  s.tabsTold.add(tabId);
+  const tag = ` (tabId=${tabId})`;
+  return typeof r === 'string' ? r.replace(/\n|$/, `${tag}$&`) : { ...r, text: r.text.replace(/\n|$/, `${tag}$&`) };
+}
+
+// tabs_close with no tabId: the tabs this session opened are closed, by the rules of the end of a session (a tab the user is using is handed over, not closed), and the
+// reply says which went and which stayed.
+async function closeOwn(s) {
+  if (!s.tabs.size) return 'No tabs to close: this session has none open.';
+  const { closed, kept } = await tidy(s, true);
+  for (const id of closed) { s.tabs.delete(id); if (s.tabId === id) s.tabId = [...s.tabs].pop() ?? null; }       // (as onRemoved does, a moment later)
+  persist();
+  pushStatus();
+  return [closed.length ? `Closed ${closed.map(id => `tabId=${id}`).join(', ')}. Current tab: ${s.tabId ?? 'none'}` : 'Closed no tabs.',
+    ...kept.map(id => `Kept tab ${id}: the user is using it. It is no longer yours.`)].join('\n');
+}
+
 async function dispatchTool(s, name, args) {
   const hint = usage(name, args);
   if (hint) throw new Error(hint);
@@ -354,6 +377,7 @@ async function dispatchTool(s, name, args) {
     if (args.caps) return `sc-caps ${JSON.stringify({ caps: CAPS })}`;
     const list = await Promise.all([...s.tabs].map(id => chrome.tabs.get(id).then(t =>
       `${t.id === s.tabId ? '* ' : '  '}tabId=${t.id} ${t.title || '(untitled)'} — ${t.url}`)));
+    for (const id of s.tabs) s.tabsTold.add(id);
     return list.length ? list.join('\n') : 'No tabs yet. Any tool call (or tabs_create) opens one.';
   }
   if (name === 'tabs_create') {
@@ -361,9 +385,11 @@ async function dispatchTool(s, name, args) {
     if (no) throw new Error(no);
     if (args.url) await checkSite(s, fullUrl(args.url));
     const id = await newTab(s, args.url, args.foreground);
+    s.tabsTold.add(id);
     return `Created tabId=${id}`;
   }
   if (name === 'tabs_close') {
+    if (args.tabId == null) return closeOwn(s);
     if (!s.tabs.has(args.tabId)) throw new Error(`tab ${args.tabId} is not in this session`);
     // The agents are told to close their tabs when they are done, so this is asked for often, and a tab the user is using is not the agent's to close: it is
     // handed over instead, as at the end of a session. Read straight before the close, as there.
@@ -423,6 +449,7 @@ async function dispatchTool(s, name, args) {
   let r;
   try { r = await fn(tabId, args, s); } catch (e) { if (e instanceof DialogOpen) return dialogLine(e.dialog); throw e; } finally { done(); }       // the page opened a dialog meanwhile: that is the result
   if (mayOpenTab(name, args)) await new Promise(res => setTimeout(res, 50));   // let tabs.onCreated land for popups
+  r = mention(s, tabId, r);
   const extra = [...(notes.get(tabId) || []), ...(s.tabId !== tabId ? notes.get(s.tabId) || [] : [])];
   notes.delete(tabId);
   const raised = dialogOf(tabId);                       // one this call raised (or the next one, after an answer): its question ends the result
@@ -502,17 +529,20 @@ function disown(s, id) {
 // on (the Close tabs button): a tab where the agent waits for the user is left as it is, and what stays is no longer the agent's.
 async function tidy(s, live = false) {
   winding.set(s, (winding.get(s) ?? 0) + 1);
+  const closed = [], kept = [];                                     // (what was done, for tabs_close to say)
   try {
     for (const id of [...s.tabs]) {
       if (live && asks.has(id)) continue;
       const g = s.groupId ? await chrome.tabGroups.get(s.groupId).catch(() => null) : null;
       const t = await chrome.tabs.get(id).catch(() => null);
       if (!t) continue;
-      if (closable(s, t, g)) { await chrome.tabs.remove(id).catch(() => {}); continue; }
+      if (closable(s, t, g)) { await chrome.tabs.remove(id).then(() => closed.push(id), () => {}); continue; }
       await leave(s, t, g);
+      kept.push(id);
       if (live) disown(s, id);
     }
   } finally { const running = winding.get(s) - 1; if (running) winding.set(s, running); else winding.delete(s); }
+  return { closed, kept };
 }
 
 async function wrapUp(s) {

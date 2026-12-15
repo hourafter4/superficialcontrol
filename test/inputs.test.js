@@ -109,7 +109,7 @@ test('a missing or misnamed argument gets a one-line usage hint, never a JavaScr
   await fields();
   const cases = [
     ['navigate', {}], ['form_input', {}], ['form_input', { ref: 'ref_1' }], ['file_upload', {}], ['file_upload', { ref: 'ref_1' }],
-    ['tabs_close', {}], ['browser_batch', {}], ['browser_batch', { actions: [null] }], ['browser_batch', { actions: [{}] }],
+    ['browser_batch', {}], ['browser_batch', { actions: [null] }], ['browser_batch', { actions: [{}] }],
     ['computer', {}], ['computer', { action: 'nope' }],
     ...['left_click', 'double_click', 'triple_click', 'right_click', 'hover'].map(action => ['computer', { action }]),
     ['computer', { action: 'left_click', coordinate: [5] }], ['computer', { action: 'left_click', coordinate: 'a' }],
