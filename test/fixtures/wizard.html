@@ -1,0 +1,11 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Wizard</title></head><body style="font:16px system-ui;margin:20px">
+<h1>Wizard</h1>
+<!-- A control that the page disables as its answer, with no work to wait for: step 2 has a Next button that is disabled until the name is filled in (and it is cleared). -->
+<div id="step">Step 1 of 2</div>
+<input id="name" aria-label="Your name" value="x">
+<button id="next">Next</button>
+<script>
+let step = 1;
+next.onclick = () => { if (step === 1) { step = 2; document.getElementById('step').textContent = 'Step 2 of 2'; name.value = ''; next.disabled = true; } };
+name.oninput = () => { next.disabled = !name.value; };
+</script></body></html>

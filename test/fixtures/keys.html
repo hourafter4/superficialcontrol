@@ -1,0 +1,13 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Keys</title></head><body style="font:16px system-ui;margin:20px">
+<h1>Keys</h1>
+<!-- Keys that do something the listing does not show: a slide that changes its text (a page of more than 15 controls is not followed by its text), a field with more than
+     60 characters in it (a listing clips what it says), a search that answers 0.6 s after Enter. -->
+<div id="slide">Slide 1</div>
+<textarea id="ta" aria-label="Notes" rows="8" cols="60">Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut labore et dolore magna aliqua. Ut enim ad minim veniam, quis nostrud exercitation ullamco laboris nisi ut aliquip ex ea commodo consequat. Duis aute irure dolor in reprehenderit in voluptate velit esse cillum dolore eu fugiat nulla pariatur.</textarea>
+<p><input id="q" aria-label="Search"></p><div id="res"></div>
+<p><button>b1</button><button>b2</button><button>b3</button><button>b4</button><button>b5</button><button>b6</button><button>b7</button><button>b8</button><button>b9</button><button>b10</button><button>b11</button><button>b12</button><button>b13</button><button>b14</button><button>b15</button><button>b16</button></p>
+<script>
+let n = 1;
+document.addEventListener('keydown', e => { if (e.key === 'ArrowRight' && document.activeElement === document.body) { n++; slide.textContent = 'Slide ' + n; } });
+q.addEventListener('keydown', e => { if (e.key === 'Enter') setTimeout(() => { res.textContent = 'results for ' + q.value; }, 600); });
+</script></body></html>

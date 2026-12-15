@@ -651,7 +651,7 @@
     const at = clickPoint(e, b);
     b = { left: b.x, top: b.y, width: b.w, height: b.h };
     const r = role(e);
-    return { x: at.x, y: at.y, off: disabled(e),
+    return { x: at.x, y: at.y, off: disabled(e), submits: !!e.form && (e.type === 'submit' || e.type === 'image'),
       rect: { x: b.left, y: b.top, w: b.width, h: b.height }, desc: `${r || e.tagName.toLowerCase()} ${JSON.stringify(name(e, r))}` };
   }
   // Where to click e: the middle of its box, or, when something else is on top of the middle, the point of the box nearest the middle where e, what is in it, or its label is on
@@ -671,13 +671,17 @@
   const disabled = e => e.matches(':disabled') || e.getAttribute('aria-disabled') === 'true';
   // Is the control the agent clicked disabled now? A page that has taken a click as the start of work (a search, a submit) disables its button until the work is done.
   const locked = ref => { const e = byRef.get(ref)?.deref(); return !!e?.isConnected && disabled(e); };
-  // What a key can change that the listing does not show: where the page is scrolled, and what has the focus.
+  // What a key can change that the listing does not show: where the page is scrolled (the window, and what holds the focus and what it is in), what has the focus,
+  // and what is in that field and selected (a listing gives a value only up to 60 characters).
   const focusIds = new WeakMap();
   let focusCount = 0;
   const view = () => {
     const f = document.activeElement;
     if (f && !focusIds.has(f)) focusIds.set(f, ++focusCount);
-    return { x: scrollX, y: scrollY, focus: f ? focusIds.get(f) : 0, inner: f?.scrollTop ?? 0 };
+    let inner = 0;
+    for (let e = f; e; e = e.parentElement) inner += e.scrollTop + e.scrollLeft;
+    const text = typeof f?.value === 'string' ? f.value.length : f?.isContentEditable ? f.innerText.length : 0;
+    return { x: scrollX, y: scrollY, focus: f ? focusIds.get(f) : 0, inner, text, sel: [f?.selectionStart ?? 0, f?.selectionEnd ?? 0] };
   };
 
   // What a click at (x, y) lands on, for a click by coordinates to say what it hit: the nearest listed element around the point,

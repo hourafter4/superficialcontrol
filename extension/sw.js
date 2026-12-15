@@ -505,14 +505,17 @@ async function withPage(s, tool, args, r) {
   }
 }
 
-// A key press after which nothing is new or changed in the listing, and the page did not scroll or move its focus (tools.js says so): it did nothing that can be seen.
-// Models read "Pressed ctrl+r" as a reload; keys go to the page, so browser shortcuts do nothing.
+// A key press after which nothing is new or changed in the listing, and the page did not scroll, move its focus or change what is in the field that has it (tools.js says
+// so): it did nothing that can be seen. Said as far as it was compared: the listing says what it compared (the controls and messages, the text of a small page), this says
+// the rest, and no more ("nothing changed" is for the page, and a key may change its text, or its answer may be on the way).
+// Models read "Pressed ctrl+r" as a reload; keys go to the page, so browser shortcuts do nothing: said of such a key whatever it did.
 const NOTHING_NEW = /^Page now: no new or changed /m;
 function unchanged(tool, args, tab, listing) {
-  const still = tool === 'computer' && args.action === 'key' && stayed(tab);
-  if (!still || !NOTHING_NEW.test(listing)) return '';
+  if (tool !== 'computer' || args.action !== 'key') return '';
+  const still = stayed(tab) && NOTHING_NEW.test(listing);
   const shortcut = /(^|\s)(ctrl|control|cmd|meta|alt)\+/i.test(String(args.text ?? args.value ?? args.key ?? ''));
-  return `\nNothing on the page changed.${shortcut ? ' Keys go to the page, not to the browser: reload, find, zoom and new tab do nothing here.' : ''}`;
+  const said = [still && 'The page did not scroll and its focus did not move.', shortcut && 'Keys go to the page, not to the browser: reload, find, zoom and new tab do nothing here.'].filter(Boolean);
+  return said.length ? `\n${said.join(' ')}` : '';
 }
 
 const toContent = r => typeof r === 'string'

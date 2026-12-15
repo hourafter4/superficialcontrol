@@ -209,8 +209,9 @@ async function settle(tabId, startWait = 120, cap = 10000) {
 
 // A click that starts a navigation or a form's submit may not have started it yet: cvbankas.lt cancels the submit, disables its button, runs its tracking and sends the form
 // 0.65 s later. A page is at work while the control that was clicked stays disabled, and the page it has to show comes next: wait for that, PENDING ms at most, so that
-// the reply is the new page (or the answer, once the control is back) and not the old page with a disabled button. Not a control that was disabled before the click.
-const PENDING = 5000;
+// the reply is the new page (or the answer, once the control is back) and not the old page with a disabled button. Only for a button that submits a form, and not one that
+// was disabled before the click: a step that disables its Next button, or a link to the page one is on, is the page's answer and is listed as it is.
+const PENDING = 3000;
 async function working(tabId, ref) {
   const st = attached.get(tabId);
   if (!st || busy(tabId)) return;                                               // (a page that has not taken the click is stuck, and would not answer the question either)
@@ -220,7 +221,7 @@ async function working(tabId, ref) {
     await sleep(100);
   }
   if (st.loading) await settle(tabId, 0);                                       // it has started: wait for it to end
-  else if (disabled) note(tabId, `The control is still disabled after ${PENDING / 1000} s: the page may still be working (wait, then read_page).`);
+  else if (disabled) note(tabId, `The control is still disabled after ${PENDING / 1000} s: it may be disabled on purpose, or the page may still be working (wait, then read_page).`);
 }
 
 // Run a function from content.js in the tab's isolated world, injecting it first if needed.
@@ -884,7 +885,7 @@ export const tools = {
         await click(tabId, loc, { button: act === 'right_click' ? 'right' : 'left',
           clickCount: act === 'double_click' ? 2 : act === 'triple_click' ? 3 : 1 });
         await settle(tabId);
-        if (a.ref && loc.off === false) await working(tabId, a.ref);
+        if (a.ref && loc.off === false && loc.submits) await working(tabId, a.ref);
         const t = await chrome.tabs.get(tabId);
         out = `Clicked ${loc.desc}.` + (t.url !== urlBefore ? ` Page changed: ${await pageInfo(tabId)}` : '');
         break;
@@ -931,6 +932,7 @@ export const tools = {
         break;
       }
       case 'key': {
+        unmoved.delete(tabId);                                // (said of this key only: not of an earlier one, whose reply was never made)
         const keys = String(a.text ?? a.value ?? a.key).trim();            // as for type: models write value, or key, for text
         const asked = held.get(tabId);
         if (asked) {                                          // only an answer got through (dispatchTool): Enter accepts, Escape cancels
@@ -953,7 +955,7 @@ export const tools = {
         for (const k of keys.split(/\s+/)) await pressKey(tabId, k);
         await settle(tabId);
         const now = was && await view();
-        if (now && JSON.stringify(now) === JSON.stringify(was)) unmoved.add(tabId); else unmoved.delete(tabId);
+        if (now && JSON.stringify(now) === JSON.stringify(was)) unmoved.add(tabId);
         out = `Pressed ${keys}. Page: ${await pageInfo(tabId)}`;
         break;
       }
