@@ -31,17 +31,22 @@ test('panel agent fills and submits the form from a streamed command batch', asy
   assert.equal(await panel.locator('#agents').isVisible(), true, 'the panel opens on the Agents view');
   await panel.click('#viewAsk');
   await panel.click('#addModel');
+  await panel.click('#picks [data-provider=other]');
   await panel.fill('#baseUrl', llm.base);
   await panel.fill('#model', 'mock-agent');
-  await panel.click('#save');
-  await panel.locator('#settings').waitFor({ state: 'hidden' });   // Save reads "Saved" for a second, then settings close
+  await panel.click('#connectModel');
+  await panel.locator('#current').waitFor();                       // Connect checked the model, saved it, and the section is now a row
+  await panel.keyboard.press('Escape');
+  await panel.locator('#settings').waitFor({ state: 'hidden' });
   await panel.fill('#task', 'Sign up as Ada on the Team plan with news');
   await panel.click('#go');
 
   await panel.locator('.answer').waitFor({ timeout: 30000 });
   assert.match(await panel.locator('.answer').innerText(), /Signed up as Ada/);
   assert.match(page.url(), /name=Ada\+Lovelace.*plan=team.*news=yes/);
-  assert.equal(llm.calls.length, 2, 'one model call for the whole form, one to confirm');
+  const checks = llm.calls.filter(c => c.messages.at(-1).content === 'Reply with OK');
+  assert.equal(checks.length, 1, 'Connect asked the model once before saving it');
+  assert.equal(llm.calls.length - checks.length, 2, 'one model call for the whole form, one to confirm');
   assert.equal(await panel.locator('.act.ok').count(), 5);
 
   // The log says what happened in words: no ref, no raw command. Those, the replies and the timings sit behind each step's Details.

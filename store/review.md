@@ -1,6 +1,6 @@
 # Chrome Web Store review answers
 
-Paste these into the item's **Privacy practices** tab (and **Test instructions**). They match `extension/manifest.json` as of version 0.1.2 (permissions: alarms, notifications, debugger, tabs, tabGroups, scripting, sidePanel, nativeMessaging, storage; host permission <all_urls>). If a permission is added or removed, update this file before submitting.
+Paste these into the item's **Privacy practices** tab (and **Test instructions**). They match `extension/manifest.json` as of version 0.1.2 (permissions: alarms, notifications, debugger, tabs, tabGroups, scripting, sidePanel, nativeMessaging, storage, identity; host permission <all_urls>). If a permission is added or removed, update this file before submitting.
 
 ## Single purpose
 
@@ -62,6 +62,12 @@ Chrome suspends idle extension service workers, which drops the native-messaging
 
 ```
 When an agent reaches a sign-in, 2FA, a CAPTCHA or a decision it should not make, it hands the tab to the user and waits. A system notification ("<agent> needs you") tells the user, who may be in another window, and is cleared when they answer.
+```
+
+### identity
+
+```
+The side panel's built-in agent can use OpenRouter without the user pasting a key. "Sign in with OpenRouter" opens OpenRouter's own sign-in page in a small window (chrome.identity.launchWebAuthFlow), reads the one-time code from the address it comes back to (chrome.identity.getRedirectURL), and exchanges that code with OpenRouter for the user's own API key, which is stored like any other key the user enters. Nothing else uses this permission, and it does not read the user's browser or Google account.
 ```
 
 ### Host permission: <all_urls>

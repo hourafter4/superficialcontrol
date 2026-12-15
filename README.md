@@ -116,14 +116,7 @@ You can also set these environment variables, for the CLI or the MCP server:
 
 Click the toolbar icon. The panel opens on **Agents**: every agent using the browser, its tabs, and what it is doing now. An agent waiting for you stands out, with a button that takes you to its tab. Click a tab to go to it, or press **Pause** to stop an agent until you resume it.
 
-To use the built-in agent, open **Ask**, click the gear, and choose a model:
-
-| Provider | Base URL |
-|---|---|
-| OpenRouter | `https://openrouter.ai/api/v1` |
-| Gemini | `https://generativelanguage.googleapis.com/v1beta/openai` |
-| Ollama | `http://localhost:11434/v1`; Ollama must allow `chrome-extension://*` in `OLLAMA_ORIGINS` |
-| Anthropic | choose **Anthropic** as the provider |
+To use the built-in agent, open **Ask**, click the gear, and press your provider: OpenRouter, OpenCode Go or Zen, Claude, ChatGPT models, DeepSeek, Gemini, Groq, Mistral, xAI, a model **On this Mac** (Ollama), or **Other** for any OpenAI-compatible or Anthropic address. Each one shows only the steps it needs: a button that opens the page where you make a key, a field to paste it in, a model to pick. OpenRouter also has **Sign in with OpenRouter**, which needs no key to paste. **Connect** asks the model one small question first and saves it only if it answers; if it doesn't, the panel says why and **Save anyway** keeps it regardless. For a model on your Mac, start Ollama with `OLLAMA_ORIGINS=chrome-extension://* ollama serve` (the panel shows the command).
 
 Then describe the task. It works on the active tab.
 

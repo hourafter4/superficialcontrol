@@ -274,10 +274,12 @@ test('Run with no model opens settings with a hint that goes away once saved', a
   assert.equal(await panel.evaluate(() => document.getElementById('settings').firstElementChild.id), 'modelHint', 'at the top of settings');
   assert.equal(await panel.inputValue('#task'), 'Find the cheapest lathe', 'the task is kept');
 
+  await panel.click('#picks [data-provider=other]');
   await panel.fill('#baseUrl', llm.base);
   await panel.fill('#model', 'mock-agent');
-  await panel.click('#save');
-  await panel.locator('#modelHint').waitFor({ state: 'hidden' });
+  await panel.click('#connectModel');
+  await panel.locator('#modelHint').waitFor({ state: 'hidden' });   // the model answered the check and is saved
+  await panel.keyboard.press('Escape');
   await panel.locator('#settings').waitFor({ state: 'hidden' });
   await panel.click('#gear');
   assert.equal(await panel.locator('#settings').isVisible(), true);

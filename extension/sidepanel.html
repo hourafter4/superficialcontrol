@@ -24,22 +24,66 @@
 
 <section id="settings" hidden>
   <p id="modelHint" hidden>Add a model to run tasks here.</p>
-  <label>Provider
-    <select id="provider">
-      <option value="openai">OpenAI-compatible</option>
-      <option value="anthropic">Anthropic</option>
-    </select>
-  </label>
-  <div class="field" id="baseRow">
-    <label for="baseUrl">Base URL</label>
-    <input id="baseUrl" placeholder="https://openrouter.ai/api/v1" spellcheck="false">
-    <p class="field-err" id="baseErr" role="alert" hidden>Base URL must start with http:// or https://</p>
+  <div class="model">
+    <span id="modelLabel">Model</span>
+    <div class="current" id="current" hidden>
+      <span id="currentText"><span id="currentName"></span> · <code id="currentModel"></code></span>
+      <button type="button" id="change">Change</button>
+    </div>
+    <div class="picks" id="picks" role="group" aria-label="Providers"></div>
+    <div class="card" id="card" hidden>
+      <div class="cardhead">
+        <button type="button" id="back" class="back"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" d="M10 3.5 5.5 8l4.5 4.5"/></svg>Providers</button>
+        <p class="lead" id="cardName"></p>
+      </div>
+      <p class="signed" id="signedIn" hidden>Signed in to OpenRouter</p>
+      <ol class="steps" id="steps">
+        <li id="stepSignin" hidden>
+          <button type="button" id="signin" class="primary cta">Sign in with OpenRouter</button>
+        </li>
+        <li id="stepCode" hidden>
+          <label class="stitle" for="code">Paste the code OpenRouter shows</label>
+          <input id="code" autocomplete="off" spellcheck="false">
+        </li>
+        <li id="stepLocal" hidden>
+          <span class="stitle">Start Ollama so the browser can reach it</span>
+          <div class="cmd"><code id="ollamaCmd"></code><button type="button" id="ollamaCopy">Copy</button></div>
+        </li>
+        <li id="stepKeyPage" hidden>
+          <span class="stitle">Create a key</span>
+          <button type="button" id="keyPage" class="ext"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" d="M6.5 3.5h-3v9h9v-3M9.5 3.5h3v3M12.5 3.5l-5 5"/></svg><span id="keyPageText"></span></button>
+          <p class="hint" id="keyHelp" hidden></p>
+        </li>
+        <li id="stepProvider" hidden>
+          <label class="stitle" for="provider">Provider</label>
+          <select id="provider">
+            <option value="openai">OpenAI-compatible</option>
+            <option value="anthropic">Anthropic</option>
+          </select>
+        </li>
+        <li id="stepBase" hidden>
+          <div class="field" id="baseRow">
+            <label class="stitle" for="baseUrl">Base URL</label>
+            <input id="baseUrl" placeholder="https://openrouter.ai/api/v1" spellcheck="false">
+            <p class="field-err" id="baseErr" role="alert" hidden>Base URL must start with http:// or https://</p>
+          </div>
+        </li>
+        <li id="stepKey" hidden>
+          <label class="stitle" for="apiKey" id="keyLabel">Paste the key</label>
+          <div class="keybox"><input id="apiKey" type="password" placeholder="sk-…" autocomplete="off" spellcheck="false"><button type="button" id="reveal" aria-label="Show API key" aria-controls="apiKey">Show</button></div>
+        </li>
+        <li id="stepModel" hidden>
+          <label class="stitle" for="modelPick" id="modelStep">Pick a model</label>
+          <select id="modelPick"></select>
+          <input id="model" placeholder="e.g. google/gemini-3.6-flash" aria-label="Model" spellcheck="false" hidden>
+        </li>
+      </ol>
+      <button type="button" id="connectModel" class="primary cta">Connect</button>
+      <p class="say" id="connectMsg" role="alert" hidden></p>
+      <button type="button" id="saveAnyway" class="link" hidden>Save anyway</button>
+      <button type="button" id="viaKey" class="link" hidden></button>
+    </div>
   </div>
-  <div class="field">
-    <label for="apiKey">API key</label>
-    <div class="keybox"><input id="apiKey" type="password" placeholder="sk-…" autocomplete="off" spellcheck="false"><button type="button" id="reveal" aria-label="Show API key" aria-controls="apiKey">Show</button></div>
-  </div>
-  <label>Model <input id="model" placeholder="e.g. google/gemini-3.6-flash" spellcheck="false"></label>
   <label>Animation
     <select id="animate">
       <option value="fast">Fast: cursor and highlights, no slow-down</option>
@@ -54,7 +98,7 @@
     </select>
   </label>
   <div class="sites"><span class="sub">Always allowed</span><ul id="sites"></ul></div>
-  <p class="hint">Your key stays in this browser profile and goes only to the provider you chose. For a model on this computer, use <code>http://localhost:11434/v1</code> as the base URL and leave the key empty.</p>
+  <p class="hint">Your key stays in this browser profile and goes only to the provider you chose.</p>
   <button id="save" class="primary">Save</button>
 </section>
 

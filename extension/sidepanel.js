@@ -1,23 +1,31 @@
 import { runAgent, observePage, describe, refNames } from './agent.js';
 import { REPO, SETUP, bridgeStatus, copyOnClick, watchBridge } from './onboard.js';
+import { PROVIDERS, checkConnection, exchangeCode, newSession, openRouterAuthUrl, pkceChallenge, pkceVerifier } from './providers.js';
 
 const $ = id => document.getElementById(id);
 const FIELDS = ['provider', 'baseUrl', 'apiKey', 'model'];
 let cfg = {};
 let savedFields = {};                // every settings field as last saved: closing settings without saving puts these back
 let running = null;
+let chatSession = newSession();       // OpenCode Go wants one id per chat; New chat makes another
 
 // ---------- settings ----------
 async function loadSettings() {
-  const s = await chrome.storage.local.get([...FIELDS, 'animate', 'permMode', 'sites']);
-  cfg = { provider: s.provider || 'openai', baseUrl: s.baseUrl || '', apiKey: s.apiKey || '', model: s.model || '' };
-  savedFields = { ...cfg, animate: s.animate === false ? 'off' : s.animate === 'smooth' ? 'smooth' : 'fast', permMode: s.permMode === 'act' ? 'act' : 'ask' };
+  const s = await chrome.storage.local.get([...FIELDS, 'preset', 'animate', 'permMode', 'sites']);
+  cfg = { provider: s.provider || 'openai', baseUrl: s.baseUrl || '', apiKey: s.apiKey || '', model: s.model || '', preset: s.preset || '' };
+  savedFields = { ...modelFields(cfg), animate: s.animate === false ? 'off' : s.animate === 'smooth' ? 'smooth' : 'fast', permMode: s.permMode === 'act' ? 'act' : 'ask' };
   fillFields();
   renderSites(s.sites || {});
+  applyModel();
+}
+const modelFields = c => Object.fromEntries(FIELDS.map(f => [f, c[f]]));
+// A model is saved (at start-up, or by Connect): everything that shows or uses it follows.
+function applyModel() {
   $('modelTag').textContent = cfg.model ? `${cfg.model}` : 'No model set';
   renderHere();
-  $('modelHint').hidden = true;                // loadSettings runs at start-up and after each save
+  $('modelHint').hidden = true;
   $('task').required = !needsModel();          // with no model, Run opens settings even on an empty box
+  renderPicker();
 }
 function needsModel() { return !cfg.model || (cfg.provider === 'openai' && !cfg.baseUrl); }
 function fillFields() {
@@ -57,7 +65,7 @@ $('cmd').textContent = SETUP;
 $('repo').href = REPO;
 copyOnClick($('copy'), SETUP);
 $('guide').onclick = e => { e.preventDefault(); chrome.tabs.create({ url: 'welcome.html' }); };
-$('addModel').onclick = () => { $('settings').hidden = false; $('baseUrl').focus(); };
+$('addModel').onclick = () => { $('settings').hidden = false; ($('picks').hidden ? $('change') : $('picks').firstElementChild).focus(); };
 
 // ---------- Agents view ----------
 // One card per session (keyed by session id) with one row per tab (keyed by tab id). An update patches what is there:
@@ -264,12 +272,11 @@ function syncProvider() {
 }
 $('provider').onchange = syncProvider;
 $('gear').onclick = () => { $('settings').hidden = !$('settings').hidden; };
+// Save keeps the rest of settings (animation, site access); the model is saved by Connect, after its check.
 $('save').onclick = async () => {
-  const v = Object.fromEntries(FIELDS.map(f => [f, $(f).value.trim()]));
-  if (v.baseUrl && !isHttpUrl(v.baseUrl)) { baseError(true); $('baseUrl').focus(); return; }
-  const pace = $('animate').value;
-  await chrome.storage.local.set({ ...v, animate: pace === 'off' ? false : pace, permMode: $('permMode').value });
-  await loadSettings();
+  const pace = $('animate').value, permMode = $('permMode').value;
+  await chrome.storage.local.set({ animate: pace === 'off' ? false : pace, permMode });
+  Object.assign(savedFields, { animate: pace, permMode });
   $('save').textContent = 'Saved';
   clearTimeout(saveTimer);                     // a second Save before the first one closes settings must not leave two timers
   saveTimer = setTimeout(closeSettings, 1000);
@@ -299,7 +306,7 @@ new MutationObserver(() => {
   if (open) return;
   clearTimeout(saveTimer);
   $('save').textContent = 'Save';
-  fillFields(); baseError(false); showKey(false);
+  fillFields(); baseError(false); showKey(false); renderPicker();
   $('modelHint').hidden = true;                // the Run-without-a-model hint is for that one opening
 }).observe($('settings'), { attributes: true, attributeFilter: ['hidden'] });
 function closeSettings(refocus = $('settings').contains(document.activeElement)) {
@@ -311,9 +318,197 @@ function closeSettings(refocus = $('settings').contains(document.activeElement))
 window.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('settings').hidden && !running) closeSettings(true); }, true);
 $('settings').addEventListener('input', e => {   // editing again: the message is stale, and a pending auto-close must not discard the edit
   if (e.target === $('baseUrl')) baseError(false);
+  if (card && e.target.closest('#card')) clearMsg();
   clearTimeout(saveTimer);
   $('save').textContent = 'Save';
 });
+
+// ---------- settings: the model picker ----------
+// One place, three states: the grid of providers (nothing connected, or after Change), one provider's card of steps that ends in
+// Connect, and the row that says what is connected. Connect asks the model a small question first and saves only if it answers.
+let card = null;                              // the open card: { p: provider, mode, verifier }; mode is 'signin', 'signedin', 'code' or 'key'
+let checkSeq = 0;                             // anything that comes back after the card was left or closed is dropped
+const OLLAMA_CMD = 'OLLAMA_ORIGINS=chrome-extension://* ollama serve';
+const REFUSED = { key: () => 'The key was refused. Check it and try again.', model: where => `That model isn't available on ${where}. Pick another.`, network: where => `Couldn't reach ${where}.` };
+const providerOf = id => PROVIDERS.find(p => p.id === id);
+
+// Which provider a saved model came from: the one it says, else the one whose address it uses (a model saved before the picker has none).
+function presetOf(c) {
+  if (providerOf(c.preset)) return c.preset;
+  const base = (c.baseUrl || (c.provider === 'anthropic' ? 'https://api.anthropic.com' : '')).replace(/\/$/, '');
+  return PROVIDERS.find(p => p.baseUrl && p.baseUrl === base)?.id || 'other';
+}
+// Show a state with a short rise. The class comes off again, so opening settings later does not replay it.
+function reveal(n) {
+  n.hidden = false;
+  n.classList.remove('enter'); void n.offsetWidth; n.classList.add('enter');
+  n.onanimationend = () => n.classList.remove('enter');
+}
+$('picks').replaceChildren(...PROVIDERS.map(p => {
+  const b = el('button', 'pick');
+  b.type = 'button'; b.dataset.provider = p.id;
+  b.append(el('span', 'name', p.name), el('span', 'about', p.hint));
+  b.onclick = () => openCard(p);
+  return b;
+}));
+$('ollamaCmd').textContent = OLLAMA_CMD;
+copyOnClick($('ollamaCopy'), OLLAMA_CMD);
+
+// How the section looks when settings open: the row when a model is saved, the grid when not.
+function renderPicker() {
+  card = null; checkSeq++;
+  const on = !needsModel();
+  $('card').hidden = true; $('current').hidden = !on; $('picks').hidden = on;
+  if (on) { $('currentName').textContent = providerOf(presetOf(cfg)).name; $('currentModel').textContent = cfg.model; }
+}
+function showPicks(focusId) {                 // Change, and the back button
+  card = null; checkSeq++;
+  $('current').hidden = true; $('card').hidden = true; reveal($('picks'));
+  ($('picks').querySelector(`[data-provider="${focusId}"]`) || $('picks').firstElementChild).focus();
+}
+$('change').onclick = () => showPicks(presetOf(cfg));
+$('back').onclick = () => showPicks(card.p.id);
+
+function openCard(p) {
+  const mine = !needsModel() && presetOf(cfg) === p.id ? cfg : null;    // back to the connected provider: its key and model are already in
+  card = { p, mode: p.kind === 'oauth' && !mine?.apiKey ? 'signin' : 'key', verifier: '' };
+  checkSeq++;
+  const custom = p.kind === 'custom', model = mine?.model || p.models[0] || '';
+  $('provider').value = custom ? mine?.provider || 'openai' : p.provider; syncProvider();
+  $('baseUrl').value = custom ? mine?.baseUrl || '' : p.baseUrl;
+  $('apiKey').value = mine?.apiKey || '';
+  $('code').value = '';
+  $('modelPick').replaceChildren(...p.models.map(m => new Option(m, m)), new Option('Other…', ''));
+  $('modelPick').value = p.models.includes(model) ? model : '';
+  $('model').value = model;
+  $('cardName').textContent = p.name;
+  $('keyPageText').textContent = `Open ${p.name} keys page`;
+  $('keyHelp').textContent = p.keyHelp;
+  showKey(false); baseError(false); clearMsg(); busy(false);
+  $('signin').disabled = false; $('signin').textContent = 'Sign in with OpenRouter';
+  $('picks').hidden = true; $('current').hidden = true; reveal($('card'));
+  layoutCard();
+  focusCard();
+}
+// Which steps show, top to bottom, follows the provider and, for OpenRouter, how the key is coming.
+function layoutCard() {
+  const { p, mode } = card, custom = p.kind === 'custom';
+  const keyPage = p.kind === 'key' || (p.kind === 'oauth' && mode === 'key');
+  const show = {
+    stepSignin: mode === 'signin', stepCode: mode === 'code', stepLocal: p.kind === 'local', stepKeyPage: keyPage,
+    stepProvider: custom, stepBase: custom, stepKey: custom || keyPage, stepModel: mode !== 'signin',
+  };
+  let steps = 0;
+  for (const [id, on] of Object.entries(show)) { $(id).hidden = !on; steps += on; }
+  $('steps').classList.toggle('plain', custom || steps < 2);   // numbers only where there is more than one step
+  $('signedIn').hidden = mode !== 'signedin';
+  $('connectModel').hidden = mode === 'signin';
+  $('viaKey').hidden = !(p.kind === 'oauth' && (mode === 'signin' || mode === 'key'));
+  $('viaKey').textContent = mode === 'key' ? `or sign in with ${p.name}` : 'or paste a key';
+  $('keyHelp').hidden = !p.keyHelp;
+  $('keyLabel').textContent = custom ? 'API key' : 'Paste the key';
+  $('modelStep').textContent = custom ? 'Model' : 'Pick a model';
+  $('modelStep').htmlFor = custom ? 'model' : 'modelPick';
+  syncModel();
+}
+function focusCard() {                        // the first thing there is to do
+  const { p, mode } = card;
+  $(p.kind === 'custom' ? 'baseUrl' : mode === 'signin' ? 'signin' : mode === 'code' ? 'code' : p.kind === 'local' || mode === 'signedin' ? 'modelPick' : 'apiKey').focus();
+}
+// The model field holds the model that will be saved. It shows when the model is typed: on the Other card, or with "Other…" picked.
+function syncModel() {
+  const custom = card.p.kind === 'custom';
+  $('modelPick').hidden = custom;
+  $('model').hidden = !(custom || !$('modelPick').value);
+}
+$('modelPick').onchange = () => {
+  $('model').value = $('modelPick').value;
+  syncModel();
+  if (!$('modelPick').value) $('model').focus();
+};
+$('keyPage').onclick = () => chrome.tabs.create({ url: card.p.keyUrl });
+$('viaKey').onclick = () => { card.mode = card.mode === 'key' ? 'signin' : 'key'; clearMsg(); layoutCard(); focusCard(); };
+$('card').addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.matches('input') && !$('connectModel').hidden) { e.preventDefault(); connect(); } });
+
+// What went wrong, in one line under the button; the server's own words follow.
+const say = (text, detail = '') => { $('connectMsg').textContent = detail ? `${text} ${detail}` : text; $('connectMsg').hidden = false; };
+function clearMsg() { $('connectMsg').hidden = true; $('connectMsg').textContent = ''; $('saveAnyway').hidden = true; }
+function complain(text, fieldId) { say(text); $(fieldId).focus(); }
+function busy(on) { $('connectModel').disabled = on; $('connectModel').textContent = on ? 'Connecting…' : 'Connect'; }
+
+// Sign in with OpenRouter. The window opens from this click. If it cannot finish (the user closes it, or OpenRouter would not take
+// the callback address this extension is given), OpenRouter's own page opens in a tab and shows a code to paste instead.
+async function signIn() {
+  const mine = card;
+  clearMsg();
+  $('signin').disabled = true; $('signin').textContent = 'Signing in…';
+  mine.verifier = pkceVerifier();
+  const challenge = await pkceChallenge(mine.verifier);
+  let code = '';
+  try {
+    const back = await chrome.identity.launchWebAuthFlow({ url: openRouterAuthUrl(challenge, chrome.identity.getRedirectURL('openrouter')), interactive: true });
+    code = new URL(back).searchParams.get('code') || '';
+  } catch { /* the window was closed, or the address was refused: the pasted code needs neither */ }
+  if (card !== mine) return;
+  $('signin').disabled = false; $('signin').textContent = 'Sign in with OpenRouter';
+  if (code) { if (await takeKey(code) && card === mine) $('modelPick').focus(); return; }
+  chrome.tabs.create({ url: openRouterAuthUrl(challenge) });
+  mine.mode = 'code'; layoutCard(); $('code').focus();
+}
+$('signin').onclick = signIn;
+// OpenRouter's code for the user's own key. True when the key is in the card.
+async function takeKey(code) {
+  const mine = card;
+  try {
+    const key = await exchangeCode(code, mine.verifier);
+    if (card !== mine) return false;
+    $('apiKey').value = key; mine.mode = 'signedin'; layoutCard();
+    return true;
+  } catch (e) {
+    if (card === mine) say(e.status ? "OpenRouter didn't accept the code. Sign in again." : REFUSED.network('OpenRouter'), e.message);
+    return false;
+  }
+}
+
+// Connect: check, then save. "Save anyway" is the same without the check.
+async function connect({ anyway = false } = {}) {
+  if ($('connectModel').disabled) return;
+  const mine = card, p = mine.p, seq = ++checkSeq, custom = p.kind === 'custom';
+  clearMsg();
+  if (mine.mode === 'code') {                 // the code OpenRouter showed becomes the key first
+    const code = $('code').value.trim();
+    if (!code) return complain('Paste the code first.', 'code');
+    busy(true);
+    const got = await takeKey(code);
+    if (seq !== checkSeq) return;
+    busy(false);
+    if (!got) return;
+  }
+  const c = {
+    provider: custom ? $('provider').value : p.provider, baseUrl: custom ? $('baseUrl').value.trim() : p.baseUrl,
+    apiKey: p.kind === 'local' ? '' : $('apiKey').value.trim(), model: $('model').value.trim(), preset: p.id,
+  };
+  if (custom && !(c.baseUrl ? isHttpUrl(c.baseUrl) : c.provider === 'anthropic')) { baseError(true); $('baseUrl').focus(); return; }   // Anthropic may leave it out
+  if (!c.apiKey && (p.kind === 'key' || p.kind === 'oauth')) return complain('Paste the key first.', 'apiKey');
+  if (!c.model) return complain('Add a model first.', 'model');
+  busy(true);
+  const r = anyway ? { ok: true } : await checkConnection({ ...c, session: chatSession });
+  if (seq !== checkSeq) return;
+  busy(false);
+  if (!r.ok) {
+    say(REFUSED[r.reason](custom ? 'that address' : p.name), r.message);
+    $('saveAnyway').hidden = false;
+    return;
+  }
+  await chrome.storage.local.set(c);
+  cfg = c;
+  Object.assign(savedFields, modelFields(c));
+  applyModel();
+  reveal($('current'));
+  $('change').focus();
+}
+$('connectModel').onclick = () => connect();
+$('saveAnyway').onclick = () => connect({ anyway: true });
 
 // ---------- browser bridge (through the service worker) ----------
 const port = chrome.runtime.connect({ name: 'panel' });
@@ -470,7 +665,7 @@ $('ask').onsubmit = async e => {
   const state = { names: new Map() };               // ref -> what the page listing called it, for the log's sentences
   try {
     await runAgent({
-      task, cfg, signal: running.signal,
+      task, cfg: { ...cfg, session: chatSession }, signal: running.signal,
       exec: (name, args) => tool(name, args, tabId),
       observe: async () => {
         const listing = await observePage((name, args) => tool(name, args, tabId));
@@ -492,7 +687,7 @@ $('stop').onclick = stopRun;
 $('task').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); $('ask').requestSubmit(); } });
 
 // ---------- Ask view: New chat, Escape, growing task box ----------
-$('newChat').onclick = () => { log.replaceChildren(emptyState); renderHere(); syncRun(); $('task').focus(); };
+$('newChat').onclick = () => { chatSession = newSession(); log.replaceChildren(emptyState); renderHere(); syncRun(); $('task').focus(); };
 // Escape stops a run from anywhere in the panel; with nothing running it does nothing.
 document.addEventListener('keydown', e => { if (e.key === 'Escape') stopRun(); });
 // The task box starts at 2 rows (CSS min-height) and grows with its text up to 6 (CSS max-height), then scrolls.

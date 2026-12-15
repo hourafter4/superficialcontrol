@@ -1,15 +1,34 @@
-// Tiny static server for fixture pages.
+// Tiny static server for fixture pages, plus a stand-in model provider under /llm/ for the side panel's connection check.
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 const dir = path.join(path.dirname(fileURLToPath(import.meta.url)), 'fixtures');
+
+// POST /llm/v1/chat/completions (OpenAI style, Authorization: Bearer good-key) and POST /llm/v1/messages (Anthropic style,
+// x-api-key: good-key) answer 200; any other key is 401; the model "missing-model" is 404. Every request is kept in `calls`.
+async function llm(req, res, calls) {
+  let body = '';
+  for await (const c of req) body += c;
+  const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' };
+  if (req.method === 'OPTIONS') { res.writeHead(204, cors); return res.end(); }
+  const pathname = new URL(req.url, 'http://x').pathname, json = body ? JSON.parse(body) : {};
+  calls.push({ method: req.method, path: pathname, headers: req.headers, body: json });
+  const send = (status, out) => { res.writeHead(status, { ...cors, 'content-type': 'application/json' }); res.end(JSON.stringify(out)); };
+  const key = req.headers['x-api-key'] || (req.headers.authorization || '').replace(/^Bearer /, '');
+  if (key !== 'good-key') return send(401, { error: { message: 'Incorrect API key provided' } });
+  if (json.model === 'missing-model') return send(404, { error: { message: 'The model `missing-model` does not exist' } });
+  send(200, pathname.endsWith('/messages') ? { content: [{ type: 'text', text: 'OK' }] } : { choices: [{ message: { content: 'OK' } }] });
+}
+
 export function serve(port = 0) {
+  const calls = [];
   const srv = http.createServer((req, res) => {
+    if (req.url.startsWith('/llm/')) return llm(req, res, calls);
     const f = path.join(dir, path.normalize(new URL(req.url, 'http://x').pathname).replace(/^\/+/, '') || 'form.html');
     if (!f.startsWith(dir) || !fs.existsSync(f)) { res.writeHead(404); return res.end('not found'); }
     res.writeHead(200, { 'content-type': f.endsWith('.png') ? 'image/png' : 'text/html; charset=utf-8' });
     fs.createReadStream(f).pipe(res);
   });
-  return new Promise(r => srv.listen(port, '127.0.0.1', () => r({ srv, base: `http://127.0.0.1:${srv.address().port}` })));
+  return new Promise(r => srv.listen(port, '127.0.0.1', () => r({ srv, base: `http://127.0.0.1:${srv.address().port}`, calls })));
 }

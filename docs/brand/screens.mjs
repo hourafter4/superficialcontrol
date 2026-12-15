@@ -95,13 +95,16 @@ const failing = await mockLLM({ script: m => m.length < 3 ? 'C ref_999\n<<END>>'
   // The built-in agent, first run: no model yet, so Settings are open on the Ask view, over its empty state.
   await panel.click('#viewAsk');
   await panel.click('#addModel');
-  await shot(panel, 'panel-settings');
+  await shot(panel, 'panel-settings');                                   // the providers
+  await panel.click('#picks [data-provider=other]');
   await panel.fill('#baseUrl', 'localhost:11434');
-  await panel.click('#save');
-  await shot(panel, 'panel-settings-error');
+  await panel.click('#connectModel');
+  await shot(panel, 'panel-settings-error');                             // an address that is not http(s) is refused under its field
   await panel.fill('#baseUrl', llm.base);
   await panel.fill('#model', 'mock-agent');
-  await panel.click('#save');
+  await panel.click('#connectModel');
+  await panel.locator('#current').waitFor();                             // the model answered the check: the section is a row
+  await panel.keyboard.press('Escape');
   await panel.locator('#settings').waitFor({ state: 'hidden' });
   await shot(panel, 'panel-ask-empty');
 

@@ -120,7 +120,11 @@ async function* sse(res) {
   }
 }
 
-// cfg: { provider: 'openai'|'anthropic', baseUrl, apiKey, model }
+// OpenCode Go routes and caches by conversation and wants a stable id for each in x-opencode-session. The panel gives every
+// chat its own (cfg.session); a caller without one gets an id that lasts as long as this page.
+const pageSession = `ses_${crypto.randomUUID().replaceAll('-', '')}`;
+
+// cfg: { provider: 'openai'|'anthropic', baseUrl, apiKey, model, preset?, session? }
 export async function* streamText(cfg, system, messages, signal, usage = {}) {
   if (cfg.provider === 'anthropic') {
     const res = await fetch((cfg.baseUrl || 'https://api.anthropic.com') + '/v1/messages', {
@@ -145,7 +149,10 @@ export async function* streamText(cfg, system, messages, signal, usage = {}) {
   // OpenAI-compatible: OpenAI, OpenRouter, Groq, DeepSeek, Gemini (/v1beta/openai), Ollama/LM Studio/vLLM (/v1)
   const res = await fetch(cfg.baseUrl.replace(/\/$/, '') + '/chat/completions', {
     method: 'POST', signal,
-    headers: { 'content-type': 'application/json', ...(cfg.apiKey ? { authorization: `Bearer ${cfg.apiKey}` } : {}) },
+    headers: {
+      'content-type': 'application/json', ...(cfg.apiKey ? { authorization: `Bearer ${cfg.apiKey}` } : {}),
+      ...(cfg.preset === 'opencode-go' ? { 'x-opencode-session': cfg.session || pageSession } : {}),
+    },
     body: JSON.stringify({
       model: cfg.model, stream: true, stop: [STOP], temperature: 0,
       stream_options: { include_usage: true },

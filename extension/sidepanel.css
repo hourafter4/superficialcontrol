@@ -45,7 +45,7 @@ header { display: flex; align-items: center; justify-content: space-between; gap
 button { font: 500 13px/1.2 var(--sans); color: var(--text); background: var(--bg); border: 1px solid var(--border-strong); border-radius: var(--r-ctl);
   padding: 8px 12px; cursor: pointer; transition: background-color .15s var(--ease), border-color .15s var(--ease), transform .15s var(--ease); }
 button:hover { background: var(--raised); }
-button:active { transform: scale(.98); }
+button:active { transform: scale(var(--press, .98)); }
 button.primary { background: var(--btn-bg); border-color: var(--btn-bg); color: var(--btn-fg); font-weight: 600; }
 button.primary:hover { background: color-mix(in srgb, var(--btn-bg) 85%, var(--btn-fg)); border-color: color-mix(in srgb, var(--btn-bg) 85%, var(--btn-fg)); }
 button.icon { border: 0; background: none; padding: 8px; color: var(--text-muted); }
@@ -88,6 +88,56 @@ code { font: 400 12px/1.4 var(--mono); background: var(--raised); padding: 0 4px
 .sites li.none { color: var(--text-muted); font-family: var(--sans); }
 .sites button.link { color: var(--text-secondary); font: 400 12px/1.3 var(--sans); text-decoration: none; }
 .sites button.link:hover { color: var(--bad); text-decoration: underline; }
+
+/* Settings: the model picker. One place, three states: the providers, one provider's card of steps, and the row for what is connected.
+   Everything here that is pressed is at least 44 px tall and gives .97 under the finger. */
+.model { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; min-width: 0; }   /* a long model id gives way, it does not widen the sheet */
+#modelLabel { color: var(--text-secondary); font-size: 12px; font-weight: 500; }
+.enter { animation: rise .2s var(--ease); }
+.pick, .cta, .back, .ext { --press: .97; }
+.picks { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.pick { display: grid; align-content: start; gap: 2px; min-height: 52px; padding: 8px 12px; text-align: left; background: var(--surface); border-color: var(--border); }
+.pick:hover { border-color: var(--border-strong); }
+.pick .name { font-weight: 600; }
+.pick .about { color: var(--text-muted); font-size: 11px; font-weight: 400; line-height: 1.35; }
+
+.current { display: flex; align-items: center; gap: 8px; min-height: 48px; padding: 2px 2px 2px 12px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-card); }
+.current::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--ok); flex: none; }
+#currentText { flex: 1; min-width: 0; padding: 4px 0; }       /* what is connected is never cut: the model id moves to a second line as a whole when the two do not fit */
+#currentModel { display: inline-block; max-width: 100%; overflow-wrap: anywhere; }
+#currentName { font-weight: 600; }
+#change { min-height: 44px; padding: 0 12px; border: 0; background: none; color: var(--text-secondary); }
+#change:hover { color: var(--text); }
+
+.card { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; padding: 4px 16px 16px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-card); }
+.card p { margin: 0; }
+.cardhead { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-left: -8px; }
+.cardhead .lead { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.back { display: inline-flex; align-items: center; gap: 4px; min-height: 44px; padding: 0 8px; border: 0; background: none; color: var(--text-secondary); }
+.back:hover { color: var(--text); }
+.signed { display: flex; align-items: center; gap: 8px; font-size: 12px; }
+.signed::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--ok); flex: none; }
+
+/* The steps are numbered by what is showing (a hidden step takes no number); plain ones (the Other card, a lone step) have none. */
+.steps { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; counter-reset: step; }
+.steps > li { display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: 8px 12px; align-items: start; counter-increment: step; }
+.steps > li::before { content: counter(step); grid-row: 1; height: 20px; border-radius: 50%; background: var(--raised); color: var(--text-secondary); font-size: 11px; font-weight: 500; line-height: 20px; text-align: center; }
+.steps > li > * { grid-column: 2; min-width: 0; }
+.steps.plain > li { grid-template-columns: minmax(0, 1fr); counter-increment: none; }
+.steps.plain > li::before { display: none; }
+.steps.plain > li > * { grid-column: 1; }
+#settings .stitle { display: block; color: var(--text); font-size: 13px; font-weight: 600; line-height: 20px; }
+.card input, .card select { min-height: 44px; }
+.card .keybox button { top: 2px; right: 2px; bottom: 2px; padding: 0 12px; }
+.ext, .cta { width: 100%; min-height: 44px; }
+.ext { display: flex; align-items: center; justify-content: center; gap: 8px; }
+.card .cmd button { min-height: 44px; }
+
+/* Under Connect: what went wrong in one line (a dot, not red text, on the card's grey), then the way round it */
+.say { position: relative; margin-top: -8px; padding-left: 16px; font-size: 12px; overflow-wrap: anywhere; }
+.say::before { content: ""; position: absolute; left: 0; top: .55em; width: 8px; height: 8px; border-radius: 50%; background: var(--bad); }
+.card > .link { display: inline-flex; align-items: center; justify-self: start; min-height: 44px; margin-top: -8px; color: var(--text-secondary); font-size: 12px; }
+.card > .link:hover { color: var(--text); }
 
 /* View tabs: Agents | Ask */
 .views { display: flex; gap: 20px; padding: 0 16px; border-bottom: 1px solid var(--border); }
