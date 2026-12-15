@@ -70,7 +70,7 @@ npm run setup               # registers the bridge with Chrome and the agent bro
 |---|---|
 | `--dry-run` | Preview the changes |
 | `--only claude,cursor` | Limit which agents are set up |
-| `--remove` | Undo the setup |
+| `--remove` | Undo the setup. The agent browser's profile and logins stay where they are: delete `~/.superficialcontrol/agent-browser` yourself to remove them |
 
 1. Run `node bridge/cli.js browser`. It opens the agent browser and prints the one-time steps: in its `chrome://extensions` tab, turn on **Developer mode**, click **Load unpacked** and choose the `extension/` folder. Then sign in to the sites your agents need.
 2. Check that it's connected:

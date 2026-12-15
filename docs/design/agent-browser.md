@@ -1,6 +1,6 @@
 # Agent browser: a Chrome of its own for agents
 
-Status: design, 2026-12-15. Not built yet.
+Status: built 2026-12-15 on branch agent-browser; manual checks pending.
 
 ## Why
 
