@@ -431,6 +431,33 @@ test('tabs_close closes a tab that Chrome would not put in the group: it is the 
   await gone(a);
 });
 
+test('tabs_close with no tabId closes a tab that Chrome would not put in the group, and one that is still in it, like the same call with a tabId', async () => {
+  const A = agent('Close All Ungrouped');
+  await sw.evaluate(() => { globalThis.realGroup = chrome.tabs.group; chrome.tabs.group = () => Promise.reject(new Error('Tabs cannot be edited right now (user may be dragging a tab).')); });
+  try { await A.call('navigate', { url: `${base}/form.html?CloseAllUngrouped` }); } finally { await sw.evaluate(() => { chrome.tabs.group = globalThis.realGroup; }); }
+  await A.call('tabs_create', { url: `${base}/form.html?CloseAllUngroupedB` });
+  const [a, b] = await tabIds(A);
+  assert.equal((await tab(a)).groupId, -1, 'the first tab was not grouped');
+  assert.notEqual((await tab(b)).groupId, -1, 'the second is');
+  assert.equal(text(await A.call('tabs_close', {})), `Closed tabId=${a}, tabId=${b}. Current tab: none`);
+  await gone(a, b);
+  assert.deepEqual(await tabIds(A), []);
+});
+
+test('tabs_close with no tabId leaves a tab that waits for the user (request_user), and says so, and does not let go of it', async () => {
+  const { A, a, b } = await twoTabs('Close All Asking');
+  const asking = A.call('request_user', { reason: 'Sign in', tabId: a, timeout_s: 2 }).then(() => 'answered', e => e.message);
+  await until(() => panel.evaluate(async () => (await chrome.runtime.sendMessage({ sc: 'bridge' })).sessions.find(s => s.label === 'Close All Asking')?.waitTab), 'the question to be asked');
+  assert.equal(text(await A.call('tabs_close', {})), `Closed tabId=${b}. Current tab: ${a}\nTab ${a} is not closed: it is waiting for the user (request_user).`);
+  await gone(b);
+  assert.ok(await tab(a), 'the tab that waits is still open');
+  assert.deepEqual(await tabIds(A), [a], 'and still the agent\'s: the user has not answered');
+  await asking;
+  await A.call('request_user', { tabId: a, user_done: true }).catch(() => {});
+  await sw.evaluate(ids => chrome.tabs.remove(ids), [a]);
+  await user.bringToFront();
+});
+
 // A weak model could not close "its tab": no reply ever said which tab it was, and tabs_close wanted the number (6.5% of the calls of the real-site benchmark went on that).
 test('the first reply that uses a tab says which tab it is, once for each tab', async () => {
   const A = agent('Tab Said');

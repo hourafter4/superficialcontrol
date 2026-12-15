@@ -72,9 +72,12 @@ test('tabs_close needs no tabId and says so, and the model argument has no model
   const close = tools.find(t => t.name === 'tabs_close');
   assert.ok(!(close.inputSchema.required ?? []).includes('tabId'));
   assert.match(close.description, /with no tabId, all of them/);
-  assert.match(client.getInstructions(), /It needs no tabId/);
+  assert.match(client.getInstructions(), /It needs no tabId: it closes them all \(not a tab the user is using\) and says which\./);
   assert.doesNotMatch(tools.find(t => t.name === 'navigate').inputSchema.properties.model.description, /claude-/);
+  await client.callTool({ name: 'navigate', arguments: { url: `${base}/list.html` } });         // a tab to close
   const r = await client.callTool({ name: 'tabs_close', arguments: {} });
   assert.notEqual(r.isError, true, r.content[0].text);
-  assert.match(r.content[0].text, /^Closed tabId=\d+|^No tabs to close/);
+  assert.match(r.content[0].text, /^Closed tabId=\d+(, tabId=\d+)*\. Current tab: none$/);
+  const none = await client.callTool({ name: 'tabs_close', arguments: {} });
+  assert.equal(none.content[0].text, 'No tabs to close: this session has none open.');
 });

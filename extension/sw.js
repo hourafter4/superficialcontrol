@@ -378,16 +378,25 @@ function mention(s, tabId, r) {
   return typeof r === 'string' ? r.replace(/\n|$/, `${tag}$&`) : { ...r, text: r.text.replace(/\n|$/, `${tag}$&`) };
 }
 
-// tabs_close with no tabId: the tabs this session opened are closed, by the rules of the end of a session (a tab the user is using is handed over, not closed), and the
-// reply says which went and which stayed.
+// tabs_close with no tabId: every tab this session opened is closed, grouped by Chrome or not, by the rules of tabs_close with a tabId (not those of the end of a session,
+// which keeps what it is in doubt about: here the agent asked). A tab the user is using is handed over, not closed, and a tab that waits for the user (request_user) is left
+// as it is. The reply says which went and which stayed, and why.
 async function closeOwn(s) {
   if (!s.tabs.size) return 'No tabs to close: this session has none open.';
-  const { closed, kept } = await tidy(s, true);
+  const closed = [], left = [];
+  for (const id of [...s.tabs]) {
+    const g = s.groupId ? await chrome.tabGroups.get(s.groupId).catch(() => null) : null;      // (read again for each tab: the user may be at work meanwhile)
+    const t = await chrome.tabs.get(id).catch(() => null);
+    if (!t) continue;
+    if (asks.has(id)) left.push(`Tab ${id} is not closed: it is waiting for the user (request_user).`);
+    else if (theirs(s, t, g)) { await leave(s, t, g); disown(s, id); left.push(`Kept tab ${id}: the user is using it. It is no longer yours.`); }
+    else if (!s.opened.has(id)) left.push(`Tab ${id} is not closed: this session did not open it.`);
+    else if (await chrome.tabs.remove(id).then(() => true, () => false)) closed.push(id);
+  }
   for (const id of closed) { s.tabs.delete(id); if (s.tabId === id) s.tabId = [...s.tabs].pop() ?? null; }       // (as onRemoved does, a moment later)
   persist();
   pushStatus();
-  return [closed.length ? `Closed ${closed.map(id => `tabId=${id}`).join(', ')}. Current tab: ${s.tabId ?? 'none'}` : 'Closed no tabs.',
-    ...kept.map(id => `Kept tab ${id}: the user is using it. It is no longer yours.`)].join('\n');
+  return [closed.length ? `Closed ${closed.map(id => `tabId=${id}`).join(', ')}. Current tab: ${s.tabId ?? 'none'}` : 'Closed no tabs.', ...left].join('\n');
 }
 
 async function dispatchTool(s, name, args) {
