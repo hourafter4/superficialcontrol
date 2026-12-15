@@ -632,10 +632,25 @@
       e.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
       b = frameOffset(e);
     }
+    const at = clickPoint(e, b);
     b = { left: b.x, top: b.y, width: b.w, height: b.h };
     const r = role(e);
-    return { x: b.left + b.width / 2, y: b.top + b.height / 2, off: disabled(e),
+    return { x: at.x, y: at.y, off: disabled(e),
       rect: { x: b.left, y: b.top, w: b.width, h: b.height }, desc: `${r || e.tagName.toLowerCase()} ${JSON.stringify(name(e, r))}` };
+  }
+  // Where to click e: the middle of its box, or, when something else is on top of the middle, the point of the box nearest the middle where e, what is in it, or its label is on
+  // top. (calculator.net draws the word "years" over the middle of its Loan Term box: a click there lands on the word, the box never has the focus, and what is typed goes nowhere.)
+  // The middle again when there is no such point (a dialog over all of it): the click goes where a user's would.
+  function clickPoint(e, b) {
+    const mid = { x: b.x + b.w / 2, y: b.y + b.h / 2 }, root = e.getRootNode();
+    if (e.ownerDocument !== document || !root.elementFromPoint) return mid;
+    const takes = p => { const t = root.elementFromPoint(p.x, p.y); return !!t && (e.contains(t) || t.contains(e) || t.closest('label')?.control === e); };
+    if (takes(mid)) return mid;
+    const [x0, x1, y0, y1] = [Math.max(b.x, 0) + 1, Math.min(b.x + b.w, innerWidth) - 1, Math.max(b.y, 0) + 1, Math.min(b.y + b.h, innerHeight) - 1];
+    if (x1 < x0 || y1 < y0) return mid;
+    const grid = [];
+    for (let i = 0; i <= 8; i++) for (let j = 0; j <= 4; j++) grid.push({ x: x0 + (x1 - x0) * i / 8, y: y0 + (y1 - y0) * j / 4 });
+    return grid.sort((p, q) => Math.hypot(p.x - mid.x, p.y - mid.y) - Math.hypot(q.x - mid.x, q.y - mid.y)).find(takes) || mid;
   }
   const disabled = e => e.matches(':disabled') || e.getAttribute('aria-disabled') === 'true';
   // Is the control the agent clicked disabled now? A page that has taken a click as the start of work (a search, a submit) disables its button until the work is done.
@@ -1002,6 +1017,37 @@
       hit: found && { ...place(found), text: norm(found.textContent), selected: marked(found) } };
   }
 
+  // ---------- type ----------
+  // What `type` has to know to say whether the text went in: what the field had before (null for what is not a field: a widget made of divs is its own business), what has
+  // the focus, and, once the text is typed, whether the field has it now.
+  const editable = e => !!e && ((e.tagName === 'INPUT' && !['checkbox', 'radio', 'file', 'button', 'submit', 'reset', 'image', 'range', 'color'].includes(e.type)) || e.tagName === 'TEXTAREA' || e.isContentEditable);
+  const fieldText = ref => { const e = el(ref); return editable(e) ? (e.isContentEditable ? e.innerText : e.value) : null; };
+  // The element that has the focus, through open shadow roots and frames of the same origin; undefined when it cannot be told (a frame of another site).
+  function focused() {
+    let a = document.activeElement;
+    for (let i = 0; a && i < 5; i++) {
+      if (a.shadowRoot?.activeElement) a = a.shadowRoot.activeElement;
+      else if (a.tagName === 'IFRAME') { try { if (!a.contentDocument) return undefined; a = a.contentDocument.activeElement; } catch { return undefined; } } else break;
+    }
+    return a;
+  }
+  // '' if the text went in (or nothing can be said), else why it did not, for the agent. `ref` the field it was typed into, else whatever had the focus. A page that puts
+  // its own value back a moment later is given that moment. A password's value is not said.
+  async function took(ref, before, typed) {
+    if (ref) {
+      let e; try { e = el(ref); } catch { return ''; }
+      if (before == null || !editable(e)) return '';
+      const now = () => e.isContentEditable ? e.innerText : e.value, went = () => now() !== before || fold(now()).includes(fold(typed));
+      if (went()) return '';
+      await new Promise(r => setTimeout(r, 120));
+      if (went()) return '';
+      const r = role(e), who = `${r} ${JSON.stringify(name(e, r))}`;
+      return `${e.type === 'password' ? `the value of ${who} did not change` : `${who} still shows ${JSON.stringify(clip(now(), 40))}`}: the text did not go in. Something may be on top of it, or the page refuses it; form_input sets it directly.`;
+    }
+    const f = focused();
+    return f === undefined || editable(f) ? '' : 'no field has the focus: the text went nowhere. Click a field first, or give type its ref.';
+  }
+
   // ---------- expect ----------
   // The lines of text the page shows: the body's, and those of its open shadow roots and of frames of the same origin (innerText leaves them out of the host's).
   function pageLines() {
@@ -1341,5 +1387,5 @@
   // and each lookup by coordinates is given the first number to use, from a range of its own (a number below the counter changes nothing).
   // `floors` says so: a script without it is seeded once by the service worker that injects it.
   const seed = n => { if (n > nextRef) nextRef = n; };
-  window.__sc = { readPage, find, expects, glance, locate, setValue, choices, locked, view, pageText, overlay, seed, markFileInput, unmark, scrollAt, hit, seek, settled, floors: true };
+  window.__sc = { readPage, find, expects, glance, fieldText, took, locate, setValue, choices, locked, view, pageText, overlay, seed, markFileInput, unmark, scrollAt, hit, seek, settled, floors: true };
 })();

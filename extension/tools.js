@@ -913,15 +913,20 @@ export const tools = {
           out = `Typed ${asked.text.length} chars into the prompt: Enter accepts it, Escape cancels.`;
           break;
         }
+        let before = null;                                    // what the field had, to tell afterwards whether the text went in
         if (a.ref || a.coordinate) {
           const loc = await target(tabId, a);
           await begin(tabId, s, `Typing into ${loc.desc}`);
+          if (a.ref) before = await withTimeout(call(tabId, 'fieldText', [a.ref]).catch(() => null), 700) ?? null;
           await click(tabId, loc);
           if (a.clear) await pressKey(tabId, 'ctrl+a');
         } else await begin(tabId, s, 'Typing');
         const typed = String(text);
         await ov(tabId, 'typing', [typed]);
         await typeText(tabId, typed);
+        // Text that went nowhere is not "Typed 1 chars.": a reply that reads as success sent a model back to read the page and try again (an older page script says nothing).
+        const lost = await withTimeout(call(tabId, 'took', [a.ref ?? null, before, typed]).catch(() => ''), 1500) || '';
+        if (lost) throw new Error(`Typed ${typed.length} chars, but ${lost}`);
         out = `Typed ${typed.length} chars.`;
         break;
       }
