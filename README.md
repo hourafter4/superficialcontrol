@@ -149,12 +149,12 @@ The names follow Claude's published browser toolset, so prompts and skills writt
 | `navigate` | Open a URL, or `back` / `forward`. Returns the elements near the viewport, and the page's text when it has few controls. Optional `task` and `model` tell you who is driving. |
 | `read_page` | Every control, heading and (with `filter: "all"`) structure, one per line with a `ref_N` handle, plus alerts, status messages and field errors. Flags password pages and cross-origin iframes. |
 | `get_page_text` | The page's visible text. |
-| `computer` | `left_click`, `double_click`, `triple_click`, `right_click`, `hover`, `left_click_drag`, `type`, `key`, `scroll` (also `to_text`: scroll until that text is on screen), `wait`, `screenshot`. Target by `ref` or `coordinate`; a click by coordinate says what it hit. After a click, key or scroll you get only what is new or changed. |
-| `form_input` | Set a select, checkbox, switch or field directly. Refuses read-only and disabled fields. |
+| `computer` | `left_click`, `double_click`, `triple_click`, `right_click`, `hover`, `left_click_drag`, `type`, `key`, `scroll` (also `to_text`: scroll until that text is on screen), `wait`, `screenshot`. Target by `ref` or `coordinate`; a click by coordinate says what it hit. After a click, key or scroll you get only what is new or changed; a click on a button that disables itself while the page works waits (5 s at most) for what follows, and a key press that changed nothing says so. |
+| `form_input` | Set a select, checkbox, switch or field directly, or choose from a dropdown the page draws itself by the text of its option (it opens the list, clicks the option and says what the control shows). Refuses read-only and disabled fields. |
 | `file_upload` | Attach local files to a file input, or through any button that opens a file picker (inputs built on click, inputs inside frames). |
 | `browser_batch` | Several of the above in one call; stops at the first failure. |
 | `request_user` | Hand the tab to you, for sign-in, 2FA, a CAPTCHA or a decision, and wait for your answer. |
-| `tabs_context`, `tabs_create`, `tabs_close` | This session's tabs. Pass `tabId` to any tool to switch. |
+| `tabs_context`, `tabs_create`, `tabs_close` | This session's tabs; the first reply on a tab says its `tabId`. Pass `tabId` to any tool to switch. `tabs_close` with no `tabId` closes every tab the session opened (a tab you are using is kept) and says which. |
 
 ### The side panel's command language
 
