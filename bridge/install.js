@@ -10,9 +10,9 @@ import { fileURLToPath } from 'node:url';
 
 const HOST = 'com.superficialcontrol.bridge';
 const DEV_ID = 'gpphbacnojlglabncfbmmcinlnhghbfb';   // Load unpacked: pinned by "key" in extension/manifest.json
-// Chrome Web Store item ID. Empty until the item is created in the developer dashboard; then paste it here
-// (see store/SUBMIT.md). The store build has no "key", so the store assigns this ID instead of DEV_ID.
-const STORE_ID = '';
+// Chrome Web Store item ID (chromewebstore.google.com/detail/superficial-control/febdmenhgffmgafdjbnnlkpdcpikcmhh).
+// The store build has no "key", so the store assigns this ID instead of DEV_ID.
+const STORE_ID = 'febdmenhgffmgafdjbnnlkpdcpikcmhh';
 const here = path.dirname(fileURLToPath(import.meta.url));
 
 const H = os.homedir();

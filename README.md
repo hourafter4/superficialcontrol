@@ -2,6 +2,10 @@
   <img src="docs/brand/banner.png" alt="Superficial Control by LYSIU: any agent harness and any model can drive your real browser, with every action shown on screen." width="100%">
 </p>
 
+<p align="center">
+  <a href="https://chromewebstore.google.com/detail/superficial-control/febdmenhgffmgafdjbnnlkpdcpikcmhh"><img src="https://img.shields.io/chrome-web-store/v/febdmenhgffmgafdjbnnlkpdcpikcmhh?label=Add%20to%20Chrome&logo=googlechrome&logoColor=white&color=1a1a1a&style=for-the-badge" alt="Add Superficial Control to Chrome from the Chrome Web Store" height="36"></a>
+</p>
+
 # Superficial Control
 
 **Any agent, any model, your real browser. Every action on screen.** · by [LYSIU](https://lysiu.com)
@@ -52,7 +56,7 @@ Claude in Chrome feels fast and smooth because of how it's built, not only becau
 
 You need Chrome, or another Chromium browser such as Edge, Brave, Arc or Vivaldi, and Node.js 22 or later.
 
-**Chrome Web Store:** a store listing is in preparation. Until it is live, load the extension unpacked as below. The submission steps are in [`store/SUBMIT.md`](store/SUBMIT.md).
+**Install the extension from the [Chrome Web Store](https://chromewebstore.google.com/detail/superficial-control/febdmenhgffmgafdjbnnlkpdcpikcmhh).** You still need the bridge below so agents can reach it. To run the extension from this folder instead, load it unpacked (step 1 under the table).
 
 ```sh
 git clone https://github.com/hourafter4/superficialcontrol
@@ -72,7 +76,7 @@ npm run setup               # registers the bridge with Chrome and adds "sc" to 
 | `--only claude,cursor` | Limit which agents are set up |
 | `--remove` | Undo the setup |
 
-1. Open `chrome://extensions`, turn on **Developer mode**, click **Load unpacked** and choose the `extension/` folder.
+1. Install the extension from the [Chrome Web Store](https://chromewebstore.google.com/detail/superficial-control/febdmenhgffmgafdjbnnlkpdcpikcmhh), or open `chrome://extensions`, turn on **Developer mode**, click **Load unpacked** and choose the `extension/` folder.
 2. **Restart the browser** once. Chrome only notices the bridge at startup.
 3. Check that it's connected:
 
@@ -237,7 +241,7 @@ Superficial Control lets software act in your signed-in browser. Treat it accord
 
 ## Roadmap
 
-- **Chrome Web Store release.** Permission justifications, a privacy policy and a packaged bridge installer.
+- **A packaged bridge installer**, so the store extension needs no clone and no Node.js.
 - **More permission controls.** Confirmation for sending, buying and deleting, an egress guard, and gating for `file_upload`.
 - **Published scorecards.** Speed and success per harness and model, and how often each model gets hijacked by prompt injection.
 - **Later:** cross-origin iframe reading, Firefox support, and an end-to-end-encrypted relay for remote agents.

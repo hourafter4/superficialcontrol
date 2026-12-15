@@ -93,7 +93,7 @@ test('install.js registers the host for the extension in a profile, with a wrapp
   const r = spawnSync(process.execPath, [path.join(dir, 'bridge/install.js'), '--profile', path.join(dir, 'profile')], { encoding: 'utf8' });
   assert.equal(r.status, 0, r.stdout + r.stderr);
   const manifest = JSON.parse(fs.readFileSync(path.join(dir, 'profile/NativeMessagingHosts/com.superficialcontrol.bridge.json'), 'utf8'));
-  assert.deepEqual([manifest.name, manifest.type, manifest.allowed_origins], ['com.superficialcontrol.bridge', 'stdio', [`chrome-extension://${EXT_ID}/`]]);
+  assert.deepEqual([manifest.name, manifest.type, manifest.allowed_origins], ['com.superficialcontrol.bridge', 'stdio', [`chrome-extension://${EXT_ID}/`, 'chrome-extension://febdmenhgffmgafdjbnnlkpdcpikcmhh/']], 'the unpacked build and the store build');
   assert.equal(manifest.path, path.join(dir, 'bridge/host.sh'));
   assert.equal(fs.readFileSync(manifest.path, 'utf8'), `#!/bin/sh\nexec "${process.execPath}" "${path.join(dir, 'bridge/host.js')}" "$@"\n`);
   assert.ok(fs.statSync(manifest.path).mode & 0o100, 'the wrapper can be run');
