@@ -320,3 +320,32 @@ test('a batch does not go on after its session has ended', async () => {
   assert.equal(await page.evaluate(() => scrollY), 0, 'the scrolls after the end of the session were not made');
   await batch;
 });
+
+// The worker asks each page whether its overlay is up, and waits 0.7 s for the answer. A page that is busy answers late (or not at all): that says nothing about its
+// overlay, so the tab is kept; only a page that says it has none is forgotten.
+test('a page that answers a keep-up late is not forgotten: the next call of the session still keeps its overlay up', async () => {
+  await idle(3000);
+  const H = agent('slowanswer');
+  await H.call('navigate', { url: `${base}/form.html?slowone` });
+  await H.call('tabs_create', { url: `${base}/list.html?slowtwo` });
+  await until(() => pageOf('list.html?slowtwo'), 'the second tab to load');
+  const [one, two] = ['form.html?slowone', 'list.html?slowtwo'].map(pageOf);
+  const ids = { one: await tabOf(one), two: await tabOf(two) };
+  await sw.evaluate(() => {                                             // the page takes the next keep-up, and answers 1.2 s later: after the 0.7 s the worker waits
+    globalThis.realRun = chrome.scripting.executeScript.bind(chrome.scripting);
+    let held = 1;
+    chrome.scripting.executeScript = async opts => {
+      const r = await globalThis.realRun(opts);
+      if (opts.args?.[0] === 'overlay.rest' && held-- > 0) await new Promise(res => setTimeout(res, 1200));
+      return r;
+    };
+  });
+  try {
+    await H.call('get_page_text', { tabId: ids.one });                  // the keep-up of this call is the one that is answered late; the first tab's 3 s run from it
+    await sleep(2000);
+    await H.call('get_page_text', { tabId: ids.two });                  // a call on the other tab, 2 s on: it keeps the overlay up in this one too, if the session still has it
+    await sleep(2300);                                                  // 2.4 s after it; the first tab's own time was up 0.8 s ago
+    assert.equal(await up(one), true, 'the first tab\'s overlay was kept up by the call on the second');
+    await until(async () => !(await up(one)), 'it to go in the end', 4000);
+  } finally { await sw.evaluate(() => { chrome.scripting.executeScript = globalThis.realRun; }); }
+});

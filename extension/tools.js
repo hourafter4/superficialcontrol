@@ -298,11 +298,12 @@ async function begin(tabId, session, status) {
 }
 // A call of a session, on whatever tab, whether it worked or not, is the agent at work (the service worker calls this when each call ends). In every tab of the
 // session that shows its overlay the page keeps it up, calm, and takes it down when no call comes for `idle` ms: so control looks continuous, tab by tab, from the
-// first call to the last. The page says whether an overlay is up in it (and it was not hidden meanwhile, nor the page left): a tab where none is is forgotten,
-// unless an action has shown one there since the question was asked (the answer is about the page as it was).
+// first call to the last. The page says whether an overlay is up in it (and it was not hidden meanwhile, nor the page left): a tab where it says none is is forgotten,
+// unless an action has shown one there since the question was asked (the answer is about the page as it was). No answer (a busy page, one that cannot be scripted)
+// says nothing about its overlay: the tab is asked again with the next call.
 export function keepUp(session) {
   if (session.ended) return;
-  for (const [id, was] of lit) if (was.session === session && session.tabs.has(id)) ov(id, 'rest', [idle]).then(up => { if (up !== true && lit.get(id) === was) lit.delete(id); });
+  for (const [id, was] of lit) if (was.session === session && session.tabs.has(id)) ov(id, 'rest', [idle]).then(up => { if (up === false && lit.get(id) === was) lit.delete(id); });
 }
 
 // Tabs whose last key press left the page where it was scrolled and the focus where it was. The service worker says that nothing changed if its listing agrees (see withPage).
