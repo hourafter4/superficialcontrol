@@ -482,7 +482,7 @@
       lastRead.told = true;           // asked again at once: whatever it reads through cannot pass full, so it gets the listing this time
       return `Unchanged since your last read_page (${out.length} elements; refs still valid; page text is not compared). Pass full: true to list everything again.`;
     }
-    lastRead = { filter, text };
+    lastRead = mode === 'read' ? { filter, text } : null;   // only a read_page the agent asked for counts: a listing inside another tool's reply may never reach the model (harnesses trim or hide output)
     return text;
   }
 
@@ -779,20 +779,29 @@
         background:#18181b;color:#f4f4f5;font:500 12px/1.2 var(--sans);padding:8px 12px;border-radius:999px;box-shadow:var(--shadow);
         max-width:70vw;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;transition:opacity .2s var(--ease),transform .2s var(--ease);display:flex;gap:8px;align-items:center}
       .on .pill{opacity:1;transform:translateX(-50%)}
+      .pill .txt{overflow:hidden;text-overflow:ellipsis}
+      .pz{pointer-events:auto;flex:none;font:600 12px/1 var(--sans);color:#f4f4f5;background:rgba(255,255,255,.14);border:0;border-radius:999px;padding:4px 10px;margin:-4px -6px -4px 4px;cursor:pointer;
+        transition:background-color .15s var(--ease),transform .15s var(--ease)}
+      .pz:hover{background:rgba(255,255,255,.22)}
+      .pz:active{transform:scale(.97)}
+      .pz:focus-visible{outline:2px solid #f4f4f5;outline-offset:2px}
+      .waiting .pz{display:none}
       .dot{width:8px;height:8px;border-radius:50%;background:var(--c);flex:none}
       .ask{position:fixed;bottom:56px;right:16px;width:min(360px,calc(100vw - 32px));pointer-events:auto;overflow:hidden;
-        background:var(--surface);color:var(--text);border:1px solid var(--border);border-radius:12px;padding:16px 16px 16px 20px;
+        background:var(--surface);color:var(--text);border:1px solid var(--border);border-radius:12px;padding:16px;
         font:13px/1.5 var(--sans);box-shadow:var(--shadow);display:none}
-      .ask::before{content:"";position:absolute;left:0;top:0;bottom:0;width:3px;background:var(--c)}
       .ask.on{display:block;animation:pop .2s var(--ease)}
-      @keyframes pop{from{transform:translateY(8px);opacity:0}}
+      @keyframes pop{from{transform:translateY(8px) scale(.98);opacity:0}}
+      .ask .head{display:flex;align-items:center;gap:8px}
       .ask .who{font:600 15px/1.3 var(--sans)}
-      .ask .why{margin:4px 0 12px;color:var(--text-secondary)}
+      .ask .why{margin:4px 0 16px 16px;color:var(--text-secondary)}
       .ask .row{display:flex;gap:8px;justify-content:flex-end}
+      .ask .note,.ask.told>.why,.ask.told .ask-btns{display:none}
+      .ask.told .note{display:block}
       .ask button{font:500 13px/1.2 var(--sans);border-radius:8px;padding:8px 12px;cursor:pointer;border:1px solid var(--border-strong);background:var(--bg);color:var(--text);
         transition:background-color .15s var(--ease),transform .15s var(--ease)}
       .ask button:hover{background:var(--raised)}
-      .ask button:active{transform:scale(.98)}
+      .ask button:active{transform:scale(.97)}
       .ask button:focus-visible{outline:2px solid color-mix(in srgb,var(--text) 35%,transparent);outline-offset:2px}
       .ask button.go{background:var(--btn-bg);border-color:var(--btn-bg);color:var(--btn-fg);font-weight:600}
       .ask button.go:hover{background:color-mix(in srgb,var(--btn-bg) 85%,var(--btn-fg))}
@@ -800,22 +809,36 @@
     </style>
     <div class="root"><div class="ring"></div><div class="edge"></div><div class="hl"></div>
       <div class="cur"><svg width="22" height="24" viewBox="0 0 22 24"><path d="M2 2l7.5 19 2.6-7.9L20 10.6z" fill="var(--c)" stroke="#fff" stroke-width="1.5" stroke-linejoin="round"/></svg><div class="tag"></div></div>
-      <div class="pill"><span class="dot"></span><span class="txt"></span></div>
-      <div class="ask" role="dialog"><div class="who"></div><div class="why"></div>
-        <div class="row"><button class="no">I won't</button><button class="go">Done, continue</button></div></div></div>`;
+      <div class="pill"><span class="dot"></span><span class="txt"></span><button class="pz" type="button">Pause</button></div>
+      <div class="ask" role="dialog" aria-labelledby="who"><div class="head"><span class="dot"></span><div class="who" id="who"></div></div><div class="why"></div>
+        <div class="row ask-btns"><button class="no">Decline</button><button class="go">Done</button></div>
+        <div class="note"><div class="why told-why"></div><div class="row"><button class="go ok">OK</button></div></div></div></div>`;
     document.documentElement.appendChild(overlayHost);
     const q = s => sh.querySelector(s);
     ui = { sh, root: q('.root'), cur: q('.cur'), tag: q('.tag'), hl: q('.hl'), pill: q('.txt'), ask: q('.ask') };
     // Only real clicks by the user count: page scripts can't reach this closed shadow root, and synthetic
     // events (isTrusted=false) are ignored so a page can't answer on the user's behalf.
-    for (const [cls, choice] of [['.go', 'done'], ['.no', 'declined']]) {
-      q(cls).addEventListener('click', e => {
+    const close = () => { ui.ask.classList.remove('on', 'told'); ui.root.classList.remove('waiting'); };
+    for (const [cls, choice] of [['.ask-btns .go', 'done'], ['.ask-btns .no', 'declined']]) {
+      q(cls).addEventListener('click', async e => {
         if (!e.isTrusted) return;
-        ui.ask.classList.remove('on');
-        ui.root.classList.remove('waiting');
-        chrome.runtime.sendMessage({ sc: 'user', choice });
+        // The answer reaches the agent only while it is waiting on request_user. If it has stopped waiting, say so:
+        // it can't be woken from here, and the user has to tell it in its own chat.
+        const r = await chrome.runtime.sendMessage({ sc: 'user', choice }).catch(() => null);
+        if (r?.heard !== false) { close(); return; }
+        const who = ui.ask.dataset.who;
+        ui.ask.querySelector('.who').textContent = choice === 'done' ? 'Thanks' : 'Noted';
+        ui.ask.querySelector('.told-why').textContent = `${who} stopped waiting before you finished. Tell it in its chat that you ${choice === 'done' ? 'are done' : 'won\'t do this'}.`;
+        ui.ask.classList.add('told');
+        overlay.status(`Tell ${who} in its chat`);
       });
     }
+    q('.ok').addEventListener('click', e => { if (e.isTrusted) close(); });
+    // Pause or resume this agent from the page itself (the side panel has the same switch). Real clicks only.
+    q('.pz').addEventListener('click', e => {
+      if (!e.isTrusted) return;
+      chrome.runtime.sendMessage({ sc: 'user-pause', pause: !ui.paused }).catch(() => {});
+    });
     // While the card is up, tell the extension someone is at the tab (real input only, at most once a
     // second), so request_user can tell "the user is working on it" from "nobody is there".
     let lastActive = 0;
@@ -855,7 +878,11 @@
       u.root.classList.toggle('still', !!still);
       u.root.classList.add('on');
     },
-    hide() { if (ui) { ui.root.classList.remove('on'); ui.hl.style.opacity = 0; } },
+    hide(gone) {        // a paused agent's pill stays, with its Resume button, until the agent lets go of the tab (gone)
+      if (!ui || (ui.paused && !gone)) return;
+      if (gone) ui.paused = false;
+      ui.root.classList.remove('on'); ui.hl.style.opacity = 0;
+    },
     visible(v) { if (overlayHost) overlayHost.style.visibility = v ? 'visible' : 'hidden'; },
     status(text) { ensureOverlay().pill.textContent = text; },
     // show() then status() in one call, so starting an action costs one injection instead of two.
@@ -893,15 +920,28 @@
       const u = ensureOverlay();
       if (!overlayHost.isConnected) document.documentElement.appendChild(overlayHost);
       paint(color);
+      u.ask.classList.remove('told');
+      u.ask.dataset.who = who;
       u.ask.querySelector('.who').textContent = `${who} needs you`;
       u.ask.querySelector('.why').textContent = why;
       u.ask.classList.add('on');
       u.root.classList.add('on', 'waiting');
       this.status(`Waiting for you: ${why}`);
     },
-    clearAsk() { if (ui) { ui.ask.classList.remove('on'); ui.root.classList.remove('waiting'); } },
+    paused(on, who) {
+      const u = ensureOverlay();
+      u.paused = !!on;
+      if (on) u.root.classList.add('on');
+      u.sh.querySelector('.pz').textContent = on ? 'Resume' : 'Pause';
+      this.status(on ? `${who} is paused` : `${who} can go on`);
+    },
+    clearAsk() { if (ui) { ui.ask.classList.remove('on', 'told'); ui.root.classList.remove('waiting'); } },
+    pauseRect() {                // test hook: where the user would click to pause or resume
+      const b = ensureOverlay().sh.querySelector('.pz').getBoundingClientRect();
+      return { x: b.left + b.width / 2, y: b.top + b.height / 2, label: ui.sh.querySelector('.pz').textContent };
+    },
     askRect(which = 'go') {      // test hook: where the user would click
-      const b = ensureOverlay().ask.querySelector('.' + which).getBoundingClientRect();
+      const b = ensureOverlay().ask.querySelector(which === 'ok' ? '.ok' : '.ask-btns .' + which).getBoundingClientRect();
       return { x: b.left + b.width / 2, y: b.top + b.height / 2 };
     },
   };

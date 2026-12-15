@@ -150,7 +150,7 @@ test('with reduced motion the cursor jumps and a click leaves no ripple', async 
   await page.emulateMedia({ reducedMotion: 'no-preference' });
 });
 
-test('the ask card is a neutral surface in the user\'s colour scheme with a 3 px edge in the agent colour and an ink primary button', async () => {
+test('the ask card is a neutral surface in the user\'s colour scheme with a dot in the agent colour, no coloured edge, and an ink primary button', async () => {
   const page = await overlayPage('card');
   const SHADOW = 'rgba(0, 0, 0, 0.12) 0px 1px 2px 0px, rgba(0, 0, 0, 0.16) 0px 8px 24px 0px';          // the one elevation
   for (const [scheme, surface, ink] of [['light', 'rgb(246, 246, 247)', 'rgb(24, 24, 27)'], ['dark', 'rgb(30, 30, 33)', 'rgb(244, 244, 245)']]) {
@@ -158,11 +158,11 @@ test('the ask card is a neutral surface in the user\'s colour scheme with a 3 px
     const got = await inOverlay(page, async sh => {
       window.__sc.overlay.ask('Claude Code', 'Sign in', '#2F6FEB');
       await new Promise(r => setTimeout(r, 300));                      // its entrance, and the colour change if the scheme just flipped, have settled
-      const ask = getComputedStyle(sh.querySelector('.ask')), edge = getComputedStyle(sh.querySelector('.ask'), '::before');
-      return { surface: ask.backgroundColor, radius: ask.borderTopLeftRadius, shadow: ask.boxShadow, edge: [edge.backgroundColor, edge.width],
+      const ask = getComputedStyle(sh.querySelector('.ask')), edge = getComputedStyle(sh.querySelector('.ask'), '::before'), dot = getComputedStyle(sh.querySelector('.ask .dot'));
+      return { surface: ask.backgroundColor, radius: ask.borderTopLeftRadius, shadow: ask.boxShadow, edge: edge.content, dot: [dot.backgroundColor, dot.width],
         primary: getComputedStyle(sh.querySelector('.go')).backgroundColor, title: sh.querySelector('.who').textContent, waiting: sh.querySelector('.root').classList.contains('waiting') };
     });
-    assert.deepEqual(got, { surface, radius: '12px', shadow: SHADOW, edge: ['rgb(47, 111, 235)', '3px'], primary: ink, title: 'Claude Code needs you', waiting: true }, scheme);
+    assert.deepEqual(got, { surface, radius: '12px', shadow: SHADOW, edge: 'none', dot: ['rgb(47, 111, 235)', '8px'], primary: ink, title: 'Claude Code needs you', waiting: true }, scheme);
     await inOverlay(page, () => window.__sc.overlay.clearAsk());
   }
   await page.emulateMedia({ colorScheme: 'light' });

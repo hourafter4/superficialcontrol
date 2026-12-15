@@ -163,11 +163,23 @@ async function showAsk(tabId, a) {
   await ov(tabId, 'ask', [a.session.label, a.why, a.session.color], 1500);
 }
 
+// Pause or resume an agent: from its card in the side panel, or the Pause button on the page's status pill.
+function setPaused(s, on) {
+  s.stopped = !!on;
+  for (const id of s.tabs) ov(id, 'paused', [s.stopped, s.label]).catch(() => {});
+  pushStatus();
+}
 chrome.runtime.onMessage.addListener((msg, sender) => {
+  if (msg?.sc !== 'user-pause' || sender.id !== chrome.runtime.id || sender.tab?.id == null) return;
+  const s = [...sessions.values()].find(x => x.tabs.has(sender.tab.id));
+  if (s && s.id !== 'panel') setPaused(s, msg.pause);
+});
+chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   const a = asks.get(sender.tab?.id);
   if (a && msg?.sc === 'user-active') a.seen = Date.now();
   if (!a || msg?.sc !== 'user') return;
   a.result = msg.choice;
+  reply({ heard: a.waiters.size > 0 });          // is a request_user call waiting? If not, the card tells the user to tell the agent
   for (const w of a.waiters) w();
   pushStatus();
 });
@@ -293,7 +305,7 @@ async function closedUnder(e, tab) {
 }
 
 async function dispatch(s, name, args = {}) {
-  if (s.stopped && name !== 'tabs_context') throw new Error(`The user paused ${s.label} in the browser's side panel. Stop and tell the user; they can resume it there.`);
+  if (s.stopped && name !== 'tabs_context') throw new Error(`The user paused ${s.label} in the browser. Stop and tell the user; they resume it with the Resume button on the page or in the side panel, then tell you to go on.`);
   s.busy++;
   if (s.collapsed) expand(s);
   if (name === 'navigate' || name === 'tabs_create') learn(s.said, { task: args.task, model: args.model });
@@ -399,7 +411,9 @@ async function dispatchTool(s, name, args) {
   if (asked && (!asked.told || !answers(name, args, asked))) return dialogLine(asked);        // (a question the agent has not been shown is shown first)
   await foreign(s, tabId, args, s.linked);
   await checkSite(s, name === 'navigate' && !/^(back|forward)$/.test(args.url) ? fullUrl(args.url) : tab.url);
-  if (asks.has(tabId) && !READ_ONLY.has(name)) throw new Error('The user is handling this tab (request_user is pending). Call request_user again to wait for them, or with user_done: true if they told you they are finished.');
+  if (asks.has(tabId) && !READ_ONLY.has(name)) throw new Error(asks.get(tabId).result
+    ? 'The user has answered your request_user in the browser. Call request_user to get their answer and the page they ended on.'
+    : 'The user is handling this tab (request_user is pending). Call request_user again to wait for them, or with user_done: true if they told you they are finished.');
   const done = asked ? () => {} : await drawing(tabId, tab);       // (a page held by a dialog answers nothing but the dialog's answer, and the switch would wait for it)
   let r;
   try { r = await fn(tabId, args, s); } catch (e) { if (e instanceof DialogOpen) return dialogLine(e.dialog); throw e; } finally { done(); }       // the page opened a dialog meanwhile: that is the result
@@ -423,7 +437,14 @@ async function withPage(s, tool, args, r) {
   // Going back or forward is such an action when the page is the same document (a single-page app's own history): a new one is listed whole by itself.
   const whole = tool === 'navigate' && !/^(back|forward)$/.test(args.url);
   // (A dialog that the page opens while it is listed, after a fetch or a timer, ends that listing with its question: see call().)
-  try { return `${r}\n\n${await dispatch(s, 'read_page', { tabId: args.tabId, filter: 'viewport', now: true, full: whole })}`; } catch (e) { return `${r}\n\n(The page could not be listed after that: ${e.message})`; }
+  try { return `${r}\n\n${await dispatch(s, 'read_page', { tabId: args.tabId, filter: 'viewport', now: true, full: whole })}`; } catch (e) {
+    // The action started a navigation (a link, a form): wait for the new page and list it whole, rather than leave the agent guessing (it would take a screenshot).
+    for (let i = 0; i < 20 && /did not respond/.test(e.message); i++) {
+      await new Promise(res => setTimeout(res, 250));
+      try { return `${r}\n\nA new page loaded:\n${await dispatch(s, 'read_page', { tabId: args.tabId, filter: 'viewport', now: true, full: true })}`; } catch (e2) { e = e2; }
+    }
+    return `${r}\n\n(The page could not be listed after that: ${e.message})`;
+  }
 }
 
 const toContent = r => typeof r === 'string'
@@ -460,7 +481,7 @@ const closable = (s, t, g) => s.opened.has(t.id) && !!s.groupId && t.groupId ===
 // A tab that stays with the user: the extension lets go of it (the debugger, and the glow, cursor and status line the agent left in it) and takes it out of
 // the agent's group, unless the user has made that group their own, which is left whole with the name they gave it.
 async function leave(s, t, g) {
-  ov(t.id, 'hide');
+  ov(t.id, 'hide', [true]);
   await release(t.id);
   const claimed = !!g && (g.title !== s.named || g.color !== s.groupColor);
   if (!claimed && s.groupId && t.groupId === s.groupId) await chrome.tabs.ungroup(t.id).catch(() => {});
@@ -613,7 +634,7 @@ async function statusSnapshot() {
 }
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   if (!['bridge', 'session-pause', 'session-close'].includes(msg?.sc) || sender.id !== chrome.runtime.id || !sender.url?.startsWith(`chrome-extension://${chrome.runtime.id}/`)) return;
-  if (msg.sc === 'session-pause') { const s = sessions.get(msg.id); if (s) { s.stopped = !!msg.pause; pushStatus(); } reply(true); return; }
+  if (msg.sc === 'session-pause') { const s = sessions.get(msg.id); if (s) setPaused(s, msg.pause); reply(true); return; }
   if (msg.sc === 'session-close') {
     const s = sessions.get(msg.id);
     if (!s || s.id === 'panel') { reply(false); return; }                  // the built-in agent works on the user's own tabs
