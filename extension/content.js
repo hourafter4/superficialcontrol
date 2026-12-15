@@ -18,6 +18,8 @@
   function role(el) {
     if (el.tagName === 'IFRAME' || el.tagName === 'FRAME') return null;   // read through, never a leaf
     const r = el.getAttribute('role');
+    // Whatever the page made it of (a button, a div), a control that opens a list of choices is a combobox: it shows one, and it has options.
+    if (el.getAttribute('aria-haspopup') === 'listbox' && (!r || r === 'button') && !['SELECT', 'INPUT', 'TEXTAREA'].includes(el.tagName)) return 'combobox';
     if (r) return r.split(' ')[0];
     const tag = el.tagName.toLowerCase();
     switch (tag) {
@@ -52,9 +54,30 @@
     if (/^h[1-6]$/.test(tag)) return 'heading';
     if (el.getAttribute('draggable') === 'true') return 'draggable';
     if (el.isContentEditable && el.getAttribute('contenteditable') !== null) return 'textbox';
+    // Something focusable with a list of choices right after it is a dropdown the page draws (its hidden button, if it has one, is not a reason to read inside).
+    if (el.tabIndex >= 0 && choicesAfter(el)) return 'combobox';
     // Focusable/clickable generic elements count as buttons only when they hold no real controls;
     // otherwise they are containers (e.g. a tabindex'd page section) and we must read inside them.
     if ((el.hasAttribute('onclick') || el.tabIndex >= 0) && !el.querySelector(CONTROLS)) return 'button';
+    return null;
+  }
+
+  // A dropdown the page draws with no role to say so (cvbankas.lt's "Darbo sritis" once its script has replaced the <select>): its choices are a list right after it,
+  // shown or hidden until it is opened, and what a user ticks or picks: options, items, or labels of checkboxes and radios, with no link or button in them.
+  const choice = c => c.matches('[role=option]') || (c.tagName === 'LABEL' ? !!c.querySelector('input[type=checkbox],input[type=radio]')
+    : c.matches('li,[data-value]') && !c.querySelector('a[href],button,input,select,textarea') && !!norm(c.textContent));
+  function choicesIn(list) {
+    if (list.childElementCount > 400) return null;
+    let kids = [...list.children];
+    if (kids.length === 1) kids = [...kids[0].children];                             // (a wrapper around the items)
+    const flat = [];
+    for (const k of kids) for (const x of choice(k) ? [k] : k.children) if (flat.push(x) > 400) return null;       // (the items may be in groups)
+    const items = flat.filter(choice);
+    return items.length >= 2 && items.length >= flat.length / 2 ? items : null;
+  }
+  // The list of choices right after el: its next sibling, or its parent's.
+  function choicesAfter(el) {
+    for (let box = el, up = 0; box && up < 2; box = box.parentElement, up++) if (box.nextElementSibling && choicesIn(box.nextElementSibling)) return box.nextElementSibling;
     return null;
   }
 
@@ -151,15 +174,37 @@
     return clip(el.innerText || el.textContent);
   }
 
-  function state(el, r) {
+  // What a dropdown the page draws shows as its choice: its own text, without the list it opens (that is its options, not its value). A box to type in shows what
+  // was typed; one too narrow to type in is the hidden part of a widget (react-select), and the choice is the text beside it in the control.
+  const NOT_VALUE = '[role=listbox],[role=menu],[aria-hidden=true]';
+  function textOf(box) {
+    const parts = [];
+    for (const w = box.ownerDocument.createTreeWalker(box, 4); w.nextNode();) {
+      const p = w.currentNode.parentElement, t = norm(w.currentNode.data);
+      if (t && p && !p.closest(NOT_VALUE) && visible(p)) parts.push(t);
+    }
+    return parts.join(' ');
+  }
+  function shows(el) {
+    if (el.tagName !== 'INPUT' && el.tagName !== 'TEXTAREA') return textOf(el);
+    if (el.value || el.getBoundingClientRect().width >= 24) return el.value;
+    for (let box = el.parentElement, up = 0; box && up < 3; box = box.parentElement, up++) { const t = textOf(box); if (t) return t; }
+    return '';
+  }
+
+  function state(el, r, n) {
     const s = [];
     if (['checkbox', 'radio', 'switch', 'menuitemradio', 'menuitemcheckbox'].includes(r)) {
       const c = el.checked ?? el.getAttribute('aria-checked') === 'true';
       if (c) s.push('checked');
     }
+    if (r === 'option' && el.getAttribute('aria-selected') === 'true') s.push('selected');
     if (r === 'heading') s.push('level=' + (el.tagName.match(/\d/)?.[0] || clip(el.getAttribute('aria-level'), 10) || '?'));
     if (r === 'combobox' && el.tagName === 'SELECT') s.push('value=' + JSON.stringify(clip(el.selectedOptions[0]?.text || '', 40)));
-    else if (['textbox', 'searchbox', 'spinbutton', 'slider'].includes(r)) {
+    else if (r === 'combobox') {                      // one the page draws: what it shows, unless that is its name already (a label that says the choice)
+      const v = shows(el);
+      if (v && clip(v) !== n) s.push('value=' + JSON.stringify(clip(v, 40)));
+    } else if (['textbox', 'searchbox', 'spinbutton', 'slider'].includes(r)) {
       const v = el.isContentEditable ? el.innerText : el.value;
       if (v && el.type === 'password') s.push('filled');       // never send a password to the agent
       else if (v) s.push('value=' + JSON.stringify(clip(v, 60)));
@@ -167,6 +212,7 @@
     if (el.disabled || el.getAttribute('aria-disabled') === 'true') s.push('disabled');
     const expanded = clip(el.getAttribute('aria-expanded'), 10);      // (one line: what a page writes there cannot end it and start another)
     if (expanded) s.push('expanded=' + expanded);
+    else if (r === 'combobox' && el.tagName !== 'SELECT') { const list = choicesAfter(el); if (list) s.push('expanded=' + visible(list)); }
     if (FIELDS.has(r) && invalid(el)) s.push('invalid');
     return s.join(' ');
   }
@@ -363,7 +409,7 @@
         if (listable && vis) { total++; if (after) named.push([el, r]); }       // all of the page's, not only those in the listing
         if (listable && vis && (!near || onScreen(el))) {
           const n = name(el, r);
-          const st = state(el, r);
+          const st = state(el, r, n);
           const ref = refFor(el);
           const line = '  '.repeat(filter === 'all' ? depth : 0) +
             `${r}${n ? ' ' + JSON.stringify(n) : ''} [${ref}]${st ? ' ' + st : ''}`;
@@ -386,7 +432,13 @@
         }
         // Don't descend into interactive leaves (a button's inner spans add nothing), except those that hold more of them:
         // a listbox its options, a tree item the items of its subtree.
-        if (control && r !== 'listbox' && r !== 'treeitem') continue;
+        if (control && r !== 'listbox' && r !== 'treeitem') {
+          // A combobox the page draws (a div that holds its list, as downshift makes them) lists its options under it: they are its own. The rest of what is inside adds nothing.
+          if (r === 'combobox' && el.tagName !== 'SELECT' && el.tagName !== 'INPUT') {
+            for (const list of el.querySelectorAll('[role=listbox]')) walk(list, depth + (shown ? 1 : 0));
+          }
+          continue;
+        }
         const was = talking;
         talking ||= hush;
         walk(el, depth + (shown ? 1 : 0));
@@ -547,11 +599,29 @@
     return { x, y };
   }
 
+  // What the page shows now where a control that is hidden was: something the agent was shown with the same name (a page that swaps its <select> for a widget of its own).
+  function replacement(e) {
+    const r = role(e), n = r && name(e, r), id = refOf.get(e);
+    if (!n) return '';
+    for (const [key, line] of listed) {
+      if (key === id || !key.startsWith('ref_') || gone(key)) continue;
+      if (/^[a-z]+ ("(?:[^"\\]|\\.)*") \[/.exec(line)?.[1] === JSON.stringify(n)) return ` Now listed with that name: ${line}.`;
+    }
+    return '';
+  }
+
   function locate(ref) {
     const e = el(ref);
-    if (!visible(e)) throw new Error(`${refOf.get(e)} is hidden now (the page no longer shows it). Re-read the page.`);
+    if (!visible(e)) throw new Error(`${refOf.get(e)} is hidden now (the page no longer shows it).${replacement(e)} Re-read the page.`);
+    return place(e);
+  }
+  // Where an element is in the top viewport (scrolled into view if it is not), and what to call it.
+  function place(e) {
     let b = frameOffset(e);
-    if (b.y < 0 || b.y + b.h > innerHeight || b.x < 0 || b.x + b.w > innerWidth) {
+    // Scrolled to if it is outside the window, or if what is at its middle is something else (it is in a box that scrolls and is out of that box's view: the options of a
+    // long dropdown, which a click would go through to the page below).
+    const covered = () => { const t = e.ownerDocument === document && e.getRootNode().elementFromPoint?.(b.x + b.w / 2, b.y + b.h / 2); return !!t && !e.contains(t) && !t.contains(e); };
+    if (b.y < 0 || b.y + b.h > innerHeight || b.x < 0 || b.x + b.w > innerWidth || covered()) {
       for (let w = e.ownerDocument.defaultView; w && w !== window; w = w.parent) w.frameElement?.scrollIntoView({ block: 'center', behavior: 'instant' });
       e.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
       b = frameOffset(e);
@@ -735,6 +805,7 @@
         if (on() !== want) e.click();
         return on() === want ? `checked=${on()}` : `clicked, but it still says checked=${on()} (the page may update it later)`;
       }
+      if (r === 'combobox' || r === 'listbox') return { pick: true };       // a dropdown the page draws: chosen by opening it and clicking the option (pick, in tools.js)
       throw new Error(`${id} is a ${r || e.tagName.toLowerCase()}, not a form field: click it instead`);
     }
     if (e.tagName === 'SELECT') {
@@ -755,6 +826,40 @@
     e.dispatchEvent(new Event('input', { bubbles: true }));
     e.dispatchEvent(new Event('change', { bubbles: true }));
     return 'value set';
+  }
+
+  // The lists a dropdown the page draws opens: those it points to, those inside it, and the choices right after it. What a list offers: its options, else what it is made of.
+  function popupsOf(e) {
+    const root = e.getRootNode(), lists = [];
+    for (const id of `${e.getAttribute('aria-controls') || ''} ${e.getAttribute('aria-owns') || ''}`.split(/\s+/)) { const l = id && root.getElementById?.(id); if (l) lists.push(l); }
+    lists.push(...e.querySelectorAll('[role=listbox]'));
+    const after = choicesAfter(e);
+    if (after) lists.push(after);
+    return [...new Set(lists)];
+  }
+  const itemsOf = l => { const o = [...l.querySelectorAll('[role=option]')]; return o.length ? o : choicesIn(l) || []; };
+  // Is an option ticked or selected? null when it does not say.
+  const marked = i => {
+    const box = i.tagName === 'INPUT' ? i : i.querySelector('input[type=checkbox],input[type=radio]');
+    if (box) return box.checked;
+    for (const a of ['aria-selected', 'aria-checked']) if (i.hasAttribute(a)) return i.getAttribute(a) === 'true';
+    return null;
+  };
+  const fold = t => norm(t).normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+
+  // For form_input on a dropdown the page draws: whether its list is open (some of its options are shown), what it shows now, whether that has `want` in it, what the list
+  // offers, and the option that says `want` (exactly, else ignoring case and accents, else as a part of it when only one has it), scrolled into view, with where to click it.
+  async function choices(ref, want, sinceInput) {
+    await quiet(sinceInput);
+    const e = el(ref);
+    const items = (role(e) === 'listbox' ? [e] : popupsOf(e)).flatMap(itemsOf).filter(visible);
+    const w = fold(want), words = items.map(i => norm(i.textContent)), value = shows(e);
+    const [exact, loose, part] = [t => t === norm(want), t => fold(t) === w, t => fold(t).includes(w)].map(ok => items.filter((_, i) => ok(words[i])));
+    const found = exact[0] ?? loose[0] ?? (part.length === 1 ? part[0] : null), shown = fold(value);
+    // says: it shows exactly that (or has it among several, "A, B"); has: that is somewhere in what it shows.
+    return { value, says: !!w && (shown === w || shown.split(/\s*[,;|]\s*/).includes(w)), has: !!w && shown.includes(w), open: items.length > 0, options: [...new Set(words)].slice(0, 20), more: new Set(words).size > 20,
+      several: found ? [] : part.map(i => norm(i.textContent)).slice(0, 8),
+      hit: found && { ...place(found), text: norm(found.textContent), selected: marked(found) } };
   }
 
   // Tag a file input (the ref itself, the control of a label, or one inside it) so CDP can find it by selector.
@@ -1026,5 +1131,5 @@
   // and each lookup by coordinates is given the first number to use, from a range of its own (a number below the counter changes nothing).
   // `floors` says so: a script without it is seeded once by the service worker that injects it.
   const seed = n => { if (n > nextRef) nextRef = n; };
-  window.__sc = { readPage, locate, setValue, pageText, overlay, seed, markFileInput, unmark, scrollAt, hit, seek, settled, floors: true };
+  window.__sc = { readPage, locate, setValue, choices, pageText, overlay, seed, markFileInput, unmark, scrollAt, hit, seek, settled, floors: true };
 })();

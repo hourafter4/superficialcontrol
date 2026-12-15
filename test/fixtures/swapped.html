@@ -1,0 +1,45 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Jobs</title>
+<style>
+body{font:16px system-ui;margin:30px}.dn{display:none}
+.c{position:relative;display:inline-block;width:220px;vertical-align:top}
+.out{border:1px solid #888;padding:8px;height:20px;background:#fff}
+.list{position:absolute;top:38px;left:0;width:260px;max-height:90px;overflow:auto;background:#fff;border:1px solid #888;z-index:5}
+.list label{display:block;padding:4px 8px}
+</style></head>
+<body><h1>Jobs</h1>
+<!-- cvbankas.lt: a consent banner, and once it is answered the page's script swaps the native <select> for a div it draws: a focusable box that shows the choice, with a
+     list of checkbox labels right after it that a click opens (and that stays open after a tick). The <select> stays, hidden and disabled. -->
+<div id="consent"><p>We use cookies.</p><button id="no">Atsisakyti visų</button></div>
+<div>
+  <label for="area">Darbo sritis</label>
+  <div class="c">
+    <select id="area" name="area[]"><option value="">Pasirinkite</option><option value="76">Informacinės technologijos</option><option value="202">Administravimas</option><option value="390">Finansai</option><option value="945">Apsauga</option></select>
+    <div id="bl" class="dn">
+      <div id="box" class="out" tabindex="0"><div id="txt">Pasirinkite</div><button type="button" class="dn"></button></div>
+      <div id="list" class="list dn">
+        <div class="group">
+          <label><input type="checkbox" value="202"><span>Administravimas</span></label>
+          <label><input type="checkbox" value="76"><span>Informacinės technologijos</span></label>
+        </div>
+        <div class="group">
+          <label><input type="checkbox" value="390"><span>Finansai</span></label>
+          <label><input type="checkbox" value="945"><span>Apsauga</span></label>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+<p id="chosen">chosen none</p>
+<ul id="ads"></ul>
+<script>
+ads.innerHTML = Array.from({ length: 20 }, (_, i) => `<li><a href="/item.html?i=${i}">Job ${i}</a></li>`).join('');       // a page with a long list, as job boards have: a reply lists what changed
+no.onclick = () => { consent.remove(); area.classList.add('dn'); area.disabled = true; bl.classList.remove('dn'); };
+let ignore = false;                       // as on cvbankas.lt: the first click on the box after a tick does not close the list
+box.onclick = () => { if (ignore) { ignore = false; return; } list.classList.toggle('dn'); };
+for (const i of list.querySelectorAll('input')) i.onchange = () => {
+  ignore = true;
+  const on = [...list.querySelectorAll('input:checked')];
+  txt.textContent = on.length ? on.map(x => x.nextElementSibling.textContent).join(', ') : 'Pasirinkite';
+  chosen.textContent = 'chosen ' + (on.map(x => x.value).join(',') || 'none');
+};
+</script></body></html>

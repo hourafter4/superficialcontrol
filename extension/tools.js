@@ -576,6 +576,54 @@ export function usage(name, a) {
   return null;
 }
 
+// A dropdown the page draws (a div, a button that opens a list: no <select>) is chosen the way a user does it, with real clicks: open it if it is closed, click the option
+// that says `value`, and say what the control shows now. A list this call opened is closed again if the page leaves it up (a list of checkboxes stays open after a tick,
+// over what is below it). It is only picked if the page took it: nothing changed is an error, so that a batch stops and the agent does not go on as if it were set.
+async function pick(tabId, a, loc) {
+  const want = String(a.value), q = JSON.stringify(want);
+  const look = () => call(tabId, 'choices', [a.ref, want, Date.now() - (drove.get(tabId) || 0)]);
+  let c = await look();
+  const was = c.value, opened = !c.open;
+  if (c.says && opened) return `already shows ${JSON.stringify(c.value)}`;                // set, not toggled
+  if (opened) { await click(tabId, loc); await settle(tabId); c = await look(); }
+  let up = c.open, said, failed;                                                     // up: the list is there now (not once the page has gone on to another page)
+  try {
+    if (!c.hit) {
+      if (!c.options.length) throw new Error(`${loc.desc} did not open a list of options: click it and read_page to see what it does`);
+      throw new Error(c.several.length ? `${q} matches several options of ${loc.desc}: ${c.several.join(', ')}. Use the whole text of one`
+        : `no option ${q} in ${loc.desc}; options: ${c.options.join(', ')}${c.more ? ', …' : ''}`);
+    }
+    const text = JSON.stringify(c.hit.text);
+    if (c.hit.selected === true) said = `already ${text} (selected)`;                      // a checkbox clicked again would be cleared
+    else {
+      await click(tabId, c.hit);
+      await settle(tabId);
+      const now = await look().catch(e => { if (/stale or not found|did not respond/.test(e.message)) return null; throw e; });
+      up = !!now?.open;
+      if (!now) said = `picked ${text}; the page went on to another page: ${await pageInfo(tabId)}`;       // (a filter that applies at once)
+      else if (now.has || now.hit?.selected === true) said = `picked ${text}${now.value ? `; it shows ${JSON.stringify(now.value)} now` : ''}`;
+      else if (now.value !== was) said = `picked ${text}; it shows ${JSON.stringify(now.value)} now (it was ${JSON.stringify(was)})`;
+      else throw new Error(`clicked ${text}, but ${loc.desc} still shows ${JSON.stringify(now.value)}: the page did not take it (read_page shows what changed)`);
+    }
+  } catch (e) { failed = e; }
+  const left = opened && up && await shut(tabId, a, look);
+  if (failed) throw failed;
+  return said + (left ? ' (its list is still open: click it to close it)' : '');
+}
+// Close a list that this call opened and the page left up: click what opens it, as a user does (a page may ignore the first click after a tick: cvbankas.lt), then Escape.
+// True if it is still up.
+async function shut(tabId, a, look) {
+  for (const how of ['click', 'click', 'Escape']) {
+    try {
+      if (how === 'click') await click(tabId, await call(tabId, 'locate', [a.ref]));       // (where it is now: the page may have scrolled to the option)
+      else await pressKey(tabId, how);
+      await settle(tabId);
+      if (!(await look()).open) return false;
+    } catch { return false; }                                                          // (the page has gone on, and the list with it)
+  }
+  return true;
+}
+
 // ---------- tools ----------
 // Each returns a string, or { text, image }.
 export const tools = {
@@ -633,7 +681,8 @@ export const tools = {
     const loc = await call(tabId, 'locate', [a.ref]);
     await begin(tabId, s, `Setting ${loc.desc}`);
     await moveTo(tabId, loc);
-    const r = await orDialog(tabId, call(tabId, 'setValue', [a.ref, a.value])) ?? 'the page opened a dialog';
+    let r = await orDialog(tabId, call(tabId, 'setValue', [a.ref, a.value])) ?? 'the page opened a dialog';
+    if (r?.pick) r = await pick(tabId, a, loc);
     ov(tabId, 'ripple', [loc.x, loc.y]);
     ov(tabId, 'highlight', [null]);
     return `${loc.desc}: ${r}`;

@@ -47,7 +47,7 @@ const TOOLS = {
     inputSchema: { url: z.string(), tabId, foreground, ...about },
   },
   read_page: {
-    description: 'Read the page as an accessibility tree, one element per line: role "name" [ref_N] state. Use the ref_N handles with computer/form_input. Refs stay valid until the page navigates. filter "interactive" (default) lists controls and headings; "all" adds structure (lists, tables, landmarks). Alerts, status messages and field errors are listed too (alert "text"). If nothing changed since your last read_page it says so instead of repeating the listing; pass full: true to list everything again.',
+    description: 'Read the page as an accessibility tree, one element per line: role "name" [ref_N] state. Use the ref_N handles with computer/form_input. Refs stay valid until the page navigates. filter "interactive" (default) lists controls and headings; "all" adds structure (lists, tables, landmarks). Alerts, status messages and field errors are listed too (alert "text"). A dropdown the page draws is a combobox with its value; once it is open its options are listed (option "text"). If nothing changed since your last read_page it says so instead of repeating the listing; pass full: true to list everything again.',
     inputSchema: { filter: z.enum(['interactive', 'all']).optional(), full: z.boolean().optional().describe('List everything even if nothing changed since your last read_page'), tabId },
   },
   get_page_text: {
@@ -78,7 +78,7 @@ const TOOLS = {
     inputSchema: { ref, paths: z.array(z.string()).min(1), tabId },
   },
   form_input: {
-    description: 'Set a form control by ref: select option (value or visible text), checkbox/radio/switch (true/false) or text. Faster than typing for selects and checkboxes. Refuses read-only and disabled fields: use the page\'s own control (a date picker).',
+    description: 'Set a form control by ref: select option (value or visible text), checkbox/radio/switch (true/false) or text. Also a dropdown the page draws itself (listed as combobox, with its value): pass the visible text of the option; it opens the list, picks the option, checks that the page took it and says what the control shows now. Faster than typing for selects and checkboxes. Refuses read-only and disabled fields: use the page\'s own control (a date picker).',
     inputSchema: { ref, value: z.union([z.string(), z.boolean(), z.number()]), tabId },
   },
   browser_batch: {

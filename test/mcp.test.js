@@ -34,6 +34,12 @@ test('the agent is told to close its tabs when its task is done: in the server\'
   for (const name of ['navigate', 'tabs_create', 'tabs_close']) assert.match(tools.find(t => t.name === name).description, /close .*when your task is done/i, name);
 });
 
+test('form_input and read_page say that a dropdown the page draws is chosen by the text of its option', async () => {
+  const { tools } = await client.listTools();
+  assert.match(tools.find(t => t.name === 'form_input').description, /dropdown the page draws itself.*visible text of the option/);
+  assert.match(tools.find(t => t.name === 'read_page').description, /dropdown the page draws is a combobox with its value/);
+});
+
 test('read_page takes full: true, to list everything again when nothing changed', async () => {
   const { tools } = await client.listTools();
   assert.equal(tools.find(t => t.name === 'read_page').inputSchema.properties.full.type, 'boolean');
