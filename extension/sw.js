@@ -1,6 +1,6 @@
 // Service worker: sessions, tab ownership, and the two ways in —
 // the native bridge (external harnesses via MCP/CLI) and the side panel (built-in agent).
-import { tools, notes, note, call, ov, pageOpener, busy, keepUp, lights, ACTIONS, actionOf, urlOf, usage, bind, foreign, dialogOf, dialogLine, answers, release, drawing, stayed, DialogOpen, expectOf, expectProblem, beforehand, verify, EXPECT_MS } from './tools.js';
+import { tools, notes, note, call, ov, pageOpener, busy, keepUp, lights, ACTIONS, actionOf, urlOf, usage, bind, foreign, dialogOf, dialogLine, answers, release, drawing, stayed, DialogOpen, expectOf, expectProblem, beforehand, verify, verdict, EXPECT_MS } from './tools.js';
 
 const HOST = 'com.superficialcontrol.bridge';
 const COLORS = [['#8958FE', 'purple'], ['#2F6FEB', 'blue'], ['#0D9488', 'cyan'], ['#D97706', 'yellow'], ['#DB2777', 'pink']];   // an agent's colour and the tab group colour that matches it
@@ -311,19 +311,33 @@ async function closedUnder(e, tab) {
   return new Error(`tab ${tab} was closed while this call was running; tabs_context lists the tabs you have`);
 }
 
-// What the call said must be true (expect), checked after the action: said after its own reply when it holds. When it does not: an Unmet, whose message is the reply, that the
-// action was done, and what the page shows instead (a batch stops there, and the agent need not read the page to find out what happened).
+// What the call said must be true (expect), checked after the action: said on a line after its own reply when it holds. When it does not: an Unmet, whose message is the reply, that
+// the action was done, and what the page shows instead (a batch stops there, and the agent need not read the page to find out what happened).
 class Unmet extends Error {}
 async function expected(s, args, r, before) {                  // before: { tab, held }: what already held, in the tab the call began in
   const tabId = args.tabId ?? s.tabId, said = typeof r === 'string' ? r : r.text;
-  const add = extra => typeof r === 'string' ? `${r} ${extra}` : { ...r, text: `${r.text} ${extra}` };
-  if (tabId == null || !s.tabs.has(tabId)) return r;
+  const add = extra => typeof r === 'string' ? `${r}\n${extra}` : { ...r, text: `${r.text}\n${extra}` };
+  if (tabId == null || !s.tabs.has(tabId)) return add('Expect not checked: the tab is not open any more.');
   if (dialogOf(tabId)) return add('Expect not checked: the page is waiting on that dialog.');
   let got;
   const done = await drawing(tabId, await chrome.tabs.get(tabId));          // (a tab nobody is looking at draws nothing, and the page cannot answer late there: it is drawn while it is waited for)
-  try { got = await verify(tabId, expectOf(args.expect), before.tab === tabId ? before.held : new Set()); } catch (e) { if (e instanceof DialogOpen) return add('Expect not checked: the page is waiting on that dialog.'); throw e; } finally { done(); }
-  if (got.ok) return add(`Expect ok: ${got.met.join('; ')}.`);
-  throw new Unmet(`${said} Expect failed after ${EXPECT_MS / 1000} s (the action above was done): ${got.bad.join('; ')}.${got.seen ? ` ${got.seen}` : ''}`);
+  try { got = await verify(tabId, expectOf(args.expect), before.tab === tabId ? before.held : new Set()); } catch (e) {
+    if (e instanceof DialogOpen) return add('Expect not checked: the page is waiting on that dialog.');
+    throw new Unmet(`${said}\nExpect not checked (the action above was done): ${e.message}.`);
+  } finally { done(); }
+  if (got.ok) return add(verdict(got));
+  throw new Unmet(`${said}\nExpect failed after ${EXPECT_MS / 1000} s (the action above was done): ${got.bad.join('; ')}.${got.seen ? ` ${got.seen}` : ''} The page may still be working: read it again before repeating the action.`);
+}
+
+// What already holds, in the tab the call is about, before it does anything: a check that holds for that reason proves nothing about the action (expected() says so). Not read
+// from a site the user has not allowed yet, and not before navigate, whose page is replaced.
+async function holding(s, args, name, expect) {
+  const tab = args.tabId ?? s.tabId, none = { tab, held: new Set() };
+  if (expect == null || name === 'navigate' || expectProblem(expect) || tab == null || !s.tabs.has(tab) || dialogOf(tab) || busy(tab)) return none;
+  const t = await chrome.tabs.get(tab).catch(() => null);
+  if (!t) return none;
+  await checkSite(s, t.url);
+  return { tab, held: await beforehand(tab, expectOf(expect)) };
 }
 
 async function dispatch(s, name, args = {}) {
@@ -337,7 +351,7 @@ async function dispatch(s, name, args = {}) {
   const working = s.tabs.has(args.tabId ?? s.tabId) ? args.tabId ?? s.tabId : null;       // the tab this call is about, if the session has it
   try {
     const own = args.expect != null && name !== 'browser_batch';                              // (a batch's own is its last action's)
-    const mine = args.tabId ?? s.tabId, before = { tab: mine, held: own && !expectProblem(args.expect) && mine != null && s.tabs.has(mine) && !dialogOf(mine) && !busy(mine) ? await beforehand(mine, expectOf(args.expect)) : new Set() };
+    const before = await holding(s, args, name, own ? args.expect : null);
     let r = await dispatchTool(s, name, args);
     if (own) r = await expected(s, args, r, before);
     s.error = null;
@@ -446,8 +460,8 @@ async function dispatchTool(s, name, args) {
       if (i === actions.length - 1 && args.expect != null) a.expect ??= args.expect;            // an expect of the batch itself is the last action's
       const act = actionOf({ action: tool });
       if (ACTIONS.includes(act)) { a = { action: act, ...a }; tool = 'computer'; }
-      // What a list of results (find's matches, each field of form_input) says reads as the item's own: under it.
-      const nest = t => tool === 'find' || (tool === 'form_input' && a.fields != null) ? t.replace(/\n/g, '\n   ') : t;
+        // What a list of results (find's matches, each field of form_input) or an expect says reads as the item's own: under it.
+      const nest = t => tool === 'find' || (tool === 'form_input' && a.fields != null) || a.expect != null ? t.replace(/\n/g, '\n   ') : t;
       try {
         const r = await dispatch(s, tool, a);
         lines.push(`${i + 1}. ${tool}${a.action ? ' ' + a.action : ''}: ${nest(typeof r === 'string' ? r : r.text)}`);
@@ -682,7 +696,7 @@ function connect() {
       const r = await dispatch(s, msg.tool, msg.args);
       port?.postMessage({ id: msg.id, content: toContent(await withPage(s, msg.tool, msg.args || {}, r)) });
     } catch (e) {
-      port?.postMessage({ id: msg.id, error: e.message });
+      port?.postMessage({ id: msg.id, error: e instanceof Unmet ? await withPage(s, msg.tool, msg.args || {}, e.message) : e.message });       // (an expect that failed: the action was done, and the page is listed as after any action)
     }
   });
   port.onDisconnect.addListener(() => {

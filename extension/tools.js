@@ -664,7 +664,7 @@ export async function probe(tabId, want) {
   const met = [], bad = [], miss = {}, q = JSON.stringify;
   if (want.url != null) {
     const url = (await chrome.tabs.get(tabId)).url || '';
-    if (urlHas(url, want.url)) met.push({ key: 'url', say: `the address has ${q(want.url)}` });
+    if (urlHas(url, want.url)) met.push({ key: 'url', say: `the address has ${q(want.url)}`, was: `the address had ${q(want.url)}` });
     else bad.push(`the address is ${q(url.length > 100 ? url.slice(0, 99) + '…' : url)}, which has no ${q(want.url)}${urlHas(url, want.url, true) ? ' (it is in the query string only: words with ?, = or & are looked for there)' : ''}`);
   }
   if (want.text != null || want.gone != null || want.ref != null) {
@@ -678,13 +678,13 @@ export async function probe(tabId, want) {
     else {
       if (want.text != null) {
         miss.text = !r.text.found;
-        if (r.text.found) met.push({ key: 'text', say: `text ${q(want.text)}`, line: r.text.line }); else bad.push(`text ${q(want.text)} is not on the page`);
+        if (r.text.found) met.push({ key: 'text', say: `text ${q(want.text)}`, was: `text ${q(want.text)} was on the page`, line: r.text.line }); else bad.push(`text ${q(want.text)} is not on the page`);
       }
       if (want.gone != null) {
         if (r.gone.found) bad.push(`${q(want.gone)} is still on the page${r.gone.line ? ` (${q(r.gone.line)})` : ''}`); else met.push({ key: 'gone', say: `${q(want.gone)} is gone` });
       }
       if (want.ref != null) {
-        if (r.field.ok) met.push({ key: 'field', say: `${r.field.desc} shows ${q(r.field.shows)}` }); else bad.push(r.field.error || `${r.field.desc} shows ${q(r.field.shows)}, not ${q(String(want.value))}`);
+        if (r.field.ok) met.push({ key: 'field', say: `${r.field.desc} shows ${q(r.field.shows)}`, was: `${r.field.desc} showed ${q(r.field.shows)}` }); else bad.push(r.field.error || `${r.field.desc} shows ${q(r.field.shows)}, not ${q(String(want.value))}`);
       }
     }
   }
@@ -701,9 +701,15 @@ export async function verify(tabId, want, before = new Set(), ms = EXPECT_MS) {
   while (!got.ok && Date.now() < end) { await sleep(Math.min(150, Math.max(0, end - Date.now()))); got = await probe(tabId, want); }
   if (!got.ok && got.miss.text) got.seen = await withTimeout(call(tabId, 'glance', [want.text]).catch(() => null), 1500) || '';
   // (Not for gone: a spinner that has not come up yet is gone too, and that is how it is meant.)
-  const so = 'already so before the action', old = k => k !== 'gone' && before.has(k);
-  got.met = got.met.map(m => m.key === 'text' ? `${m.say}${m.line ? ` (the page says ${JSON.stringify(m.line)}${old('text') ? `; ${so}` : ''})` : old('text') ? ` (${so})` : ''}` : old(m.key) ? `${m.say} (${so})` : m.say);
+  got.met = got.met.map(m => ({ ...m, held: m.key !== 'gone' && before.has(m.key) }));
   return got;
+}
+// What a check that holds comes to, in a line. One that held before the action proves nothing about it (the result of the last time, a page that did not change), and is not
+// called ok: a model that reads "Expect ok" goes on as if the action had worked.
+export function verdict(got) {
+  const fresh = got.met.filter(m => !m.held).map(m => m.line ? `${m.say} (the page says ${JSON.stringify(m.line)})` : m.say).join('; ');
+  const held = got.met.filter(m => m.held).map(m => `${m.was} before the action`).join('; ');
+  return !held ? `Expect ok: ${fresh}.` : !fresh ? `Expect not proven: ${held}, so this does not show the action worked.` : `Expect ok: ${fresh}. Not proven: ${held}.`;
 }
 
 // A dropdown the page draws (a div, a button that opens a list: no <select>) is chosen the way a user does it, with real clicks: open it if it is closed, click the option

@@ -39,13 +39,13 @@ test('a batch fills a field, clicks, and checks the result in the same call: the
     { tool: 'form_input', args: { ref: at(/textbox "Loan amount"/), value: '27500' } },
     { tool: 'computer', args: { action: 'left_click', ref: at(/button "Calculate"/) }, expect: { text: 'Payment every month' } },
   ] }));
-  assert.match(out, /^1\. form_input: textbox "Loan amount": value set\n2\. computer left_click: Clicked button "Calculate"\. Expect ok: text "Payment every month" \(the page says "Payment every month: \$598\.36"\)\./);
+  assert.match(out, /^1\. form_input: textbox "Loan amount": value set\n2\. computer left_click: Clicked button "Calculate"\.\n {3}Expect ok: text "Payment every month" \(the page says "Payment every month: \$598\.36"\)\./);
   assert.doesNotMatch(out.split('\n\n')[0], /Stopped/);
 });
 
 test('gone, url and what a field shows are checked too, each said when it holds', async () => {
   const at = await load();
-  assert.match(text(await A.call('computer', { action: 'left_click', ref: at(/button "Load"/), expect: { gone: 'Loading' } })), /Clicked button "Load"\. Expect ok: "Loading" is gone\./, 'it waited for the spinner to go');
+  assert.match(text(await A.call('computer', { action: 'left_click', ref: at(/button "Load"/), expect: { gone: 'Loading' } })), /Clicked button "Load"\.\nExpect ok: "Loading" is gone\./, 'it waited for the spinner to go');
   const go = text(await A.call('computer', { action: 'left_click', ref: at(/button "Go to thanks"/), expect: { url: '#thanks', text: 'Thank you' } }));
   assert.match(go, /Expect ok: the address has "#thanks"; text "Thank you" \(the page says "Thank you for your order"\)\./);
   const fields = text(await A.call('browser_batch', { actions: [
@@ -53,27 +53,27 @@ test('gone, url and what a field shows are checked too, each said when it holds'
     { tool: 'form_input', args: { ref: at(/checkbox "I agree"/), value: true }, expect: { ref: at(/checkbox "I agree"/), value: true } },
     { tool: 'wait', duration: 0.1, expect: { ref: at(/textbox "Loan amount"/), value: '100,000' } },
   ] }));
-  assert.match(fields, /1\. form_input: combobox "Plan": value set Expect ok: combobox "Plan" shows "Pro"\./);
-  assert.match(fields, /2\. form_input: checkbox "I agree": checked=true Expect ok: checkbox "I agree" shows "checked"\./);
-  assert.match(fields, /3\. computer wait: Waited\. Expect ok: textbox "Loan amount" shows "100000" \(already so before the action\)\./, '100000 and 100,000 are the same number, and it was that before');
+  assert.match(fields, /1\. form_input: combobox "Plan": value set\n {3}Expect ok: combobox "Plan" shows "Pro"\./);
+  assert.match(fields, /2\. form_input: checkbox "I agree": checked=true\n {3}Expect ok: checkbox "I agree" shows "checked"\./);
+  assert.match(fields, /3\. computer wait: Waited\.\n {3}Expect not proven: textbox "Loan amount" showed "100000" before the action, so this does not show the action worked\./, '100000 and 100,000 are the same number, and it was that before');
 });
 
 test('a string is text, and the words models use for the keys are taken', async () => {
   const at = await load();
   assert.match(text(await A.call('computer', { action: 'left_click', ref: at(/button "Calculate"/), expect: 'Payment every month' })), /Expect ok: text "Payment every month"/);
-  assert.match(text(await A.call('computer', { action: 'wait', duration: 0.1, expect: { contains: 'payment', absent: 'Loading', url_contains: 'expect.html' } })), /Expect ok: the address has "expect\.html" \(already so before the action\); text "payment" \(the page says "Payment every month: \$598\.36"; already so before the action\); "Loading" is gone\.$/);
+  assert.match(text(await A.call('computer', { action: 'wait', duration: 0.1, expect: { contains: 'payment', absent: 'Loading', url_contains: 'expect.html' } })), /^Waited\.\nExpect ok: "Loading" is gone\. Not proven: the address had "expect\.html" before the action; text "payment" was on the page before the action\.$/);
 });
 
 test('what does not hold: the action was done, each thing that is wrong is said, and so is what the page shows', async () => {
   const at = await load();
-  const r = await fails(A.call('computer', { action: 'left_click', ref: at(/button "Submit empty"/), expect: { text: 'Thank you', gone: 'Email is required', url: '/nope' } }));
-  assert.match(r, /^Clicked button "Submit empty"\. Expect failed after 3 s \(the action above was done\): the address is "http:\/\/127\.0\.0\.1:\d+\/expect\.html", which has no "\/nope"; text "Thank you" is not on the page; "Email is required" is still on the page \("Email is required"\)\. The page shows: message "Email is required" \| "Calculate Slow calculate Submit empty Go to thanks Load"\.$/);      // (the line that has "thank", the nearest to the words)
+  const r = (await fails(A.call('computer', { action: 'left_click', ref: at(/button "Submit empty"/), expect: { text: 'Thank you', gone: 'Email is required', url: '/nope' } }))).split('\n\n')[0];
+  assert.match(r, /^Clicked button "Submit empty"\.\nExpect failed after 3 s \(the action above was done\): the address is "http:\/\/127\.0\.0\.1:\d+\/expect\.html", which has no "\/nope"; text "Thank you" is not on the page; "Email is required" is still on the page \("Email is required"\)\. The page shows: message "Email is required" \| "Calculate Slow calculate Submit empty Go to thanks Load"\. The page may still be working: read it again before repeating the action\.$/);      // (the line that has "thank", the nearest to the words)
 });
 
 test('a field that shows something else than expected says what it shows, and a value the page changed is told by form_input itself', async () => {
   const at = await load();
   const r = await fails(A.call('form_input', { ref: at(/textbox "Locked"/), value: 'x', expect: { ref: at(/textbox "Locked"/), value: 'x' } }));
-  assert.equal(r, 'textbox "Locked": value set, but it shows "keep" now Expect failed after 3 s (the action above was done): textbox "Locked" shows "keep", not "x".');
+  assert.equal(r, 'textbox "Locked": value set, but it shows "keep" now\nExpect failed after 3 s (the action above was done): textbox "Locked" shows "keep", not "x". The page may still be working: read it again before repeating the action.');
 });
 
 test('a batch stops at the first expect that does not hold: what follows is not run, and the page is as it was', async () => {
@@ -82,7 +82,7 @@ test('a batch stops at the first expect that does not hold: what follows is not 
     { tool: 'computer', args: { action: 'left_click', ref: at(/button "Submit empty"/) }, expect: { text: 'Thank you' } },
     { tool: 'computer', args: { action: 'left_click', ref: at(/button "Calculate"/) } },
   ] }));
-  assert.match(out, /^1\. computer left_click: Clicked button "Submit empty"\. Expect failed after 3 s \(the action above was done\): text "Thank you" is not on the page\. The page shows: message "Email is required"/);
+  assert.match(out, /^1\. computer left_click: Clicked button "Submit empty"\.\n {3}Expect failed after 3 s \(the action above was done\): text "Thank you" is not on the page\. The page shows: message "Email is required"/);
   assert.match(out, /\nStopped; 1 later action\(s\) not run\./);
   assert.doesNotMatch(out.split('\n\n')[0], /FAILED/, 'the click worked: it is the expectation that did not');
   await sleep(600);
@@ -93,7 +93,7 @@ test('an expect on the batch is the last action\'s, and is checked once', async 
   const at = await load();
   const out = text(await A.call('browser_batch', { actions: [{ tool: 'wait', duration: 0.1 }, { tool: 'computer', args: { action: 'left_click', ref: at(/button "Calculate"/) } }], expect: { text: 'Payment' } }));
   assert.equal(out.split('\n\n')[0].split('Expect ok').length - 1, 1);
-  assert.match(out, /\n2\. computer left_click: Clicked button "Calculate"\. Expect ok: text "Payment"/);
+  assert.match(out, /\n2\. computer left_click: Clicked button "Calculate"\.\n {3}Expect ok: text "Payment"/);
   assert.doesNotMatch(out, /1\. computer wait: Waited\. Expect/);
 });
 
@@ -138,7 +138,7 @@ test('fields in a batch item read as the item\'s own, and an expect after them i
     { tool: 'form_input', args: { fields: [{ ref: at(/textbox "Loan amount"/), value: '27500' }, { ref: at(/spinbutton "Term"/), value: '4' }] }, expect: { ref: at(/spinbutton "Term"/), value: '4' } },
     { tool: 'computer', args: { action: 'left_click', ref: at(/button "Calculate"/) }, expect: { text: '598.36' } },
   ] }));
-  assert.match(out, /^1\. form_input: 1\. textbox "Loan amount": value set\n {3}2\. spinbutton "Term": value set Expect ok: spinbutton "Term" shows "4"\.\n2\. computer left_click: /);
+  assert.match(out, /^1\. form_input: 1\. textbox "Loan amount": value set\n {3}2\. spinbutton "Term": value set\n {3}Expect ok: spinbutton "Term" shows "4"\.\n2\. computer left_click: /);
   const bad = text(await A.call('browser_batch', { actions: [{ tool: 'form_input', args: { fields: [{ ref: at(/textbox "Loan amount"/), value: '9' }, { ref: 'ref_99999', value: 'x' }] } }, { tool: 'wait', duration: 0.1 }] }));
   assert.match(bad, /^1\. form_input: FAILED Not all fields were set:\n {3}1\. textbox "Loan amount": value set\n {3}2\. ref_99999: FAILED ref_99999 is stale or not found\. Re-read the page\.\nStopped; 1 later action\(s\) not run\./);
 });
@@ -153,12 +153,27 @@ test('form_input says what a field shows when it is not what it was given: a num
   assert.equal(text(await A.call('form_input', { ref: at(/spinbutton "Term"/), value: 4 })), 'spinbutton "Term": value set', 'a number for a number box');
 });
 
-test('a check that held before the action says so: it proves nothing about the action', async () => {
+test('a check that held before the action is not "ok": it proves nothing about the action, and the reply says so', async () => {
   const at = await load();
   const first = text(await A.call('computer', { action: 'left_click', ref: at(/button "Calculate"/), expect: { text: 'Payment every month' } }));
-  assert.doesNotMatch(first, /already so/, 'it was not there before the first click');
-  const again = text(await A.call('computer', { action: 'left_click', ref: at(/button "Calculate"/), expect: { text: 'Payment every month', gone: 'Loading', url: 'expect.html' } }));
-  assert.match(again, /Expect ok: the address has "expect\.html" \(already so before the action\); text "Payment every month" \(the page says "Payment every month: \$598\.36"; already so before the action\); "Loading" is gone\./);
+  assert.match(first, /\nExpect ok: text "Payment every month" /, 'it was not there before the first click');
+  const [again] = text(await A.call('computer', { action: 'left_click', ref: at(/button "Calculate"/), expect: { text: 'Payment every month' } })).split('\n\n');
+  assert.equal(again, 'Clicked button "Calculate".\nExpect not proven: text "Payment every month" was on the page before the action, so this does not show the action worked.');
+  assert.doesNotMatch(again, /Expect ok/);
+  const mixed = text(await A.call('computer', { action: 'left_click', ref: at(/button "Calculate"/), expect: { text: 'Payment every month', gone: 'Loading', url: 'expect.html' } })).split('\n\n')[0];
+  assert.equal(mixed, 'Clicked button "Calculate".\nExpect ok: "Loading" is gone. Not proven: the address had "expect.html" before the action; text "Payment every month" was on the page before the action.');
+  const field = text(await A.call('computer', { action: 'wait', duration: 0.1, expect: { ref: at(/textbox "Locked"/), value: 'keep' } }));
+  assert.equal(field, 'Waited.\nExpect not proven: textbox "Locked" showed "keep" before the action, so this does not show the action worked.');
+});
+
+test('a call that failed its expect carries the page as an action does, and says that it may be slow; "Expect" is on a line of its own, after the address', async () => {
+  const at = await load();
+  const bad = await fails(A.call('computer', { action: 'left_click', ref: at(/button "Submit empty"/), expect: { text: 'Thank you' } }));
+  const [reply, listing] = bad.split('\n\n');
+  assert.match(reply, /^Clicked button "Submit empty"\.\nExpect failed after 3 s \(the action above was done\): text "Thank you" is not on the page\. The page shows: message "Email is required" \| .*\. The page may still be working: read it again before repeating the action\.$/);
+  assert.match(listing, /^Page now:/, 'what is new on the page, without a read_page');
+  const hash = text(await A.call('computer', { action: 'left_click', ref: at(/button "Go to thanks"/), expect: { url: '#thanks' } }));
+  assert.match(hash, /^Clicked button "Go to thanks"\. Page changed: .*#thanks\nExpect ok: the address has "#thanks"\./);
 });
 
 test('a click that goes to another page: the address and the text of the page that came are what is checked, and what it shows when it is not what was expected', async () => {
@@ -223,7 +238,7 @@ test('expect url looks in the origin, the path and the hash; the query string on
     assert.match(await check({ url }), /Expect (ok|not proven): the address (has|had) /, url);
   }
   const bad = await fails(A.call('computer', { action: 'wait', duration: 0.1, expect: { url: 'dashboard' } }));
-  assert.match(bad, /^Waited\.\sExpect failed after 3 s \(the action above was done\): the address is "http:\/\/127\.0\.0\.1:\d+\/expect\.html\?next=\/dashboard&q=hello%20world#top", which has no "dashboard" \(it is in the query string only: words with \?, = or & are looked for there\)\./);
+  assert.match(bad, /^Waited\.\nExpect failed after 3 s \(the action above was done\): the address is "http:\/\/127\.0\.0\.1:\d+\/expect\.html\?next=\/dashboard&q=hello%20world#top", which has no "dashboard" \(it is in the query string only: words with \?, = or & are looked for there\)\./);
   assert.match(await fails(A.call('computer', { action: 'wait', duration: 0.1, expect: { url: 'world' } })), /which has no "world" \(it is in the query string only/, 'a word of a parameter value');
   assert.doesNotMatch(await fails(A.call('computer', { action: 'wait', duration: 0.1, expect: { url: 'nothing' } })), /query string/, 'and no hint when it is nowhere');
 });
