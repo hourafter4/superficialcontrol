@@ -38,7 +38,7 @@ function said(text) {
 // Providers do not agree on the status for a wrong key or an unknown model (Gemini, xAI and OpenRouter answer 400), so for a 400
 // the words decide. A rejected parameter ("max_tokens is not supported with this model") is neither.
 const keyWords = t => /api[ _-]?key|authenticat|unauthori[sz]ed|credential/i.test(t);
-const modelWords = t => /\bmodel\b/i.test(t) && /not (a )?(valid|found|exist|available)|invalid|unknown|does not exist|unavailable/i.test(t) && !/\bparameter\b/i.test(t);
+const modelWords = t => /\bmodel\b/i.test(t) && /not (a )?(valid|found|exist|available)|invalid|unknown|does not exist|unavailable|(isn't|is not|not) (included|supported)/i.test(t) && !/\bparameter\b/i.test(t);
 
 // One small call to the model, to find out before saving whether the key, the model and the address work.
 // cfg: { provider, baseUrl, apiKey, model, preset, session? }. Resolves to { ok: true } or { ok: false, reason, message }:

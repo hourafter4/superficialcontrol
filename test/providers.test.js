@@ -108,6 +108,7 @@ test('checkConnection sorts a refusal: key, model, or could not reach', async ()
   assert.deepEqual(await check(json(404, { error: { message: 'The model `x` does not exist' } })), { ok: false, reason: 'model', message: 'The model `x` does not exist' });
   assert.equal((await check(json(400, { error: { message: 'foo/bar is not a valid model ID', code: 400 } }))).reason, 'model', 'OpenRouter answers 400 for an unknown model');
   assert.equal((await check(json(400, { error: { message: 'Model Not Exist' } }))).reason, 'model', 'so does DeepSeek');
+  assert.equal((await check(json(400, { error: { message: "Model nope isn't included in OpenCode Go. See the models it includes at https://opencode.ai/console/go." } }))).reason, 'model', 'OpenCode Go answers 400 for a model outside the plan');
   assert.equal((await check(json(400, { error: { message: "Unsupported parameter: 'max_tokens' is not supported with this model." } }))).reason, 'network', 'a rejected parameter is not a missing model');
   assert.equal((await check(json(404, { type: 'error', error: { type: 'not_found_error', message: 'model: claude-x' } }), { ...CHAT, provider: 'anthropic' })).reason, 'model');
   for (const status of [429, 500, 502]) assert.equal((await check(json(status, { error: { message: 'busy' } }))).reason, 'network');
