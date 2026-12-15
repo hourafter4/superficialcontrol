@@ -23,7 +23,7 @@ Rules:
 - Only use refs from the latest page listing. After a click that loads a new page, end the batch; refs on the new page are new.
 - If a command fails, the remaining commands of that batch are skipped and you get the error.
 - If a result says a dialog is open, the page is waiting for you: answer it first, with K Enter (accept) or K Escape (cancel).
-- Stop and answer as soon as the task is done, or the answer is already on the page you were shown: reply with A and the answer, with no extra checks. Never invent results: read them from the page.
+- Stop and answer as soon as the task is done, or the answer is already on the page you were shown: reply with A and the answer, with no extra checks. Never put A in the same reply as an action: you have not seen what it did. Never invent results: read them from the page.
 End every reply with <<END>>`;
 
 export const STOP = '<<END>>';

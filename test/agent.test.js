@@ -170,6 +170,7 @@ test('the model is told to write several commands per reply, not to look again a
   assert.match(system, /a reply with one command is a wasted call/);
   assert.match(system, /Don't use R or G to look again after an action/);
   assert.match(system, /Stop and answer as soon as the task is done, or the answer is already on the page you were shown/);
+  assert.match(system, /Never put A in the same reply as an action: you have not seen what it did/, 'an answer is not given before its action has been seen to work');
   assert.ok(system.length < 2400, `the prompt is sent with every call: ${system.length} characters`);
 });
 
