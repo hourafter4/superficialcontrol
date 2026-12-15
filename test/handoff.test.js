@@ -109,10 +109,12 @@ test('a user working in the tab keeps request_user waiting past 15 s', async t =
   t.after(() => unskip(sw));
   await A.call('navigate', { url: `${base}/login.html` });
   const page = ctx.pages().find(p => p.url().includes('login.html'));
+  const id = await sw.evaluate(async u => (await chrome.tabs.query({ url: u }))[0].id, page.url());
   const pending = A.call('request_user', { reason: 'Sign in again', kind: 'login', timeout_s: 30 });
   let ended = false;
   pending.then(() => { ended = true; }, () => { ended = true; });
-  await new Promise(r => setTimeout(r, 800));
+  await until(async () => (await button(id, 'go')).x > 0, 'the card', 5000);        // (the page tells the worker of the user's input once the card is up)
+  await new Promise(r => setTimeout(r, 300));
   await page.mouse.move(100, 200);                                      // the user is in the tab ...
   await new Promise(r => setTimeout(r, 300));
   await skip(sw, 16000);                                                // ... and 16 s go by (in the worker's clock: the wait is not made)
