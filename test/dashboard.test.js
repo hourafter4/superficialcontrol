@@ -28,7 +28,7 @@ test('the Agents view lists a harness session with its tab, state and activity',
   await A.call('navigate', { url: `${base}/form.html` });
   await card().waitFor({ timeout: 5000 });
   await panel.locator('.sess .tab .title', { hasText: 'Signup form' }).waitFor({ timeout: 5000 });
-  assert.equal(await card().locator('.badge').innerText(), 'Idle');
+  await card().locator('.badge', { hasText: /^Idle$/ }).waitFor({ timeout: 5000 });          // (the call has returned; the card can still say Working for a moment)
   assert.match(await card().locator('.activity').innerText(), /Opening .*form\.html|Reading page/);
   assert.match(await card().locator('.meta').innerText(), /\d+ s ago · \d+ actions/);
   assert.equal(await panel.locator('#count').innerText(), '1');
