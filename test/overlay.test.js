@@ -150,7 +150,7 @@ test('with reduced motion the cursor jumps and a click leaves no ripple', async 
   await page.emulateMedia({ reducedMotion: 'no-preference' });
 });
 
-test('the ask card is a neutral surface in the user\'s colour scheme with a 3 px edge in the agent colour and an ink primary button', async () => {
+test('the ask card is a neutral surface in the user\'s colour scheme with an 8 px dot in the agent colour before the title (no edge stripe) and an ink primary button', async () => {
   const page = await overlayPage('card');
   const SHADOW = 'rgba(0, 0, 0, 0.12) 0px 1px 2px 0px, rgba(0, 0, 0, 0.16) 0px 8px 24px 0px';          // the one elevation
   for (const [scheme, surface, ink] of [['light', 'rgb(246, 246, 247)', 'rgb(24, 24, 27)'], ['dark', 'rgb(30, 30, 33)', 'rgb(244, 244, 245)']]) {
@@ -158,12 +158,41 @@ test('the ask card is a neutral surface in the user\'s colour scheme with a 3 px
     const got = await inOverlay(page, async sh => {
       window.__sc.overlay.ask('Claude Code', 'Sign in', '#2F6FEB');
       await new Promise(r => setTimeout(r, 300));                      // its entrance, and the colour change if the scheme just flipped, have settled
-      const ask = getComputedStyle(sh.querySelector('.ask')), edge = getComputedStyle(sh.querySelector('.ask'), '::before');
-      return { surface: ask.backgroundColor, radius: ask.borderTopLeftRadius, shadow: ask.boxShadow, edge: [edge.backgroundColor, edge.width],
+      const card = sh.querySelector('.ask'), ask = getComputedStyle(card), dotEl = card.querySelector('.dot'), dot = getComputedStyle(dotEl);
+      return { surface: ask.backgroundColor, radius: ask.borderTopLeftRadius, shadow: ask.boxShadow, stripe: getComputedStyle(card, '::before').content,
+        dot: [dot.backgroundColor, dot.width, dot.height, dot.borderTopLeftRadius], dotBeforeTitle: dotEl.nextElementSibling === sh.querySelector('.who'),
         primary: getComputedStyle(sh.querySelector('.go')).backgroundColor, title: sh.querySelector('.who').textContent, waiting: sh.querySelector('.root').classList.contains('waiting') };
     });
-    assert.deepEqual(got, { surface, radius: '12px', shadow: SHADOW, edge: ['rgb(47, 111, 235)', '3px'], primary: ink, title: 'Claude Code needs you', waiting: true }, scheme);
+    assert.deepEqual(got, { surface, radius: '12px', shadow: SHADOW, stripe: 'none', dot: ['rgb(47, 111, 235)', '8px', '8px', '50%'], dotBeforeTitle: true,
+      primary: ink, title: 'Claude Code needs you', waiting: true }, scheme);
     await inOverlay(page, () => window.__sc.overlay.clearAsk());
   }
   await page.emulateMedia({ colorScheme: 'light' });
+});
+
+// A press shows at once: the button goes to .97 in 100 to 150 ms on the strong ease-out and comes back on release. The mouse goes down on the real
+// button and is let go elsewhere, so no click is made and the card stays up.
+test('a pressed button in the ask card scales to .97 within 100 to 150 ms, and is back to size on release', async () => {
+  const page = await overlayPage('press');
+  await inOverlay(page, () => window.__sc.overlay.ask('Claude Code', 'Sign in', '#2F6FEB'));
+  await sleep(300);
+  const at = await inOverlay(page, () => window.__sc.overlay.askRect('go'));
+  const look = () => inOverlay(page, sh => {
+    const b = getComputedStyle(sh.querySelector('.go')), i = b.transitionProperty.split(', ').indexOf('transform');
+    return { transform: b.transform, ms: parseFloat(b.transitionDuration.split(', ')[i]) * 1000, ease: b.transitionTimingFunction.includes('cubic-bezier(0.23, 1, 0.32, 1)') };
+  });
+  try {
+    await page.mouse.move(at.x, at.y);
+    await page.mouse.down();
+    await sleep(300);
+    const pressed = await look();
+    await page.mouse.move(2, 2);
+    await page.mouse.up();
+    await sleep(300);
+    const released = await look();
+    assert.equal(pressed.transform, 'matrix(0.97, 0, 0, 0.97, 0, 0)');
+    assert.ok(pressed.ms >= 100 && pressed.ms <= 150, `the press takes ${pressed.ms} ms`);
+    assert.ok(pressed.ease, 'on the strong ease-out');
+    assert.equal(released.transform, 'none');
+  } finally { await inOverlay(page, () => window.__sc.overlay.clearAsk()); }
 });

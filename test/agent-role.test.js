@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -44,6 +45,10 @@ let ctx, srv, base, sock;
 const page = url => ctx.newPage().then(async p => { await p.goto(`chrome-extension://${EXT_ID}/${url}`); return p; });
 const bridgeText = p => p.locator('#bridgeText').innerText();
 const connectShown = p => p.locator('#connect').isVisible();
+// The panel's status line: which browser it speaks of, and whether it is connected (the line's `on` class). Neither depends on the wording.
+const speaksOfAgent = async p => /agent browser/i.test(await bridgeText(p));
+const bridgeOn = async p => (await p.locator('#bridge.on').count()) > 0;
+const agentConnected = async p => (await speaksOfAgent(p)) && (await bridgeOn(p));
 
 before(async () => {
   ({ srv, base } = await serve());
@@ -72,15 +77,15 @@ test('the status says role agent', async () => {
     assert.match(s.cmd, /cli\.js browser$/);
     await p.locator('#agentIntro').waitFor({ state: 'visible', timeout: 5000 });
     assert.equal(await p.locator('#mainIntro').isVisible(), false);
-    assert.match(await p.locator('#agentIntro').innerText(), /iCloud Passwords[^]*Ask your agent/);
-    assert.match(await p.locator('#agentStatusText').innerText(), /^Connected\./);
+    assert.match(await p.locator('#agentIntro').innerText(), /agent browser/i);
+    await p.locator('#agentStatus.on').waitFor({ state: 'visible', timeout: 5000 });       // connected
   } finally { await p.close(); }
 });
 
 test('a disconnected agent browser still shows agent copy', async () => {
   const p = await page('sidepanel.html');
   try {
-    await within(5000, 'the panel to say the agent browser is connected', async () => /^Agent browser · (connected|in use by )/.test(await bridgeText(p)));
+    await within(5000, 'the panel to say the agent browser is connected', () => agentConnected(p));
     assert.equal(await connectShown(p), false);
 
     // The host this test's own browser started, on the throwaway profile: nothing else is ever killed.
@@ -90,13 +95,13 @@ test('a disconnected agent browser still shows agent copy', async () => {
     process.kill(host);
 
     await within(2000, 'the connect card', () => connectShown(p));
-    assert.match(await p.locator('#connect').innerText(), /Agent browser not connected/);
+    assert.match(await p.locator('#connect').innerText(), /agent browser/i);
     assert.match(await p.locator('#cmd').innerText(), /cli\.js browser$/);
     // Copy gives what the card shows.
     const copied = await p.evaluate(() => { let got; navigator.clipboard.writeText = async t => { got = t; }; document.getElementById('copy').click(); return got; });
     assert.equal(copied, await p.locator('#cmd').innerText());
 
-    await within(10000, 'the worker to reconnect', async () => !(await connectShown(p)) && /^Agent browser · (connected|in use by )/.test(await bridgeText(p)));
+    await within(10000, 'the worker to reconnect', async () => !(await connectShown(p)) && await agentConnected(p));
   } finally { await p.close(); }
   assert.equal(fs.existsSync(CALLS), false, 'nothing was opened');
 });
@@ -107,7 +112,7 @@ test('a worker that restarts with no host to reach still knows it is the agent b
   const p = await page('sidepanel.html');
   const hostJson = `${PROFILE}/NativeMessagingHosts/com.superficialcontrol.bridge.json`;
   try {
-    await within(5000, 'the panel to say the agent browser is connected', async () => /^Agent browser · (connected|in use by )/.test(await bridgeText(p)));
+    await within(5000, 'the panel to say the agent browser is connected', () => agentConnected(p));
     const kept = await p.evaluate(() => chrome.storage.local.get(['bridgeRole', 'bridgeCmd']));
     assert.equal(kept.bridgeRole, 'agent');
     assert.match(kept.bridgeCmd, /cli\.js browser$/);
@@ -117,14 +122,53 @@ test('a worker that restarts with no host to reach still knows it is the agent b
       const cdp = await ctx.newCDPSession(p);
       await cdp.send('ServiceWorker.enable');
       await cdp.send('ServiceWorker.stopAllWorkers');
-      await within(1000, 'the panel to notice', async () => /not connected/.test(await bridgeText(p)));
-      assert.equal(await bridgeText(p), 'Agent browser · not connected');   // the page has no snapshot, and still says which browser it is
+      await within(1000, 'the panel to notice', async () => !(await bridgeOn(p)));
+      assert.ok(await speaksOfAgent(p), 'the page has no snapshot, and still says which browser it is');
       const s = await until(10000, 'a new worker with no host', async () =>
         p.evaluate(() => chrome.runtime.sendMessage({ sc: 'bridge' })).then(v => v && !v.connected && v, () => null));
       assert.equal(s.role, 'agent');                      // read back from storage
       assert.match(s.cmd, /cli\.js browser$/);
-      assert.match(await p.locator('#connect').innerText(), /Agent browser not connected/);
+      assert.match(await p.locator('#connect').innerText(), /agent browser/i);
     } finally { fs.renameSync(`${hostJson}.off`, hostJson); }
-    await within(10000, 'the worker to find its host again', async () => !(await connectShown(p)) && /^Agent browser · (connected|in use by )/.test(await bridgeText(p)));
+    await within(10000, 'the worker to find its host again', async () => !(await connectShown(p)) && await agentConnected(p));
   } finally { await p.close(); }
+});
+
+// The role is kept in storage, so a welcome page opened later knows which browser it is in before any status arrives. The intro that is not for
+// this browser is never shown, not even for a frame: neither intro's `hidden` is ever lifted but the right one's.
+test('the welcome page shows the agent intro without ever showing the setup one', async () => {
+  const p = await ctx.newPage();
+  try {
+    await p.addInitScript(() => {
+      window.__intros = [];
+      new MutationObserver(ms => { for (const m of ms) window.__intros.push(`${m.target.id}:${m.target.hidden}`); })
+        .observe(document, { subtree: true, attributes: true, attributeFilter: ['hidden'] });
+    });
+    await p.goto(`chrome-extension://${EXT_ID}/welcome.html`);
+    await p.locator('#agentIntro').waitFor({ state: 'visible', timeout: 5000 });
+    await p.locator('#agentStatus.on').waitFor({ state: 'visible', timeout: 5000 });       // statuses have come in, and none of them changed the intro
+    assert.deepEqual(await p.evaluate(() => window.__intros), ['agentIntro:false']);
+    assert.equal(await p.locator('#mainIntro').isVisible(), false);
+  } finally { await p.close(); }
+});
+
+// The worker reads the role it kept (bridgeRole, bridgeCmd) before it answers any status. A read that fails must leave the role unknown, not make every
+// status fail. Here the worker of a copy of the extension has that read fail, in a browser of its own on a throwaway profile (the user's own Chrome kind).
+test('a worker whose read of the kept role fails still answers the status', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sc-role-ext-'));
+  fs.cpSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'extension'), dir, { recursive: true });
+  const worker = path.join(dir, 'sw.js');
+  fs.writeFileSync(worker, `{ const get = chrome.storage.local.get.bind(chrome.storage.local);
+  chrome.storage.local.get = k => Array.isArray(k) && k.includes('bridgeRole') ? Promise.reject(new Error('storage is down')) : get(k); }\n${fs.readFileSync(worker, 'utf8')}`);
+  const second = await launch({ profile: '.profiles/agent-role-storage', ext: dir });
+  try {
+    const p = await second.ctx.newPage();
+    await p.goto(`chrome-extension://${EXT_ID}/welcome.html`);
+    const answer = () => p.evaluate(() => Promise.race([chrome.runtime.sendMessage({ sc: 'bridge' }), new Promise(r => setTimeout(() => r(null), 1500))])).catch(() => null);
+    const s = await until(8000, 'the worker to answer the status', async () => { const v = await answer(); return Array.isArray(v?.sessions) && v; });
+    assert.notEqual(s.role, 'agent', 'nothing was read, so nothing says this is the agent browser');
+  } finally {
+    await second.ctx.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });

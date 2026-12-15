@@ -781,27 +781,27 @@
       .on .pill{opacity:1;transform:translateX(-50%)}
       .dot{width:8px;height:8px;border-radius:50%;background:var(--c);flex:none}
       .ask{position:fixed;bottom:56px;right:16px;width:min(360px,calc(100vw - 32px));pointer-events:auto;overflow:hidden;
-        background:var(--surface);color:var(--text);border:1px solid var(--border);border-radius:12px;padding:16px 16px 16px 20px;
+        background:var(--surface);color:var(--text);border:1px solid var(--border);border-radius:12px;padding:16px;
         font:13px/1.5 var(--sans);box-shadow:var(--shadow);display:none}
-      .ask::before{content:"";position:absolute;left:0;top:0;bottom:0;width:3px;background:var(--c)}
       .ask.on{display:block;animation:pop .2s var(--ease)}
       @keyframes pop{from{transform:translateY(8px);opacity:0}}
+      .ask .head{display:flex;align-items:center;gap:8px}
       .ask .who{font:600 15px/1.3 var(--sans)}
-      .ask .why{margin:4px 0 12px;color:var(--text-secondary)}
+      .ask .why{margin:4px 0 12px 16px;color:var(--text-secondary)}
       .ask .row{display:flex;gap:8px;justify-content:flex-end}
       .ask button{font:500 13px/1.2 var(--sans);border-radius:8px;padding:8px 12px;cursor:pointer;border:1px solid var(--border-strong);background:var(--bg);color:var(--text);
-        transition:background-color .15s var(--ease),transform .15s var(--ease)}
+        transition:background-color .15s var(--ease),transform .12s var(--ease)}
       .ask button:hover{background:var(--raised)}
-      .ask button:active{transform:scale(.98)}
+      .ask button:active{transform:scale(.97)}
       .ask button:focus-visible{outline:2px solid color-mix(in srgb,var(--text) 35%,transparent);outline-offset:2px}
       .ask button.go{background:var(--btn-bg);border-color:var(--btn-bg);color:var(--btn-fg);font-weight:600}
       .ask button.go:hover{background:color-mix(in srgb,var(--btn-bg) 85%,var(--btn-fg))}
-      @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}.rip{display:none}}
+      @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}.rip{display:none}.ask button:active{transform:none}}
     </style>
     <div class="root"><div class="ring"></div><div class="edge"></div><div class="hl"></div>
       <div class="cur"><svg width="22" height="24" viewBox="0 0 22 24"><path d="M2 2l7.5 19 2.6-7.9L20 10.6z" fill="var(--c)" stroke="#fff" stroke-width="1.5" stroke-linejoin="round"/></svg><div class="tag"></div></div>
       <div class="pill"><span class="dot"></span><span class="txt"></span></div>
-      <div class="ask" role="dialog"><div class="who"></div><div class="why"></div>
+      <div class="ask" role="dialog"><div class="head"><span class="dot"></span><div class="who"></div></div><div class="why"></div>
         <div class="row"><button class="no">I won't</button><button class="go">Done, continue</button></div></div></div>`;
     document.documentElement.appendChild(overlayHost);
     const q = s => sh.querySelector(s);

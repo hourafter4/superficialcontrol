@@ -1,15 +1,21 @@
-import { REPO, SETUP, HARNESSES, copyOnClick, watchBridge } from './onboard.js';
+import { REPO, SETUP, HARNESSES, copyOnClick, setCommand, watchBridge } from './onboard.js';
 
-document.getElementById('cmd').textContent = SETUP;
+setCommand(document.getElementById('cmd'), SETUP);
 document.getElementById('harnesses').textContent = HARNESSES;
 document.getElementById('repo').href = REPO;
 document.getElementById('privacy').href = `${REPO}/blob/main/PRIVACY.md`;
 copyOnClick(document.getElementById('copy'), SETUP);
 const connected = s => s.agents.length ? `Connected. In use by ${s.agents.join(', ')}.` : 'Connected. Your agents can use this browser now.';
+
+// Both intros start hidden. The role this browser was last told it has (kept in storage by the service worker) decides at once; with none kept,
+// the first status does, and no word on it means the user's own Chrome. Written only when it changes, so the intro that is not shown is never shown.
+const mainIntro = document.getElementById('mainIntro'), agentIntro = document.getElementById('agentIntro');
+const hide = (node, v) => { if (node.hidden !== v) node.hidden = v; };
+const showIntro = agent => { hide(mainIntro, agent); hide(agentIntro, !agent); };
+chrome.storage.local.get('bridgeRole').then(k => { if (k.bridgeRole && mainIntro.hidden && agentIntro.hidden) showIntro(k.bridgeRole === 'agent'); });
+
 watchBridge(s => {
-  const agent = s.role === 'agent';          // the agent browser has steps of its own; the user's own Chrome, or no word yet, gets the setup ones
-  document.getElementById('mainIntro').hidden = agent;
-  document.getElementById('agentIntro').hidden = !agent;
+  showIntro(s.role === 'agent');             // the agent browser has steps of its own; the user's own Chrome, or no word yet, gets the setup ones
   document.getElementById('status').classList.toggle('on', s.connected);
   document.getElementById('statusText').textContent = !s.connected
     ? 'Waiting for the bridge… this turns green when setup is done.' : connected(s);

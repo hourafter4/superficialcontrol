@@ -143,6 +143,8 @@ describe('the panel against the current service worker', () => {
   test('the welcome page follows the bridge through the same port', async () => {
     const text = () => spy.evaluate(() => document.getElementById('statusText').textContent);
     await within(1000, 'the welcome page to show the agent', async () => /^Connected\. In use by Claude Code/.test(await text()));
+    assert.equal(await spy.locator('#mainIntro').isVisible(), true, 'the user\'s own Chrome gets the setup steps');
+    assert.equal(await spy.locator('#agentIntro').isVisible(), false);
   });
 
   test('the {sc:"bridge"} message still answers, with what the port pushes', async () => {
@@ -163,6 +165,9 @@ describe('the panel against the current service worker', () => {
   test('request_user shows as Waiting for you at once, and clears at once when answered', async () => {
     const pending = A.call('request_user', { reason: 'Sign in to the test site', timeout_s: 20 });
     await within(500, 'Waiting for you on the card', async () => (await state('Claude Code')) === 'waiting');
+    const c = await look(panel, 'Claude Code');
+    assert.equal(c.activity, 'Sign in to the test site', 'the activity line gives the reason alone');
+    assert.equal(c.text.match(/Waiting for you/g)?.length, 1, 'and "Waiting for you" is said once, by the badge');
     await A.call('request_user', { user_done: true });
     await pending;
     await within(400, 'Idle on the card', async () => (await state('Claude Code')) === 'idle');
@@ -218,7 +223,8 @@ describe('the panel against the current service worker', () => {
     try {
       const prompt = ctx.waitForEvent('page', { predicate: p => p.url().includes('permission.html'), timeout: 10000 });
       const nav = D.call('navigate', { url: `${base}/form.html` }).then(() => null, e => e);
-      await within(500, 'Waiting for the prompt on the card', async () => /Waiting for you to allow/.test((await look(panel, 'Windsurf'))?.text));
+      await within(500, 'the prompt on the card', async () => { const c = await look(panel, 'Windsurf'); return c?.state === 'waiting' && /^Allow 127\.0\.0\.1:\d+$/.test(c.activity); });
+      assert.equal((await look(panel, 'Windsurf')).text.match(/Waiting for you/g)?.length, 1, '"Waiting for you" is said once, by the badge');
       const page = await prompt;
       await page.waitForSelector('#host:not(:empty)');
       await within(400, 'the way to the prompt', async () => /Answer the prompt/.test((await look(panel, 'Windsurf'))?.text));

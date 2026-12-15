@@ -10,6 +10,7 @@ process.env.SC_HOME = SC_HOME;
 const { launch, EXT_ID } = await import('./launch.js');
 const { serve } = await import('./server.js');
 const { mockLLM } = await import('./mockllm.js');
+const { SETUP } = await import('../extension/onboard.js');
 
 let ctx, sw, srv, base, llm;
 before(async () => {
@@ -29,6 +30,35 @@ test('panel agent fills and submits the form from a streamed command batch', asy
   assert.equal(await panel.locator('#settings').isVisible(), false, 'first run shows setup help, not key fields');
   assert.match(await panel.locator('#cmd').innerText(), /npm run setup/);
   assert.equal(await panel.locator('#agents').isVisible(), true, 'the panel opens on the Agents view');
+
+  // Connected, with no agent at work yet: the Agents view suggests what to ask, with the example the welcome page gives (one phrasing per intent), whole.
+  await panel.locator('#noSessions').waitFor({ state: 'visible', timeout: 10000 });
+  const welcome = await ctx.newPage();
+  await welcome.goto(`chrome-extension://${EXT_ID}/welcome.html`);
+  assert.equal(await panel.locator('#noSessions code').innerText(), await welcome.locator('#mainIntro .try code').textContent());
+  await welcome.close();
+
+  // The setup command (the first-run card, shown here over a connected browser) wraps at spaces and after a "/", never inside a word or a flag,
+  // and still reads and copies as the plain command.
+  await panel.setViewportSize({ width: 360, height: 720 });
+  const wrap = await panel.evaluate(() => {
+    const card = document.getElementById('connect'), cmd = document.getElementById('cmd'), chars = [];
+    card.hidden = false;
+    const walker = document.createTreeWalker(cmd, NodeFilter.SHOW_TEXT);
+    for (let n; (n = walker.nextNode());) for (let i = 0; i < n.length; i++) {
+      const r = document.createRange();
+      r.setStart(n, i); r.setEnd(n, i + 1);
+      chars.push({ ch: n.data[i], top: Math.round(r.getBoundingClientRect().top) });
+    }
+    const brokeAfter = chars.flatMap((c, i) => i && c.top > chars[i - 1].top ? [chars[i - 1].ch] : []);
+    const got = { text: cmd.textContent, shown: cmd.innerText, lines: brokeAfter.length + 1, brokeAfter: [...new Set(brokeAfter)] };
+    card.hidden = true;
+    return got;
+  });
+  assert.equal(wrap.text, SETUP);
+  assert.equal(wrap.shown, SETUP, 'no zero-width character in what is shown or copied');
+  assert.ok(wrap.lines >= 3, `the command wraps in a narrow panel (${wrap.lines} lines)`);
+  assert.deepEqual(wrap.brokeAfter.filter(ch => ch !== ' ' && ch !== '/'), [], 'a line breaks only after a space or a slash');
   await panel.click('#viewAsk');
   await panel.click('#addModel');
   await panel.fill('#baseUrl', llm.base);

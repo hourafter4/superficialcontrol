@@ -6,6 +6,21 @@ export const HARNESSES = 'Claude Code, Codex, Gemini CLI, OpenCode, omp, Cursor,
 export const bridgeStatus = () => new Promise(res =>
   chrome.runtime.sendMessage({ sc: 'bridge' }, v => { void chrome.runtime.lastError; res(v || { connected: false }); }));
 
+// Show a command in a box that wraps. A line may break at a space or after a "/" (a <wbr> node, not a character, so selecting or copying the command
+// still gives the plain text), which keeps paths in one piece; a flag such as --omit=dev is never split (it is a .nb span). The two slashes of
+// "https://" stay together. Written only when the text changed.
+export function setCommand(node, text) {
+  if (node.textContent === text) return;
+  const word = w => {
+    if (!w.startsWith('-')) return w.split(/(?<=\/)(?!\/)/).flatMap((part, i) => i ? [document.createElement('wbr'), part] : [part]);
+    const flag = document.createElement('span');
+    flag.className = 'nb';
+    flag.textContent = w;
+    return [flag];
+  };
+  node.replaceChildren(...text.split(/( +)/).flatMap(word));
+}
+
 export function copyOnClick(button, text) {      // text: what to copy, or a function that gives it when the button is clicked
   const was = button.textContent;          // read once: a second click during "Copied" must not restore "Copied"
   button.addEventListener('click', async () => {

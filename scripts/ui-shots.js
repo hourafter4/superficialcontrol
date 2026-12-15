@@ -213,7 +213,7 @@ async function agentBrowser() {
     await shoot(welcome, 'welcome-agent', { fullPage: true, ready: intro });
     await welcome.close();
 
-    await shootDisconnected(panel, 'panel-disconnected-agent', profile, 'Agent browser not connected');
+    await shootDisconnected(panel, 'panel-disconnected-agent', profile, 'Start the agent browser');
   } finally { await ctx.close().catch(() => {}); }
 }
 

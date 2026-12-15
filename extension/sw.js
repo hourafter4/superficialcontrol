@@ -570,11 +570,12 @@ let port = null;
 const bridge = { connected: false, error: null, role: null, cmd: null };
 // The host's hello says which browser this is, and it is kept in storage: a snapshot from a worker that has just started, or whose host
 // is away, still says so, and the pages keep their wording. Every snapshot waits for this read; a hello that came first is newer.
+// A read that fails leaves the role unknown (the user's own Chrome's wording) until a hello says otherwise: it must not fail the snapshots.
 const bridgeKept = chrome.storage.local.get(['bridgeRole', 'bridgeCmd']).then(k => {
   if (bridge.role) return;
   bridge.role = k.bridgeRole ?? null;
   bridge.cmd = k.bridgeCmd ?? null;
-});
+}).catch(() => {});
 function connect() {
   if (port) return;
   port = chrome.runtime.connectNative(HOST);

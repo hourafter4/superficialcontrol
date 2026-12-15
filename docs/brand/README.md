@@ -58,7 +58,7 @@ The light `--bad` is 4.47:1 on `--surface`, which is below 4.5, and `--ok` is 4.
 
 ## Agent colours
 
-Each harness session gets the next colour in `extension/sw.js` `COLORS`; the first is the default. They are used only for agent identity: the page ring, the cursor, the name pill, the element highlight and click ripple, the dot in the status pill, the ask card's edge, the tab group, the permission window's dot and the Agents card's dot. No red: red is the danger colour.
+Each harness session gets the next colour in `extension/sw.js` `COLORS`; the first is the default. They are used only for agent identity: the page ring, the cursor, the name pill, the element highlight and click ripple, the dot in the status pill, the dot on the ask card, the tab group, the permission window's dot and the Agents card's dot. No red: red is the danger colour.
 
 | # | Colour | Tab group | Ink | White on ink | Ring on a white page |
 | --- | --- | --- | --- | --- | --- |
@@ -81,13 +81,13 @@ Text on an agent colour (the name pill) uses its **ink**: the colour darkened to
 - Radius: 8 for buttons, inputs and selects; 12 for cards, panels, the ask card and the captures in store images; 999 for pills and badges; 50% for dots. 0 where an edge is flush. Nothing else.
 - Spacing: a 4 px base (gaps and padding in multiples of 4; `gap`, not stacked margins).
 - Elevation: one shadow, only for things that float (the ask card, the status pill, and the frames of store images): `0 1px 2px rgba(0,0,0,.12), 0 8px 24px rgba(0,0,0,.16)`. No coloured shadows, no glow.
-- Motion: transitions are 150 to 200 ms with `cubic-bezier(.23, 1, .32, 1)`. Nothing in the overlay loops: the ring does not breathe. Under `prefers-reduced-motion` the cursor jumps, the ripple is dropped and the panel's entrances, pulses and spinner stop.
+- Motion: transitions are 150 to 200 ms with `cubic-bezier(.23, 1, .32, 1)`; a pressed button scales to .97 in 120 ms. Nothing in the overlay loops: the ring does not breathe. Under `prefers-reduced-motion` the cursor jumps, the ripple is dropped and the panel's entrances, pulses and spinner stop.
 
 ### On-page overlay
 
 - Ring: a solid 2 px line in the agent's colour round the page. While the agent waits for the user it is 3 px with a soft inner edge (a 3 px band of the colour at 28%).
 - Cursor: a flat arrow in the agent's colour with a 1.5 px white outline. Name pill: the ink, white text, radius 999. Status pill: neutral dark `#18181b`, `#f4f4f5` text, the agent's dot.
-- Ask card: a neutral surface that follows `prefers-color-scheme`, radius 12, the one shadow, a 3 px left edge in the agent's colour. Title in sentence case ("Claude Code needs you"). The primary button ("Done, continue") is ink, the secondary ("I won't") neutral.
+- Ask card: a neutral surface that follows `prefers-color-scheme`, radius 12, the one shadow, an 8 px dot in the agent's colour before the title (no edge stripe). Title in sentence case ("Claude Code needs you"). The primary button ("Done, continue") is ink, the secondary ("I won't") neutral.
 
 ### Side panel
 

@@ -28,9 +28,10 @@ test('the Agents view lists a harness session with its tab, state and activity',
   await A.call('navigate', { url: `${base}/form.html` });
   await card().waitFor({ timeout: 5000 });
   await panel.locator('.sess .tab .title', { hasText: 'Signup form' }).waitFor({ timeout: 5000 });
+  await panel.locator('.sess.idle', { hasText: 'Claude Code' }).waitFor({ timeout: 5000 });       // the status after the call is pushed up to 100 ms after it returns
   assert.equal(await card().locator('.badge').innerText(), 'Idle');
   assert.match(await card().locator('.activity').innerText(), /Opening .*form\.html|Reading page/);
-  assert.match(await card().locator('.meta').innerText(), /\d+ s ago · \d+ actions/);
+  assert.match(await card().locator('.meta').innerText(), /^(just now|\d+ s ago) · \d+ actions$/);
   assert.equal(await panel.locator('#count').innerText(), '1');
 
   // Clicking the tab row brings that tab to the front.
@@ -54,7 +55,8 @@ test('a pending request_user shows as Waiting for you, with a button to the tab'
   await A.call('navigate', { url: `${base}/login.html` });
   const pending = A.call('request_user', { reason: 'Sign in to the test site', timeout_s: 20 });
   await panel.locator('.sess.waiting', { hasText: 'Claude Code' }).waitFor({ timeout: 5000 });
-  assert.match(await card().locator('.activity').innerText(), /Waiting for you: Sign in to the test site/);
+  assert.equal(await card().locator('.activity').innerText(), 'Sign in to the test site', 'the activity line gives the reason');
+  assert.equal(await card().locator('.badge').innerText(), 'Waiting for you', 'and the badge says who is waited for');
   assert.equal(await card().locator('button', { hasText: 'Go to tab' }).count(), 1);
   await A.call('request_user', { user_done: true });
   await pending;
@@ -115,4 +117,72 @@ test('a status request still answers when the agent\'s request_user ends while i
     await sw.evaluate(() => { if (globalThis.__tabsGet) chrome.tabs.get = globalThis.__tabsGet; });
     S.close();
   }
+});
+
+// The meta line ("just now · 3 actions") is shown whole. Beside Pause and Close tabs it shares their row; with Go to tab as well they leave it no
+// room, so it takes the line above them instead of being cut short.
+test('the meta line is never cut: beside two buttons when it fits, above three when it does not', async () => {
+  await panel.setViewportSize({ width: 360, height: 720 });
+  const S = new BrowserClient('Metter');
+  try {
+    await S.call('navigate', { url: `${base}/form.html?meta` });
+    const c = panel.locator('.sess', { hasText: 'Metter' });
+    await c.locator('button.pause').waitFor({ timeout: 5000 });
+    assert.match(await c.locator('.meta').innerText(), /^just now · \d+ actions?$/, 'an action from the last seconds is "just now"');
+    const layout = () => c.evaluate(card => {
+      const meta = card.querySelector('.meta'), m = meta.getBoundingClientRect(), range = document.createRange();
+      range.selectNodeContents(meta);
+      const text = range.getBoundingClientRect(), buttons = [...card.querySelectorAll('.row button')].map(b => b.getBoundingClientRect());
+      return { cut: getComputedStyle(meta).textOverflow !== 'clip' || getComputedStyle(meta).overflow !== 'visible' || text.right > m.right + 0.5 || meta.scrollWidth > meta.clientWidth,
+        buttons: buttons.length, above: buttons.every(b => m.bottom <= b.top + 0.5), beside: buttons.every(b => m.top < b.bottom && b.top < m.bottom) };
+    });
+    assert.deepEqual(await layout(), { cut: false, buttons: 2, above: false, beside: true });
+
+    const pending = S.call('request_user', { reason: 'Sign in to the test site', timeout_s: 20 });
+    await c.locator('button', { hasText: 'Go to tab' }).waitFor({ timeout: 5000 });
+    assert.deepEqual(await layout(), { cut: false, buttons: 3, above: true, beside: false });
+    await S.call('request_user', { user_done: true });
+    await pending;
+  } finally { S.close(); }
+});
+
+// The page rewrites every [data-at] once a second, so the ages are checked on elements of the test's own.
+test('ages read "just now" first, then seconds, minutes and hours', async () => {
+  await panel.bringToFront();
+  const ages = await panel.evaluate(async () => {
+    const spans = [3, 20, 5 * 60, 3 * 3600].map(s => { const e = document.createElement('span'); e.dataset.at = String(Date.now() - s * 1000); document.body.append(e); return e; });
+    for (let i = 0; i < 60 && spans.some(e => !e.textContent); i++) await new Promise(r => setTimeout(r, 50));
+    const got = spans.map(e => e.textContent);
+    for (const e of spans) e.remove();
+    return got;
+  });
+  assert.equal(ages[0], 'just now');
+  assert.match(ages[1], /^2\d s ago$/);
+  assert.equal(ages[2], '5 min ago');
+  assert.equal(ages[3], '3 h ago');
+});
+
+// A press shows at once: .97 in 100 to 150 ms on the strong ease-out, back on release. The mouse goes down on the button and is let go elsewhere, so no click is made.
+test('a pressed button scales to .97 within 100 to 150 ms, and is back to size on release', async () => {
+  const S = new BrowserClient('Presser');
+  const until = async (fn, what) => { for (let i = 0; i < 100; i++) { if (await fn()) return; await new Promise(r => setTimeout(r, 50)); } throw new Error(`timed out waiting for ${what}`); };
+  try {
+    await S.call('navigate', { url: `${base}/form.html?press` });
+    const pause = panel.locator('.sess', { hasText: 'Presser' }).locator('button.pause');
+    await pause.waitFor({ timeout: 5000 });
+    await panel.bringToFront();
+    const look = () => pause.evaluate(b => {
+      const cs = getComputedStyle(b), i = cs.transitionProperty.split(', ').indexOf('transform');
+      return { transform: cs.transform, ms: parseFloat(cs.transitionDuration.split(', ')[i]) * 1000, ease: cs.transitionTimingFunction.includes('cubic-bezier(0.23, 1, 0.32, 1)') };
+    });
+    await pause.hover();
+    await panel.mouse.down();
+    try {
+      await until(async () => (await look()).transform === 'matrix(0.97, 0, 0, 0.97, 0, 0)', 'the pressed button to scale to .97');
+      const { ms, ease } = await look();
+      assert.ok(ms >= 100 && ms <= 150, `the press takes ${ms} ms`);
+      assert.ok(ease, 'on the strong ease-out');
+    } finally { await panel.mouse.move(2, 2); await panel.mouse.up(); }
+    await until(async () => (await look()).transform === 'none', 'the released button to be back to size');
+  } finally { S.close(); }
 });

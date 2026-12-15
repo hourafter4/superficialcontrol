@@ -1,5 +1,5 @@
 import { runAgent, observePage, describe, refNames } from './agent.js';
-import { REPO, SETUP, bridgeStatus, copyOnClick, watchBridge } from './onboard.js';
+import { REPO, SETUP, bridgeStatus, copyOnClick, setCommand, watchBridge } from './onboard.js';
 
 const $ = id => document.getElementById(id);
 const FIELDS = ['provider', 'baseUrl', 'apiKey', 'model'];
@@ -53,7 +53,7 @@ function renderHere() {
   $('hereLead').textContent = cfg.model ? 'Tell the agent what to do on the current tab.' : 'Use the agent here';
   $('hereSub').hidden = !!cfg.model;
 }
-$('cmd').textContent = SETUP;
+setCommand($('cmd'), SETUP);
 $('repo').href = REPO;
 copyOnClick($('copy'), () => $('cmd').textContent);     // what the card shows: the setup command, or in the agent browser the one that opens it
 $('guide').onclick = e => { e.preventDefault(); chrome.tabs.create({ url: 'welcome.html' }); };
@@ -67,7 +67,10 @@ $('addModel').onclick = () => { $('settings').hidden = false; $('baseUrl').focus
 const STATE = { working: 'Working', waiting: 'Waiting for you', paused: 'Paused', idle: 'Idle' };
 const VIA = { mcp: 'MCP', cli: 'CLI' };
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
-const ago = t => { const s = Math.max(0, Math.round((Date.now() - t) / 1000)); return s < 60 ? `${s} s ago` : s < 3600 ? `${Math.floor(s / 60)} min ago` : `${Math.floor(s / 3600)} h ago`; };
+const ago = t => { const s = Math.max(0, Math.round((Date.now() - t) / 1000)); return s < 10 ? 'just now' : s < 60 ? `${s} s ago` : s < 3600 ? `${Math.floor(s / 60)} min ago` : `${Math.floor(s / 3600)} h ago`; };
+// A waiting card says why on its activity line and "Waiting for you" on its badge, once each. The service worker words the activity as a sentence
+// ("Waiting for you: <reason>", "Waiting for you to allow <site>"), so for display the lead-in goes and what is left starts with a capital.
+const reasonOf = a => a.replace(/^Waiting for you: /, '').replace(/^Waiting for you to (.)/, (_, c) => c.toUpperCase());
 const hostOf = url => { try { return new URL(url).host || url; } catch { return url || ''; } };
 const focusTab = (id, windowId) => { chrome.tabs.update(id, { active: true }); chrome.windows.update(windowId, { focused: true }); };
 
@@ -172,7 +175,7 @@ function newCard(id) {
     id, rows: new Map(), refocus: false, count: document.createTextNode(''),
     el: el('article'), head: el('div', 'head'), dot: el('span', 'dot'), name: el('span', 'name'), badge: el('span', 'badge'),
     task: el('span', 'task'), who: el('span', 'who'), model: el('span', 'model'), from: el('span', 'from'),
-    activity: el('p', 'activity'), err: el('p', 'err'), row: el('div', 'row'), meta: el('span', 'meta'), ago: el('span'),
+    activity: el('p', 'activity'), err: el('p', 'err'), row: el('div', 'row'), meta: el('span', 'meta'), ago: el('span'), btns: el('div', 'btns'),
     go: el('button', 'primary'), pause: el('button', 'pause'), close: el('button', 'close'), tabs: el('ul', 'tabs'), more: el('button', 'link more'),
   };
   c.go.onclick = () => c.s.waitTab != null
@@ -199,7 +202,7 @@ function patchCard(c, s) {
   }
   placeNodes(c.who, [s.model && c.model, c.from]);
   placeNodes(c.head, [c.dot, c.name, c.badge, !s.panel && s.task && c.task, !s.panel && c.who]);
-  patchText(c.activity, s.activity || '');
+  patchText(c.activity, s.state === 'waiting' ? reasonOf(s.activity || '') : s.activity || '');
   patchText(c.err, s.error || '');
   if (s.activityAt) { patchAttr(c.ago, 'data-at', String(s.activityAt)); patchText(c.ago, ago(s.activityAt)); }
   patchText(c.count, `${s.activityAt ? ' · ' : ''}${s.actions} action${s.actions === 1 ? '' : 's'}`);
@@ -208,7 +211,8 @@ function patchCard(c, s) {
   patchPause(c, s);
   patchText(c.close, 'Close tabs');
   patchAttr(c.close, 'title', 'Close the tabs this agent opened. Any you have been to stay, out of its group.');
-  placeNodes(c.row, [c.meta, (s.waitTab != null || s.permWindow != null) && c.go, c.pause, !s.panel && s.tabs.length > 0 && c.close]);
+  placeNodes(c.btns, [(s.waitTab != null || s.permWindow != null) && c.go, c.pause, !s.panel && s.tabs.length > 0 && c.close]);
+  placeNodes(c.row, [c.meta, c.btns]);
   patchTabs(c, s);
   placeNodes(c.el, [c.head, s.activity && c.activity, s.error && c.err, c.row, c.tabs, s.tabs.length > TABS_SHOWN && c.more]);
 }
@@ -226,7 +230,7 @@ new MutationObserver(syncNeedDot).observe($('viewAsk'), { attributes: true, attr
 // In the agent browser (s.role) the status line and the connect card speak of it, and the card shows the command that opens it. In the user's
 // own Chrome, or while no host has said which it is, they are as the page has them: coding agents and the setup command.
 const mainConnect = { lead: $('connectLead').textContent, sub: $('connectSub').textContent };
-const agentConnect = { lead: 'Agent browser not connected', sub: 'Run this in a terminal:' };
+const agentConnect = { lead: 'Start the agent browser', sub: 'Run this in a terminal:' };      // the status line above already says it is not connected
 
 function renderAgents(s) {
   const list = s.sessions || [];
@@ -237,7 +241,7 @@ function renderAgents(s) {
   patchHidden($('connect'), !!s.connected);
   patchText($('connectLead'), (agent ? agentConnect : mainConnect).lead);
   patchText($('connectSub'), (agent ? agentConnect : mainConnect).sub);
-  patchText($('cmd'), agent ? s.cmd || 'sc browser' : SETUP);
+  setCommand($('cmd'), agent ? s.cmd || 'sc browser' : SETUP);
   patchText($('count'), String(list.length || ''));
   const ids = new Set(list.map(x => x.id));
   for (const id of [...agentCards.keys()]) if (!ids.has(id)) { agentCards.delete(id); clearTimeout(pausePending.get(id)?.timer); pausePending.delete(id); }
