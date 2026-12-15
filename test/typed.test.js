@@ -53,20 +53,29 @@ test('a click on it, and a triple click that selects what it has before text is 
   assert.match(await tree(), /^textbox .*\[ref_\d+\] value="7"/m);
 });
 
-test('text that went nowhere is said so, and the call fails: a box nothing can reach, and one that puts its own value back', async () => {
+test('text that went nowhere is said so, and the call fails: a box nothing can reach, and a read-only one', async () => {
   const at = await load();
-  const blocked = at(/^textbox "Blocked"/), rejects = at(/^textbox "Rejects"/);
+  const blocked = at(/^textbox "Blocked"/);
   assert.equal(await fails(A.call('computer', { action: 'type', ref: blocked, text: 'y', clear: true })),
     'Typed 1 chars, but textbox "Blocked" still shows "x": the text did not go in. Something may be on top of it, or the page refuses it; form_input sets it directly.');
-  assert.equal(await fails(A.call('computer', { action: 'type', ref: rejects, text: 'new' })),
-    'Typed 3 chars, but textbox "Rejects" still shows "old": the text did not go in. Something may be on top of it, or the page refuses it; form_input sets it directly.');
   assert.equal(text(await A.call('form_input', { ref: blocked, value: 'y' })), 'textbox "Blocked": value set', 'what the message says to do works');
+  const nav = text(await A.call('navigate', { url: `${base}/consume.html` }));
+  assert.equal(await fails(A.call('computer', { action: 'type', ref: ref(nav, /^textbox "Read only"/), text: 'y' })),
+    'Typed 1 chars, but textbox "Read only" still shows "fixed": the text did not go in. It is read-only: use the page\'s own control.');
+});
+
+test('text that went in and is not what the box shows is said, with what the box shows, and is not a failure: a page that puts its own value back, a password', async () => {
+  const at = await load();
+  assert.equal(text(await A.call('computer', { action: 'type', ref: at(/^textbox "Rejects"/), text: 'new' })), 'Typed 3 chars; textbox "Rejects" shows "old" now.');
+  const said = text(await A.call('computer', { action: 'type', ref: at(/^textbox "Secret"/), text: 'x' }));
+  assert.equal(said, 'Typed 1 chars; the value of textbox "Secret" is not what was typed (it is not said).');
+  assert.doesNotMatch(said, /s3cret/);
 });
 
 test('a password is never said, only that it did not change', async () => {
   const at = await load();
-  const said = await fails(A.call('computer', { action: 'type', ref: at(/^textbox "Secret"/), text: 'x' }));
-  assert.equal(said, 'Typed 1 chars, but the value of textbox "Secret" did not change: the text did not go in. Something may be on top of it, or the page refuses it; form_input sets it directly.');
+  const said = await fails(A.call('computer', { action: 'type', ref: at(/^textbox "Blocked secret"/), text: 'x' }));
+  assert.equal(said, 'Typed 1 chars, but the value of textbox "Blocked secret" did not change: the text did not go in. Something may be on top of it, or the page refuses it; form_input sets it directly.');
   assert.doesNotMatch(said, /s3cret/);
 });
 
@@ -83,10 +92,35 @@ test('a plain field is as it was: typed, the reply is the same; and in a batch t
   assert.equal(text(await A.call('computer', { action: 'type', ref: at(/^textbox "Plain"/), text: 'hello', clear: true })), 'Typed 5 chars.');
   const out = text(await A.call('browser_batch', { actions: [
     { tool: 'computer', args: { action: 'type', ref: at(/^textbox "Plain"/), text: 'a', clear: true } },
-    { tool: 'computer', args: { action: 'type', ref: at(/^textbox "Rejects"/), text: 'b' } },
+    { tool: 'computer', args: { action: 'type', ref: at(/^textbox "Blocked"/), text: 'b' } },
     { tool: 'computer', args: { action: 'type', ref: at(/^textbox "Plain"/), text: 'c', clear: true } },
   ] }));
-  assert.match(out, /^1\. computer type: Typed 1 chars\.\n2\. computer type: FAILED Typed 1 chars, but textbox "Rejects" still shows "old": the text did not go in\./);
+  assert.match(out, /^1\. computer type: Typed 1 chars\.\n2\. computer type: FAILED Typed 1 chars, but textbox "Blocked" still shows "x": the text did not go in\./);
   assert.match(out, /\nStopped; 1 later action\(s\) not run\./);
   assert.match(await tree(), /^textbox "Plain" \[ref_\d+\] value="a"/m, 'the third was not typed');
+});
+
+// What a user would say of these: the tag went in. The box shows nothing because the widget took the text, and typing it again (or form_input) puts it there twice.
+test('a widget that takes the text and empties its box: the reply says the box is empty and what appeared on the page, and does not fail', async () => {
+  const nav = text(await A.call('navigate', { url: `${base}/consume.html` }));
+  const tags = await A.call('computer', { action: 'type', ref: ref(nav, /^textbox "Tags"/), text: 'foo,' });
+  assert.equal(text(tags), 'Typed 4 chars; textbox "Tags" shows "" now; new on the page: "foo".');
+  const editor = text(await A.call('computer', { action: 'type', ref: ref(nav, /^textbox "Editor input"/), text: 'hello there' }));
+  assert.equal(editor, 'Typed 11 chars; textbox "Editor input" shows "" now; new on the page: "hello there".');
+  assert.match(await pageText(), /\nfoo\n.*\nhello there\n/);
+});
+
+test('a box that keeps only part of what was typed says what it shows', async () => {
+  const nav = text(await A.call('navigate', { url: `${base}/consume.html` }));
+  assert.equal(text(await A.call('computer', { action: 'type', ref: ref(nav, /^textbox "Digits"/), text: 'abc123' })), 'Typed 6 chars; textbox "Digits" shows "123" now.');
+  assert.equal(text(await A.call('computer', { action: 'type', ref: ref(nav, /^textbox "Digits"/), text: '45', clear: true })), 'Typed 2 chars.', 'what it keeps whole: nothing to add');
+});
+
+test('typing into a box in a closed shadow root, with no ref, goes in and does not claim that no field has the focus', async () => {
+  await A.call('navigate', { url: `${base}/consume.html` });
+  const page = ctx.pages().find(p => p.url().includes('consume.html'));
+  const at = await page.evaluate(() => { const b = document.getElementById('xc').getBoundingClientRect(); return [Math.round(b.x + b.width / 2), Math.round(b.y + b.height / 2)]; });
+  await A.call('computer', { action: 'left_click', coordinate: at });
+  assert.equal(text(await A.call('computer', { action: 'type', text: 'hi there' })), 'Typed 8 chars.');
+  assert.equal(await page.evaluate(() => window.__peek()), 'hi there');
 });

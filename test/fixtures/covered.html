@@ -12,6 +12,7 @@
 <!-- takes the click and the text, and puts its own value back -->
 <p><label>Rejects <input id="rejects" value="old" oninput="this.value='old'"></label></p>
 <p><label>Secret <input id="secret" type="password" value="s3cret" oninput="this.value='s3cret'"></label></p>
+<p><span class="over"><input id="blockedpw" type="password" aria-label="Blocked secret" value="s3cret"><i></i></span></p>
 <p><label>Plain <input id="plain"></label></p>
 <pre id="log"></pre>
 <script>for (const id of ['years', 'months', 'plain']) document.getElementById(id).addEventListener('focus', () => { log.textContent += id + ' focused\n'; });</script>

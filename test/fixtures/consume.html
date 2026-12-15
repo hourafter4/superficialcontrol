@@ -1,0 +1,18 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Consume</title>
+<style>body{font:16px system-ui;margin:20px}label{display:block;margin:8px 0}</style></head><body>
+<h1>Consume</h1>
+<!-- Widgets that take what is typed and show it somewhere else: a tag box (a chip, and its box emptied), an editor that reads a hidden textarea and empties it, a box that keeps
+     the digits; a read-only box; and a box in a closed shadow root. -->
+<label>Tags <input id="tags" oninput="if(this.value.endsWith(',')){const s=document.createElement('span');s.textContent=this.value.slice(0,-1)+' ';chips.append(s);this.value='';}"></label>
+<div id="chips"></div>
+<label>Editor input <textarea id="ta" rows="2" oninput="out.textContent+=this.value;this.value=''"></textarea></label>
+<pre id="out"></pre>
+<label>Digits <input id="digits" oninput="this.value=this.value.replace(/\D/g,'')"></label>
+<label>Read only <input id="ro" value="fixed" readonly></label>
+<p><x-closed id="xc"></x-closed></p>
+<script>
+customElements.define('x-closed', class extends HTMLElement {
+  constructor() { super(); const r = this.attachShadow({ mode: 'closed' }); r.innerHTML = '<input style="width:220px;height:30px" aria-label="Closed box">'; window.__peek = () => r.querySelector('input').value; }
+});
+</script>
+</body></html>

@@ -1106,34 +1106,70 @@
   }
 
   // ---------- type ----------
-  // What `type` has to know to say whether the text went in: what the field had before (null for what is not a field: a widget made of divs is its own business), what has
-  // the focus, and, once the text is typed, whether the field has it now.
+  // What `type` has to say about the text it typed. Not by what the field holds afterwards: a tag box turns "foo," into a chip and empties its input, an editor with a hidden
+  // textarea empties it after reading it, and the text is where the widget took it. By what reached the field: whether it had the focus when the typing began, and whether it
+  // was given input (watch, once the click is made; landed, once the text is typed). Only a field that had neither did not get the text. A field that got it and shows something
+  // else says what it shows, and what appeared elsewhere on the page. A password's value is never said.
   const editable = e => !!e && ((e.tagName === 'INPUT' && !['checkbox', 'radio', 'file', 'button', 'submit', 'reset', 'image', 'range', 'color'].includes(e.type)) || e.tagName === 'TEXTAREA' || e.isContentEditable);
-  const fieldText = ref => { const e = el(ref); return editable(e) ? (e.isContentEditable ? e.innerText : e.value) : null; };
-  // The element that has the focus, through open shadow roots and frames of the same origin; undefined when it cannot be told (a frame of another site).
+  // The element that has the focus, through shadow roots (a closed one too: an extension may open it) and frames of the same origin; undefined when it cannot be told (a frame
+  // of another site).
   function focused() {
     let a = document.activeElement;
     for (let i = 0; a && i < 5; i++) {
-      if (a.shadowRoot?.activeElement) a = a.shadowRoot.activeElement;
+      const root = a.shadowRoot || (typeof chrome !== 'undefined' && chrome.dom?.openOrClosedShadowRoot?.(a));
+      if (root?.activeElement) a = root.activeElement;
       else if (a.tagName === 'IFRAME') { try { if (!a.contentDocument) return undefined; a = a.contentDocument.activeElement; } catch { return undefined; } } else break;
     }
     return a;
   }
-  // '' if the text went in (or nothing can be said), else why it did not, for the agent. `ref` the field it was typed into, else whatever had the focus. A page that puts
-  // its own value back a moment later is given that moment. A password's value is not said.
-  async function took(ref, before, typed) {
-    if (ref) {
-      let e; try { e = el(ref); } catch { return ''; }
-      if (before == null || !editable(e)) return '';
-      const now = () => e.isContentEditable ? e.innerText : e.value, went = () => now() !== before || fold(now()).includes(fold(typed));
-      if (went()) return '';
-      await new Promise(r => setTimeout(r, 120));
-      if (went()) return '';
-      const r = role(e), who = `${r} ${JSON.stringify(name(e, r))}`;
-      return `${e.type === 'password' ? `the value of ${who} did not change` : `${who} still shows ${JSON.stringify(clip(now(), 40))}`}: the text did not go in. Something may be on top of it, or the page refuses it; form_input sets it directly.`;
+  let typing = null;
+  // Begin to watch the field the text is to be typed into: the ref, else what has the focus. False when there is nothing to judge (not a field: a widget made of divs is its own
+  // business; a ref that is gone; a frame of another site).
+  function watch(ref) {
+    typing?.stop();
+    typing = null;
+    let e;
+    try { e = ref ? el(ref) : focused(); } catch { return false; }
+    if (!e || (ref && !editable(e))) return false;
+    const t = typing = { e, ref: !!ref, got: false, focus: ref ? focused() === e : true, added: [] };
+    const hear = () => { t.got = true; };
+    const watcher = new MutationObserver(records => {
+      for (const r of records) {
+        if (ours(r)) continue;
+        for (const n of r.addedNodes) {
+          const text = clip(n.textContent, 40);
+          if (!text || e.contains(n) || n.contains(e)) continue;
+          const at = t.added.findIndex(a => text.includes(a));       // (a page that writes all it has so far each time says the last, not each)
+          if (at >= 0) t.added[at] = text; else if (!t.added.includes(text) && t.added.length < 3) t.added.push(text);
+        }
+      }
+    });
+    for (const type of ['beforeinput', 'input']) e.addEventListener(type, hear, true);
+    watcher.observe(document, { childList: true, subtree: true });
+    t.stop = () => { for (const type of ['beforeinput', 'input']) e.removeEventListener(type, hear, true); watcher.disconnect(); };
+    return true;
+  }
+  // { lost } if the text did not go in, with why; { note } if the field got it and shows something else; {} if all is as it should be.
+  async function landed(typed) {
+    const t = typing;
+    typing = null;
+    if (!t) return {};
+    const { e } = t, now = () => editable(e) ? (e.isContentEditable ? e.innerText : e.value) : null, has = () => now() != null && fold(now()).includes(fold(typed));
+    if (!editable(e)) {          // (no ref, and what has the focus is not a field: text is inserted into fields only)
+      t.stop();
+      return t.got ? {} : { lost: 'no field has the focus: the text went nowhere. Click a field first, or give type its ref.' };
     }
-    const f = focused();
-    return f === undefined || editable(f) ? '' : 'no field has the focus: the text went nowhere. Click a field first, or give type its ref.';
+    if (t.got && !has()) await new Promise(r => setTimeout(r, 120));          // (a page that empties the box, or puts its own value back, a moment later)
+    t.stop();
+    const r = role(e), who = `${r} ${JSON.stringify(name(e, r))}`;
+    if (has()) return {};
+    // (A read-only box is told the typing, and takes none of it.)
+    if (e.readOnly || (!t.got && !t.focus)) {
+      const still = e.type === 'password' ? `the value of ${who} did not change` : `${who} still shows ${JSON.stringify(clip(now(), 40))}`;
+      return { lost: `${still}: the text did not go in. ${e.readOnly ? 'It is read-only: use the page\'s own control.' : 'Something may be on top of it, or the page refuses it; form_input sets it directly.'}` };
+    }
+    const shows = e.type === 'password' ? `the value of ${who} is not what was typed (it is not said)` : `${who} shows ${JSON.stringify(clip(now(), 40))} now`;
+    return { note: `${shows}${t.added.length ? `; new on the page: ${t.added.map(a => JSON.stringify(a)).join(', ')}` : ''}` };
   }
 
   // ---------- expect ----------
@@ -1516,5 +1552,5 @@
   // and each lookup by coordinates is given the first number to use, from a range of its own (a number below the counter changes nothing).
   // `floors` says so: a script without it is seeded once by the service worker that injects it.
   const seed = n => { if (n > nextRef) nextRef = n; };
-  window.__sc = { readPage, find, expects, glance, fieldText, took, locate, setValue, choices, locked, view, pageText, overlay, seed, markFileInput, unmark, scrollAt, hit, seek, settled, floors: true };
+  window.__sc = { readPage, find, expects, glance, watch, landed, locate, setValue, choices, locked, view, pageText, overlay, seed, markFileInput, unmark, scrollAt, hit, seek, settled, floors: true };
 })();
