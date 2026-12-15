@@ -1342,6 +1342,10 @@
       .on.think .ring{opacity:.5;transition-delay:1s}
       .on.think .cur{opacity:.6;transition-delay:1s}
       .think .pill .dot{background:transparent;border-color:var(--c);transition-delay:1s}
+      /* A tab the agent used before and is not working in now keeps the outline only: the pill and the cursor are where it works (the Pause button goes with the pill). */
+      .on.aside .cur{opacity:0;transition-delay:0s}
+      .on.aside .pill{opacity:0;transform:translateX(-50%) translateY(8px)}
+      .on.aside .pz{pointer-events:none;visibility:hidden}
       .pz{pointer-events:none;visibility:hidden;flex:none;font:600 12px/1 var(--sans);color:#f4f4f5;background:rgba(255,255,255,.14);border:0;border-radius:999px;padding:4px 10px;margin:-4px -6px -4px 4px;cursor:pointer;
         transition:background-color .15s var(--ease),transform .15s var(--ease)}
       .on .pz{pointer-events:auto;visibility:inherit}   /* not "visible": the host is hidden while a screenshot is taken for the model */
@@ -1388,7 +1392,7 @@
       const r = e.currentTarget.getBoundingClientRect();
       return r.width <= 200 && r.height <= 60 && r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight;
     };
-    const close = () => { ui.ask.classList.remove('on', 'told'); ui.root.classList.remove('waiting'); overlay.rest(restIdle); };
+    const close = () => { ui.ask.classList.remove('on', 'told'); ui.root.classList.remove('waiting'); overlay.rest(restIdle, restHere); };
     for (const [cls, choice] of [['.ask-btns .go', 'done'], ['.ask-btns .no', 'declined']]) {
       q(cls).addEventListener('click', async e => {
         if (!real(e)) return;
@@ -1440,6 +1444,7 @@
   let idleTimer = 0;        // the agent's last call ended long ago (see rest): the pill, ring and cursor go
   let neutralTimer = 0;     // the agent's last call ended a second ago (see rest): the pill stops saying what it did
   let restIdle = 60000;     // the idle time rest() was last given: a card that goes away starts the same wait (rest refuses while it is up, and nothing else would)
+  let restHere = true;      // and whether it was told that the agent works in this tab
   const WAITS = 'Waiting for the agent';
 
   const overlay = {
@@ -1454,7 +1459,7 @@
       if (start) { pos.x = start.x; pos.y = start.y; u.cur.style.transform = `translate(${pos.x}px,${pos.y}px)`; }
       u.tag.textContent = label || 'Agent';
       u.root.classList.toggle('still', !!still);
-      u.root.classList.remove('think');
+      u.root.classList.remove('think', 'aside');
       u.root.classList.add('on');
     },
     hide(gone) {        // a paused agent's pill stays, with its Resume button, until the agent lets go of the tab (gone)
@@ -1462,18 +1467,20 @@
       if (gone) ui.paused = false;
       clearTimeout(idleTimer); clearTimeout(neutralTimer);
       pauseLabel();
-      ui.root.classList.remove('on', 'think'); ui.hl.style.opacity = 0;
+      ui.root.classList.remove('on', 'think', 'aside'); ui.hl.style.opacity = 0;
     },
     // A call of the agent has ended (on this tab or another of its session). Its next may be a minute off (a slow model thinks that long), and a pill that has gone
     // meanwhile reads as control lost: the pill, outline and cursor stay up, in a calm state (think), until `idle` ms pass without a call (the next call's show()
     // takes the timer down, and every call starts the time again), or the agent lets go of the tab (hide). Not under a card that waits for the user, nor over a
     // pause: they have their own.
+    // here: the agent's latest call was on this tab. In a tab it used before (not here) only the outline stays: the pill and the cursor are where it works now.
     // Says whether an overlay is up here (for the service worker to know which tabs to go on keeping up).
-    rest(idle) {
-      restIdle = idle;
+    rest(idle, here = true) {
+      restIdle = idle; restHere = here;
       const up = !!ui && ui.root.classList.contains('on');
       if (up && !ui.root.classList.contains('waiting') && !ui.paused) {
         ui.root.classList.add('think');
+        ui.root.classList.toggle('aside', !here);
         ui.hl.style.opacity = 0;              // it is not pointing at anything now (a hover or a drag leaves its box up)
         clearTimeout(idleTimer);
         idleTimer = setTimeout(() => overlay.hide(), idle);
@@ -1534,7 +1541,7 @@
       u.ask.querySelector('.why').textContent = why;
       u.ask.classList.add('on');
       clearTimeout(idleTimer);
-      u.root.classList.remove('think');
+      u.root.classList.remove('think', 'aside');
       u.root.classList.add('on', 'waiting');
       this.status(`Waiting for you: ${why}`);
     },
@@ -1542,12 +1549,12 @@
       const u = ensureOverlay();
       u.paused = !!on;
       clearTimeout(resumeTimer);
-      if (on) { clearTimeout(idleTimer); u.root.classList.remove('think'); u.root.classList.add('on'); }       // the pause is what the pill says now
+      if (on) { clearTimeout(idleTimer); u.root.classList.remove('think', 'aside'); u.root.classList.add('on'); }       // the pause is what the pill says now
       else resumeTimer = setTimeout(() => overlay.hide(), 3000);
       pauseLabel();
       this.status(on ? `${who} is paused` : `${who} can go on`);
     },
-    clearAsk() { if (ui) { ui.ask.classList.remove('on', 'told'); ui.root.classList.remove('waiting'); this.rest(restIdle); } },
+    clearAsk() { if (ui) { ui.ask.classList.remove('on', 'told'); ui.root.classList.remove('waiting'); this.rest(restIdle, restHere); } },
     pauseRect() {                // test hook: where the user would click to pause or resume, and whether the button is there to be clicked
       const pz = ensureOverlay().pz, b = pz.getBoundingClientRect(), c = getComputedStyle(pz);
       return { x: b.left + b.width / 2, y: b.top + b.height / 2, w: b.width, h: b.height, label: pz.textContent, on: ui.root.classList.contains('on'), visibility: c.visibility, pointerEvents: c.pointerEvents };

@@ -1,6 +1,6 @@
 // Service worker: sessions, tab ownership, and the two ways in —
 // the native bridge (external harnesses via MCP/CLI) and the side panel (built-in agent).
-import { tools, notes, note, call, ov, pageOpener, busy, keepUp, lights, ACTIONS, actionOf, urlOf, usage, bind, foreign, dialogOf, dialogLine, answers, release, drawing, stayed, DialogOpen, expectOf, expectProblem, beforehand, verify, verdict, EXPECT_MS } from './tools.js';
+import { tools, notes, note, call, ov, pageOpener, busy, keepUp, lights, pillTab, ACTIONS, actionOf, urlOf, usage, bind, foreign, dialogOf, dialogLine, answers, release, drawing, stayed, DialogOpen, expectOf, expectProblem, beforehand, verify, verdict, EXPECT_MS } from './tools.js';
 
 const HOST = 'com.superficialcontrol.bridge';
 const COLORS = [['#8958FE', 'purple'], ['#2F6FEB', 'blue'], ['#0D9488', 'cyan'], ['#D97706', 'yellow'], ['#DB2777', 'pink']];   // an agent's colour and the tab group colour that matches it
@@ -166,10 +166,14 @@ async function showAsk(tabId, a) {
   await ov(tabId, 'ask', [a.session.label, a.why, a.session.color], 1500);
 }
 
-// Pause or resume an agent: from its card in the side panel, or the Pause button on the page's status pill.
+// Pause or resume an agent: from its card in the side panel, or the Pause button on the page's status pill. The pill that says so is in the tab where the agent works (the
+// other tabs of the session keep only their outline); the Resume goes to the tabs that were told of the pause.
 function setPaused(s, on) {
   s.stopped = !!on;
-  for (const id of s.tabs) ov(id, 'paused', [s.stopped, s.label]).catch(() => {});
+  const front = pillTab(s), here = s.tabs.has(front) ? front : s.tabId, told = s.pausedIn ??= new Set();
+  if (on && s.tabs.has(here)) told.add(here);
+  for (const id of told) ov(id, 'paused', [s.stopped, s.label]);
+  if (!on) told.clear();
   pushStatus();
 }
 chrome.runtime.onMessage.addListener((msg, sender) => {

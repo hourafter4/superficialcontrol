@@ -9,6 +9,8 @@ const lastPos = new Map();    // tabId -> {x, y}   cursor position survives navi
 // out, the highest one given, and for each tab the numbers it has listed.
 const spaceOf = new Map();    // tabId -> its session's ref space
 const lit = new Map();        // tabId -> { session }: the session whose overlay an action put up in it (see keepUp); a new object each time it does
+const pillIn = new WeakMap();  // session -> the tab its latest call acted on (or its card for the user is in): the one tab of the session that has the pill and the cursor
+export const pillTab = session => pillIn.get(session);
 export const space = s => (s.refs ??= { next: 1, top: 0, listed: new Map() });
 export const bind = (tabId, s) => spaceOf.set(tabId, space(s));
 // Animation pace, set in the side panel: 'fast' (default: short glide, visuals don't hold up the action),
@@ -281,11 +283,15 @@ export async function ov(tabId, path, args = [], ms = 700) {
 }
 
 // The session's overlay is up in this tab (an action put it there, or a card for the user): the session keeps it up with its calls (see keepUp). A new object each time.
+// This tab is where the agent works now, so it has the pill and the cursor; the tab it worked in before goes on showing the outline only, as soon as the agent has left it.
 // Not for a session that has ended (a call that was still running when it did), nor for a tab that is no longer the session's: it is the user's now, and the
 // overlay would stay on it for the idle time. Says whether it was done.
 export function lights(session, tabId) {
   if (session.ended || !session.tabs.has(tabId)) return false;
+  const was = pillIn.get(session);
   lit.set(tabId, { session });
+  pillIn.set(session, tabId);
+  if (was !== tabId && lit.get(was)?.session === session) ov(was, 'rest', [idle, false]);
   return true;
 }
 
@@ -299,12 +305,14 @@ async function begin(tabId, session, status) {
 }
 // A call of a session, on whatever tab, whether it worked or not, is the agent at work (the service worker calls this when each call ends). In every tab of the
 // session that shows its overlay the page keeps it up, calm, and takes it down when no call comes for `idle` ms: so control looks continuous, tab by tab, from the
-// first call to the last. The page says whether an overlay is up in it (and it was not hidden meanwhile, nor the page left): a tab where it says none is is forgotten,
-// unless an action has shown one there since the question was asked (the answer is about the page as it was). No answer (a busy page, one that cannot be scripted)
-// says nothing about its overlay: the tab is asked again with the next call.
+// first call to the last. The pill and the cursor are in the tab the agent works in (pillIn); the others it used show the outline. The page says whether an overlay
+// is up in it (and it was not hidden meanwhile, nor the page left): a tab where it says none is is forgotten, unless an action has shown one there since the question
+// was asked (the answer is about the page as it was). No answer (a busy page, one that cannot be scripted) says nothing about its overlay: the tab is asked again
+// with the next call.
 export function keepUp(session) {
   if (session.ended) return;
-  for (const [id, was] of lit) if (was.session === session && session.tabs.has(id)) ov(id, 'rest', [idle]).then(up => { if (up === false && lit.get(id) === was) lit.delete(id); });
+  const here = pillIn.get(session);
+  for (const [id, was] of lit) if (was.session === session && session.tabs.has(id)) ov(id, 'rest', [idle, id === here]).then(up => { if (up === false && lit.get(id) === was) lit.delete(id); });
 }
 
 // Tabs whose last key press left the page where it was scrolled and the focus where it was. The service worker says that nothing changed if its listing agrees (see withPage).

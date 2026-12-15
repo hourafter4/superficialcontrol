@@ -2,7 +2,8 @@ import os from 'node:os';
 // A slow model thinks for 10-30 s between two calls. The pill, outline and cursor used to go 4 s after each action, so the user saw control lost
 // in the middle of a task. Now they stay up between calls, in a calm state (the dot a ring, the outline and cursor softer, the label saying that the pill waits
 // for the agent), and go only when no call of the session comes for a minute (shortened here: the worker takes `overlayIdle`, in ms, from storage), when the
-// agent lets go of the tab, or when the user pauses (the pause is what the pill says then). A call on any tab keeps the overlay up in all of the session's tabs.
+// agent lets go of the tab, or when the user pauses (the pause is what the pill says then). A call on any tab starts that minute again in all of the session's tabs that
+// show its overlay, but the pill and the cursor are in one of them only, the tab its latest call acted on: the others it used keep the outline.
 import { before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -54,8 +55,9 @@ async function look(page) {
       if (!root) continue;
       const css = (sel, prop) => getComputedStyle(sh.querySelector(sel))[prop];
       const pz = sh.querySelector('.pz').getBoundingClientRect();
-      return { classes: [...root.classList], pill: sh.querySelector('.txt').textContent, cursor: +css('.cur', 'opacity'), ring: +css('.ring', 'opacity'),
-        dot: css('.pill .dot', 'backgroundColor'), dotRing: { width: css('.pill .dot', 'borderTopWidth'), style: css('.pill .dot', 'borderTopStyle'), color: css('.pill .dot', 'borderTopColor') }, dotShadow: css('.pill .dot', 'boxShadow'), dotBox: [sh.querySelector('.pill .dot').offsetWidth, sh.querySelector('.pill .dot').offsetHeight], pause: { label: sh.querySelector('.pz').textContent, pointer: css('.pz', 'pointerEvents'), x: pz.left + pz.width / 2, y: pz.top + pz.height / 2 } };
+      return { classes: [...root.classList], pill: sh.querySelector('.txt').textContent, pillShown: +css('.pill', 'opacity'), cursor: +css('.cur', 'opacity'), ring: +css('.ring', 'opacity'),
+        outline: { width: css('.ring', 'borderTopWidth'), style: css('.ring', 'borderTopStyle'), color: css('.ring', 'borderTopColor') },
+        dot: css('.pill .dot', 'backgroundColor'), dotRing: { width: css('.pill .dot', 'borderTopWidth'), style: css('.pill .dot', 'borderTopStyle'), color: css('.pill .dot', 'borderTopColor') }, dotShadow: css('.pill .dot', 'boxShadow'), dotBox: [sh.querySelector('.pill .dot').offsetWidth, sh.querySelector('.pill .dot').offsetHeight], pause: { label: sh.querySelector('.pz').textContent, pointer: css('.pz', 'pointerEvents'), visibility: css('.pz', 'visibility'), x: pz.left + pz.width / 2, y: pz.top + pz.height / 2 } };
     }
   } }), id);
   return result;
@@ -87,6 +89,27 @@ const closeTabs = label => ext.evaluate(async label => {
   const status = await chrome.runtime.sendMessage({ sc: 'bridge' });
   return chrome.runtime.sendMessage({ sc: 'session-close', id: status.sessions.find(s => s.label === label)?.id });
 }, label);
+// The Pause button of the card of the agent named `label` in the side panel.
+const pauseOf = (label, pause) => ext.evaluate(async ({ label, pause }) => {
+  const status = await chrome.runtime.sendMessage({ sc: 'bridge' });
+  return chrome.runtime.sendMessage({ sc: 'session-pause', id: status.sessions.find(s => s.label === label)?.id, pause });
+}, { label, pause });
+// An agent with two tabs of its own (the second is not acted on yet), and the pages of them.
+async function twoTabs(name, first = 'form.html', second = 'list.html') {
+  const c = agent(name);
+  await c.call('navigate', { url: `${base}/${first}?${name}one` });
+  await c.call('tabs_create', { url: `${base}/${second}?${name}two` });
+  await until(() => pageOf(`${second}?${name}two`), 'the second tab to load');
+  const [one, two] = [`${first}?${name}one`, `${second}?${name}two`].map(pageOf);
+  return { c, one, two, ids: { one: await tabOf(one), two: await tabOf(two) } };
+}
+// What a tab of the agent shows once its calm state has settled (the outline and the cursor wait a second, then fade): the pill and the cursor, or the outline only.
+const calmAs = (page, front) => until(async () => {
+  const l = await look(page);
+  const ok = l && l.classes.includes('on') && l.classes.includes('think') && l.classes.includes('aside') === !front && l.ring > 0.3 && l.ring < 0.9
+    && (front ? l.pillShown === 1 && l.cursor > 0.3 && l.pill === WAITS : l.pillShown === 0 && l.cursor === 0);
+  return ok && l;
+}, `${page.url()} to show ${front ? 'the pill and the cursor' : 'only the outline'}`);
 
 test('the pill, outline and cursor stay up past the 4 s they used to go after, calm, the pill saying that it waits for the agent, and the Pause button can be pressed', async () => {
   await idle();
@@ -157,6 +180,71 @@ test('a call on any tab of the session starts the idle time again in every tab t
   assert.ok(Math.abs(gone.one - gone.two) < 800, 'together');
   const injected = await sw.evaluate(id => chrome.scripting.executeScript({ target: { tabId: id }, func: () => !!window.__sc }).then(r => r[0].result), ids.three);
   assert.equal(injected, false, 'the tab that never showed an overlay was not given a script to keep one up');
+});
+
+// The pill says where the agent is: the user looks for it to see which tab it works in. A session that used two tabs has it in one, the tab its latest call acted on (with
+// the cursor), and the tab it used before keeps the outline in the agent's colour, until the idle time (or the end of the session) takes that down too.
+test('of the tabs of a session the pill and the cursor are in the one its latest call acted on, the other it used keeps only the outline, and they move with the agent to the next tab', async () => {
+  await idle();                                                         // a minute: nothing here may go meanwhile
+  const { c, one, two, ids } = await twoTabs('mover');
+  await c.call('get_page_text', { tabId: ids.two });                    // its latest call acted on the second tab
+  const [here, aside] = [await calmAs(two, true), await calmAs(one, false)];
+  assert.deepEqual([here.pause.label, here.pause.pointer, here.pause.visibility], ['Pause', 'auto', 'visible'], 'the user pauses the agent from the pill where it works');
+  assert.deepEqual([aside.pause.pointer, aside.pause.visibility], ['none', 'hidden'], 'the tab with only the outline has no Pause button to press');
+  assert.deepEqual([aside.outline.width, aside.outline.style], ['2px', 'solid'], 'a thin line');
+  assert.notEqual(aside.outline.color, 'rgba(0, 0, 0, 0)');
+  assert.equal(aside.outline.color, here.outline.color, 'in the colour of the agent');
+  // The pill goes to the first tab when the agent does, as its call begins there, not when it ends.
+  let over = false;
+  const working = c.call('computer', { action: 'wait', duration: 2, tabId: ids.one }).finally(() => { over = true; });
+  await until(async () => (await look(two))?.classes.includes('aside'), 'the second tab to lose its pill as the call on the first begins', 1500);
+  assert.equal(over, false, 'while the call is running');
+  const acting = await look(one);
+  assert.deepEqual([acting.classes.includes('think'), acting.classes.includes('aside'), acting.pill], [false, false, 'Waiting'], 'the first tab shows the agent at work');
+  await working;
+  await calmAs(one, true);
+  await calmAs(two, false);
+  await c.call('get_page_text', { tabId: ids.two });                    // and back
+  await calmAs(two, true);
+  await calmAs(one, false);
+});
+
+test('a paused session has its paused pill in the tab where the agent works, and in no other; the Resume leaves the outline of the other tab to the idle time', async () => {
+  await idle();
+  const { c, one, two, ids } = await twoTabs('pauser');
+  await c.call('get_page_text', { tabId: ids.two });
+  const calm = await calmAs(two, true);
+  await calmAs(one, false);
+  await two.mouse.click(calm.pause.x, calm.pause.y);                    // the user presses Pause on the pill
+  const paused = await until(async () => { const l = await look(two); return l.pause.label === 'Resume' && l; }, 'the pill to say Resume');
+  assert.deepEqual([paused.classes.includes('on'), paused.classes.includes('think'), paused.pillShown], [true, false, 1]);
+  assert.match(paused.pill, /is paused$/);
+  const other = await look(one);
+  assert.deepEqual([other.pause.label, other.classes.includes('aside'), other.pillShown, other.pause.pointer], ['Pause', true, 0, 'none'], 'the other tab is not told: it shows the outline only');
+  await assert.rejects(c.call('get_page_text', { tabId: ids.one }), /paused/);
+  await pauseOf('pauser', false);                                       // Resume, from the side panel this time
+  await until(async () => (await look(two)).pause.label === 'Pause', 'the pill to say Pause again');
+  await until(async () => !(await up(two)), 'the paused pill to go by itself 3 s after the Resume', 5000);
+  assert.deepEqual([await up(one), (await look(one)).classes.includes('aside')], [true, true], 'the Resume has nothing to say to the other tab: its outline stays');
+  assert.match(text(await c.call('get_page_text', { tabId: ids.one })), /./, 'the agent can go on');
+  await calmAs(one, true);
+  assert.equal(await up(two), false, 'the tab it left has nothing of the overlay now: the pause had taken the pill down');
+});
+
+test('a card for the user stays in the tab it asks about, with the pill, while the other tab keeps only the outline; once answered, that tab is where the agent works', async () => {
+  await idle();
+  const { c, one, two, ids } = await twoTabs('asker', 'login.html');
+  await c.call('get_page_text', { tabId: ids.two });                    // the agent works in the second tab, then asks about the first
+  await calmAs(two, true);
+  assert.match(text(await c.call('request_user', { reason: 'Sign in', tabId: ids.one, timeout_s: 1 })), /Still waiting for the user/);
+  const card = await until(async () => { const l = await look(one); return l?.classes.includes('waiting') && l; }, 'the card to be up');
+  assert.deepEqual([card.pill, card.pillShown, card.classes.includes('aside')], ['Waiting for you: Sign in', 1, false]);
+  await calmAs(two, false);                                             // the pill is where the card is
+  const no = await inOverlay(one, () => window.__sc.overlay.askRect('no'));
+  await one.mouse.click(no.x, no.y);                                    // the user declines
+  assert.match(text(await c.call('request_user', { tabId: ids.one, timeout_s: 1 })), /The user declined/);
+  await calmAs(one, true);
+  await calmAs(two, false);
 });
 
 test('a late answer to an earlier keep-up does not make the session forget a tab that a later call has shown the overlay in', async () => {
