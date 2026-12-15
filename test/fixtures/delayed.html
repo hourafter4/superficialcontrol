@@ -1,0 +1,13 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Search</title></head>
+<body style="font:16px system-ui;margin:40px"><h1>Search</h1>
+<!-- cvbankas.lt: the submit is cancelled, the button is disabled, and 0.65 s later the form is sent. ?spa: no new page, the answer is written in place and the button
+     comes back. ?stuck: the button never comes back. -->
+<form id="f" action="/result.html" method="get"><input name="q" value="python" aria-label="Keyword"><input type="submit" id="go" value="Ieškoti"></form>
+<p id="res"></p>
+<script>
+f.onsubmit = e => {
+  e.preventDefault(); go.disabled = true;
+  if (location.search.includes('stuck')) return;
+  setTimeout(() => { if (location.search.includes('spa')) { res.textContent = '3 results for python'; go.disabled = false; } else f.submit(); }, 700);
+};
+</script></body></html>

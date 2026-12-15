@@ -112,7 +112,7 @@ export function orDialog(tabId, p) {
 }
 
 chrome.debugger.onDetach.addListener(src => { attached.delete(src.tabId); held.delete(src.tabId); forget(src.tabId); });
-chrome.tabs.onRemoved.addListener(id => { lit.delete(id); held.delete(id); watching.delete(id); unseen.delete(id); attached.delete(id); forget(id); lastPos.delete(id); spaceOf.get(id)?.listed.delete(id); spaceOf.delete(id); notes.delete(id); opened.delete(id); drove.delete(id); told.delete(id); });
+chrome.tabs.onRemoved.addListener(id => { lit.delete(id); held.delete(id); watching.delete(id); unseen.delete(id); attached.delete(id); forget(id); lastPos.delete(id); spaceOf.get(id)?.listed.delete(id); spaceOf.delete(id); notes.delete(id); opened.delete(id); drove.delete(id); told.delete(id); unmoved.delete(id); });
 // Notes for the next tool result in a tab (dialogs handled, popups opened, ...).
 export const notes = new Map();   // tabId -> string[]
 export function note(tabId, msg) { (notes.get(tabId) || notes.set(tabId, []).get(tabId)).push(msg); }
@@ -207,6 +207,22 @@ async function settle(tabId, startWait = 120, cap = 10000) {
   if (st?.loading) await orDialog(tabId, withTimeout(new Promise(r => st.waiters.push(r)), cap));
 }
 
+// A click that starts a navigation or a form's submit may not have started it yet: cvbankas.lt cancels the submit, disables its button, runs its tracking and sends the form
+// 0.65 s later. A page is at work while the control that was clicked stays disabled, and the page it has to show comes next: wait for that, PENDING ms at most, so that
+// the reply is the new page (or the answer, once the control is back) and not the old page with a disabled button. Not a control that was disabled before the click.
+const PENDING = 5000;
+async function working(tabId, ref) {
+  const st = attached.get(tabId);
+  if (!st || busy(tabId)) return;                                               // (a page that has not taken the click is stuck, and would not answer the question either)
+  let disabled = true;
+  for (const end = Date.now() + PENDING; !st.loading && Date.now() < end;) {
+    if (!await withTimeout(call(tabId, 'locked', [ref]).catch(() => false), 700)) { disabled = false; break; }       // enabled again (the page has answered), or gone
+    await sleep(100);
+  }
+  if (st.loading) await settle(tabId, 0);                                       // it has started: wait for it to end
+  else if (disabled) note(tabId, `The control is still disabled after ${PENDING / 1000} s: the page may still be working (wait, then read_page).`);
+}
+
 // Run a function from content.js in the tab's isolated world, injecting it first if needed.
 export async function call(tabId, path, args = []) {
   const run = async () => {
@@ -278,6 +294,10 @@ async function begin(tabId, session, status) {
 export function keepUp(session) {
   for (const [id, was] of lit) if (was.session === session) ov(id, 'rest', [idle]).then(up => { if (up !== true && lit.get(id) === was) lit.delete(id); });
 }
+
+// Tabs whose last key press left the page where it was scrolled and the focus where it was. The service worker says that nothing changed if its listing agrees (see withPage).
+const unmoved = new Set();
+export const stayed = tabId => unmoved.delete(tabId);
 
 const told = new Map();       // tabId -> the "title — address" line the agent was last given for the tab
 async function pageInfo(tabId) {
@@ -735,6 +755,7 @@ export const tools = {
         await click(tabId, loc, { button: act === 'right_click' ? 'right' : 'left',
           clickCount: act === 'double_click' ? 2 : act === 'triple_click' ? 3 : 1 });
         await settle(tabId);
+        if (a.ref && loc.off === false) await working(tabId, a.ref);
         const t = await chrome.tabs.get(tabId);
         out = `Clicked ${loc.desc}.` + (t.url !== urlBefore ? ` Page changed: ${await pageInfo(tabId)}` : '');
         break;
@@ -793,8 +814,12 @@ export const tools = {
           break;
         }
         await begin(tabId, s, `Pressing ${keys}`);
+        const view = () => withTimeout(call(tabId, 'view', []).catch(() => null), 700);       // (null: an older page script has none, or the page is busy: then nothing is said about it)
+        const was = await view();
         for (const k of keys.split(/\s+/)) await pressKey(tabId, k);
         await settle(tabId);
+        const now = was && await view();
+        if (now && JSON.stringify(now) === JSON.stringify(was)) unmoved.add(tabId); else unmoved.delete(tabId);
         out = `Pressed ${keys}. Page: ${await pageInfo(tabId)}`;
         break;
       }

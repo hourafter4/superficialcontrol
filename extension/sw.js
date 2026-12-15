@@ -1,6 +1,6 @@
 // Service worker: sessions, tab ownership, and the two ways in —
 // the native bridge (external harnesses via MCP/CLI) and the side panel (built-in agent).
-import { tools, notes, note, call, ov, pageOpener, busy, keepUp, ACTIONS, actionOf, urlOf, usage, bind, foreign, dialogOf, dialogLine, answers, release, drawing, DialogOpen } from './tools.js';
+import { tools, notes, note, call, ov, pageOpener, busy, keepUp, ACTIONS, actionOf, urlOf, usage, bind, foreign, dialogOf, dialogLine, answers, release, drawing, stayed, DialogOpen } from './tools.js';
 
 const HOST = 'com.superficialcontrol.bridge';
 const COLORS = [['#8958FE', 'purple'], ['#2F6FEB', 'blue'], ['#0D9488', 'cyan'], ['#D97706', 'yellow'], ['#DB2777', 'pink']];   // an agent's colour and the tab group colour that matches it
@@ -469,7 +469,10 @@ async function withPage(s, tool, args, r) {
   // Going back or forward is such an action when the page is the same document (a single-page app's own history): a new one is listed whole by itself.
   const whole = tool === 'navigate' && !/^(back|forward)$/.test(args.url);
   // (A dialog that the page opens while it is listed, after a fetch or a timer, ends that listing with its question: see call().)
-  try { return `${r}\n\n${await dispatch(s, 'read_page', { tabId: args.tabId, filter: 'viewport', now: true, full: whole })}`; } catch (e) {
+  try {
+    const listing = await dispatch(s, 'read_page', { tabId: args.tabId, filter: 'viewport', now: true, full: whole });
+    return `${r}${unchanged(tool, args, tab, listing)}\n\n${listing}`;
+  } catch (e) {
     // The action started a navigation (a link, a form): wait for the new page and list it whole, rather than leave the agent guessing (it would take a screenshot).
     for (let i = 0; i < 20 && /did not respond/.test(e.message); i++) {
       await new Promise(res => setTimeout(res, 250));
@@ -477,6 +480,16 @@ async function withPage(s, tool, args, r) {
     }
     return `${r}\n\n(The page could not be listed after that: ${e.message})`;
   }
+}
+
+// A key press after which nothing is new or changed in the listing, and the page did not scroll or move its focus (tools.js says so): it did nothing that can be seen.
+// Models read "Pressed ctrl+r" as a reload; keys go to the page, so browser shortcuts do nothing.
+const NOTHING_NEW = /^Page now: no new or changed /m;
+function unchanged(tool, args, tab, listing) {
+  const still = tool === 'computer' && args.action === 'key' && stayed(tab);
+  if (!still || !NOTHING_NEW.test(listing)) return '';
+  const shortcut = /(^|\s)(ctrl|control|cmd|meta|alt)\+/i.test(String(args.text ?? args.value ?? args.key ?? ''));
+  return `\nNothing on the page changed.${shortcut ? ' Keys go to the page, not to the browser: reload, find, zoom and new tab do nothing here.' : ''}`;
 }
 
 const toContent = r => typeof r === 'string'

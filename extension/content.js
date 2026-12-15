@@ -628,9 +628,20 @@
     }
     b = { left: b.x, top: b.y, width: b.w, height: b.h };
     const r = role(e);
-    return { x: b.left + b.width / 2, y: b.top + b.height / 2,
+    return { x: b.left + b.width / 2, y: b.top + b.height / 2, off: disabled(e),
       rect: { x: b.left, y: b.top, w: b.width, h: b.height }, desc: `${r || e.tagName.toLowerCase()} ${JSON.stringify(name(e, r))}` };
   }
+  const disabled = e => e.matches(':disabled') || e.getAttribute('aria-disabled') === 'true';
+  // Is the control the agent clicked disabled now? A page that has taken a click as the start of work (a search, a submit) disables its button until the work is done.
+  const locked = ref => { const e = byRef.get(ref)?.deref(); return !!e?.isConnected && disabled(e); };
+  // What a key can change that the listing does not show: where the page is scrolled, and what has the focus.
+  const focusIds = new WeakMap();
+  let focusCount = 0;
+  const view = () => {
+    const f = document.activeElement;
+    if (f && !focusIds.has(f)) focusIds.set(f, ++focusCount);
+    return { x: scrollX, y: scrollY, focus: f ? focusIds.get(f) : 0, inner: f?.scrollTop ?? 0 };
+  };
 
   // What a click at (x, y) lands on, for a click by coordinates to say what it hit: the nearest listed element around the point,
   // with its ref (which is then good to use), else its tag and text.
@@ -1131,5 +1142,5 @@
   // and each lookup by coordinates is given the first number to use, from a range of its own (a number below the counter changes nothing).
   // `floors` says so: a script without it is seeded once by the service worker that injects it.
   const seed = n => { if (n > nextRef) nextRef = n; };
-  window.__sc = { readPage, locate, setValue, choices, pageText, overlay, seed, markFileInput, unmark, scrollAt, hit, seek, settled, floors: true };
+  window.__sc = { readPage, locate, setValue, choices, locked, view, pageText, overlay, seed, markFileInput, unmark, scrollAt, hit, seek, settled, floors: true };
 })();
