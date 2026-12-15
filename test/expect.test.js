@@ -215,3 +215,15 @@ test('text that is transparent, hidden, off the page or pushed out of its box is
   await A.call('computer', { action: 'left_click', ref: ref(text(await A.call('read_page', { full: true })), /button "More"/) });
   assert.match(await check({ text: 'Inside the details' }), /Expect (ok|not proven): text "Inside the details"/, 'once it is open');
 });
+
+// The address is the place a page is at: a login that sends the user to /login?next=/dashboard is not "on /dashboard".
+test('expect url looks in the origin, the path and the hash; the query string only when what is expected has ? = or & in it; %20 is a space either way', async () => {
+  await A.call('navigate', { url: `${base}/expect.html?next=/dashboard&q=hello%20world#top` });
+  for (const url of ['expect.html', '127.0.0.1', '#top', 'EXPECT.HTML', 'next=/dashboard', '?next=', 'q=hello world', 'q=hello%20world', '&q=']) {
+    assert.match(await check({ url }), /Expect (ok|not proven): the address (has|had) /, url);
+  }
+  const bad = await fails(A.call('computer', { action: 'wait', duration: 0.1, expect: { url: 'dashboard' } }));
+  assert.match(bad, /^Waited\.\sExpect failed after 3 s \(the action above was done\): the address is "http:\/\/127\.0\.0\.1:\d+\/expect\.html\?next=\/dashboard&q=hello%20world#top", which has no "dashboard" \(it is in the query string only: words with \?, = or & are looked for there\)\./);
+  assert.match(await fails(A.call('computer', { action: 'wait', duration: 0.1, expect: { url: 'world' } })), /which has no "world" \(it is in the query string only/, 'a word of a parameter value');
+  assert.doesNotMatch(await fails(A.call('computer', { action: 'wait', duration: 0.1, expect: { url: 'nothing' } })), /query string/, 'and no hint when it is nowhere');
+});

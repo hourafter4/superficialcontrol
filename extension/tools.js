@@ -647,14 +647,25 @@ export function expectProblem(v) {
   return null;
 }
 
+// Does the address have these words? Its origin, path and hash are looked in, as it is written and as a browser writes it (%20 is a space); the query string only when what is
+// asked has ? = or & in it, or when `query` says so: a page that sends the user to /login?next=/dashboard is not "on /dashboard".
+export function urlHas(url, want, query = /[?=&]/.test(want)) {
+  let u = null;
+  try { u = new URL(url); } catch { /* not an address: all of it */ }
+  const dec = t => { try { return decodeURIComponent(t); } catch { return t; } };
+  const where = !u || query ? url : u.href.slice(0, u.href.length - u.search.length - u.hash.length) + u.hash;
+  const [hay, needles] = [[where, dec(where)], [want, dec(want)]].map(l => l.map(t => t.toLowerCase()));
+  return hay.some(h => needles.some(n => h.includes(n)));
+}
+
 // One look at the page and the address: what holds ({ key, say, line }: which of the checks, in words, and the line of the page that has the words) and what does not
 // (in words), and for what is not on the page whether to say what the page shows (miss).
 export async function probe(tabId, want) {
   const met = [], bad = [], miss = {}, q = JSON.stringify;
   if (want.url != null) {
     const url = (await chrome.tabs.get(tabId)).url || '';
-    if (url.toLowerCase().includes(want.url.toLowerCase())) met.push({ key: 'url', say: `the address has ${q(want.url)}` });
-    else bad.push(`the address is ${q(url.length > 100 ? url.slice(0, 99) + '…' : url)}, which has no ${q(want.url)}`);
+    if (urlHas(url, want.url)) met.push({ key: 'url', say: `the address has ${q(want.url)}` });
+    else bad.push(`the address is ${q(url.length > 100 ? url.slice(0, 99) + '…' : url)}, which has no ${q(want.url)}${urlHas(url, want.url, true) ? ' (it is in the query string only: words with ?, = or & are looked for there)' : ''}`);
   }
   if (want.text != null || want.gone != null || want.ref != null) {
     const r = await withTimeout(call(tabId, 'expects', [want]).catch(e => {

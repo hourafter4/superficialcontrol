@@ -72,7 +72,7 @@ async function fresh(run) {
 
 test('expect is a few named keys on computer and on the batch and its items, form_input takes fields, and a key the schema has not is refused, not ignored', async () => {
   const props = async name => (await tool(name)).inputSchema.properties;
-  const shape = { type: 'object', properties: { text: { type: 'string' }, gone: { type: 'string' }, url: { type: 'string' }, ref: { type: 'string' }, value: { type: ['string', 'boolean', 'number'] } }, additionalProperties: false };
+  const shape = { type: 'object', properties: { text: { type: 'string' }, gone: { type: 'string' }, url: { type: 'string', description: 'Part of the address: origin, path or hash (the query string only if it has ? = or &)' }, ref: { type: 'string' }, value: { type: ['string', 'boolean', 'number'] } }, additionalProperties: false };
   const want = { ...shape, description: 'Check after the action, waiting up to 3 s; if it fails, the reply says what the page shows instead' };
   assert.deepEqual((await props('computer')).expect, want);
   const batch = await props('browser_batch');
