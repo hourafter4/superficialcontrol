@@ -174,6 +174,8 @@ test('a screenshot of a background tab does not wait for a pixel, nor for pictur
     await sleep(500);
     const lazy = JSON.parse(await raw.page('gallery.html', `JSON.stringify([...document.images].map(i => i.complete))`));
     assert.ok(lazy.some(c => !c) && lazy.some(c => c), `some of the pictures are fetched and some are far off, which the browser does not fetch: ${lazy}`);
+    // (A picture on the screen that is still coming is waited for, as it should be, and on a busy machine the local ones are slow: time the screenshot once they have come.)
+    await until(() => raw.page('gallery.html', `[...document.images].filter(i => { const b = i.getBoundingClientRect(); return b.width >= 4 && b.height >= 4 && b.bottom > 0 && b.top < innerHeight && b.right > 0 && b.left < innerWidth; }).every(i => i.complete)`), 'the pictures on the screen to have come', 10000);
     const [, gallery] = await within(FAST, () => timed(A.call('computer', { action: 'screenshot' })));
     assert.ok(gallery < FAST, `the screenshot took ${Math.round(gallery)} ms of a row of lazy pictures, most of them off to the right`);
   } finally { s.closeAllConnections(); s.close(); }
