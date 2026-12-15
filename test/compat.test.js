@@ -99,6 +99,18 @@ test('an argument only a newer extension understands is not sent to one that doe
   assert.deepEqual(got.map(c => c.tool), ['computer'], 'it said so once');
 });
 
+test('a url wrapped in JSON, as weak models write it, is sent as the address inside; any other is sent as it is', async () => {
+  got = [];
+  for (const url of ['{"url":"https://example.com/a"}', '"https://example.com/b"', ' {"url": " https://example.com/c "} ', '"{\\"url\\":\\"https://example.com/d\\"}"',
+    'https://example.com/e?q={"a":1}', 'back', 'example.com/f', '{"url":5}', '{not json']) await call('navigate', { url });
+  await call('tabs_create', { url: '{"url":"https://example.com/g"}' });
+  await call('browser_batch', { actions: [{ tool: 'navigate', args: { url: '"https://example.com/h"' } }, { tool: 'navigate', url: '{"url":"https://example.com/i"}' }] });
+  assert.deepEqual(sent().filter(c => c.tool !== 'browser_batch').map(c => c.args.url), [
+    'https://example.com/a', 'https://example.com/b', 'https://example.com/c', 'https://example.com/d',
+    'https://example.com/e?q={"a":1}', 'back', 'example.com/f', '{"url":5}', '{not json', 'https://example.com/g']);
+  assert.deepEqual(sent().at(-1).args.actions.map(a => a.args.url), ['https://example.com/h', 'https://example.com/i']);
+});
+
 test('the schema says the actions one way and the refs as strings, whatever it takes', async () => {
   const { tools } = await client.listTools();
   const props = tools.find(t => t.name === 'computer').inputSchema.properties;

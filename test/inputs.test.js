@@ -183,6 +183,20 @@ test('browser_batch takes a computer action as the tool: {tool: "wait"}', async 
   assert.match(await pageText(), /plain/);
 });
 
+// ---------- navigate ----------
+
+// Weak models write the url as JSON: {"url":"https://x"} or "https://x". The bridge unwraps it (compat.test.js); so does the extension, for a bridge that does not.
+test('a url wrapped in JSON is the address inside: navigate, back, tabs_create, and the browser\'s own pages are still refused', async () => {
+  assert.match(text(await A.call('navigate', { url: `{"url":"${base}/list.html"}` })), /^Navigated\. Catalogue — \S+\/list\.html/);
+  assert.match(text(await A.call('navigate', { url: JSON.stringify(`${base}/form.html`) })), /^Navigated\. Signup form — \S+\/form\.html/);
+  assert.match(text(await A.call('navigate', { url: JSON.stringify('back') })), /^Navigated\. Catalogue — \S+\/list\.html/);
+  const made = text(await A.call('tabs_create', { url: `{"url":"${base}/fields.html"}` }));
+  assert.match(made, /^Created tabId=\d+/);
+  assert.match(text(await A.call('tabs_context', {})), new RegExp(`\\* tabId=${made.match(/\d+/)[0]} .* — \\S+/fields\\.html`), 'the new tab is on that page');
+  assert.match(await fails(A.call('navigate', { url: '{"url":"chrome://version"}' })), /off limits/);
+  assert.match(text(await A.call('navigate', { url: `${base}/list.html?q={"a":1}` })), /^Navigated\. Catalogue — \S+\/list\.html\?q=/, 'an address that has braces in it is not wrapped');
+});
+
 // ---------- pages an extension cannot use ----------
 
 test('pages the browser keeps to itself are refused at once, with one clear line', async () => {

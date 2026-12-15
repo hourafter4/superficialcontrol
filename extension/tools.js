@@ -536,6 +536,16 @@ export const actionOf = a => {
   const k = String(a.action ?? '').trim().toLowerCase().replace(/[\s-]+/g, '_');
   return k === 'click' ? 'left_click' : k;
 };
+// A url that arrives wrapped in JSON, as weak models write it ('{"url":"https://x"}', '"https://x"'), is the address inside; any other is left as it is.
+// (bridge/compat.js does the same, for an older extension.)
+export const urlOf = v => {
+  const t = typeof v === 'string' ? v.trim() : '';
+  if (!/^[{"]/.test(t)) return v;
+  try {
+    const j = JSON.parse(t), u = typeof j === 'string' ? j : j?.url;
+    return typeof u === 'string' ? urlOf(u.trim()) : v;
+  } catch { return v; }
+};
 // A missing or misnamed argument is told in one line with what to write, before anything is done: never a JavaScript error from inside a tool.
 export function usage(name, a) {
   const pair = c => Array.isArray(c) && c.length === 2 && c.every(Number.isFinite);
