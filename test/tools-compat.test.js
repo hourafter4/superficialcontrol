@@ -79,7 +79,9 @@ test('expect is a few named keys on computer and on the batch and its items, for
   assert.deepEqual(batch.expect, want);
   assert.deepEqual(batch.actions.items.properties.expect, want);
   const form = await props('form_input');
-  assert.deepEqual(Object.keys(form).sort(), ['fields', 'ref', 'tabId', 'value'], 'a field or fields');
+  assert.deepEqual(Object.keys(form).sort(), ['expect', 'fields', 'ref', 'tabId', 'value'], 'a field or fields, and what to check after');
+  assert.deepEqual(form.expect, want);
+  assert.deepEqual((await props('navigate')).expect, want);
   assert.deepEqual((await tool('form_input')).inputSchema.required ?? [], [], 'neither ref nor value is required on its own');
   assert.deepEqual(form.fields.items.required, ['ref', 'value']);
   assert.equal(form.ref.type, 'string');
@@ -127,5 +129,37 @@ test('fields may be written as an object of refs and values, as models do; witho
     await c.callTool({ name: 'form_input', arguments: { ref: 'ref_1', value: 'x' } });
     await c.callTool({ name: 'browser_batch', arguments: { actions: [{ tool: 'wait', duration: 0.1 }] } });
     assert.deepEqual(got.map(g => g.tool), ['form_input', 'browser_batch'], 'what an older extension understands is sent without asking it anything');
+  });
+});
+
+test('a key that a tool has not is refused on every tool, not dropped: find, read_page and the others are told so, and nothing is sent', async () => {
+  caps = ['find', 'expect', 'fields']; got = [];
+  const valid = { navigate: { url: 'https://example.com' }, read_page: {}, get_page_text: {}, find: { query: 'x' }, computer: { action: 'wait' }, file_upload: { ref: 'ref_1', paths: ['/x'] },
+    form_input: { ref: 'ref_1', value: 'x' }, browser_batch: { actions: [{ tool: 'wait' }] }, request_user: {}, tabs_context: {}, tabs_close: {}, tabs_create: {} };
+  const names = (await client.listTools()).tools.map(t => t.name);
+  assert.deepEqual(names.sort(), Object.keys(valid).sort(), 'every tool is checked here');
+  await fresh(async c => {
+    for (const name of names) {
+      const r = await c.callTool({ name, arguments: { ...valid[name], junk: 1 } });
+      assert.equal(r.isError, true, name);
+      assert.match(r.content[0].text, /Unrecognized key: "junk"/, name);
+    }
+    for (const name of ['find', 'read_page', 'get_page_text', 'file_upload', 'tabs_close']) {
+      const r = await c.callTool({ name, arguments: { ...valid[name], expect: { text: 'x' } } });
+      assert.equal(r.isError, true, `${name} takes no expect`);
+      assert.match(r.content[0].text, /Unrecognized key: "expect"/, name);
+    }
+    assert.deepEqual(sent(), [], 'nothing was sent');
+    const nav = await c.callTool({ name: 'navigate', arguments: { url: 'https://example.com', expect: 'Example' } });
+    const form = await c.callTool({ name: 'form_input', arguments: { ref: 3, value: 'x', expect: { ref: 3, value: 'x' } } });
+    assert.notEqual(nav.isError, true);
+    assert.notEqual(form.isError, true);
+    assert.deepEqual(sent().map(c => c.args), [{ url: 'https://example.com', expect: { text: 'Example' } }, { ref: 'ref_3', value: 'x', expect: { ref: 'ref_3', value: 'x' } }], 'navigate and form_input send their expect');
+  });
+  caps = null; got = [];
+  await fresh(async c => {
+    const r = await c.callTool({ name: 'navigate', arguments: { url: 'https://example.com', expect: 'Example' } });
+    assert.equal(r.isError, true);
+    assert.equal(r.content[0].text, "this browser's Superficial Control is older than this tool: reload the extension to use expect", 'an older extension is not sent an expect it would drop');
   });
 });

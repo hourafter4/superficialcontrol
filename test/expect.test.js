@@ -242,3 +242,18 @@ test('expect url looks in the origin, the path and the hash; the query string on
   assert.match(await fails(A.call('computer', { action: 'wait', duration: 0.1, expect: { url: 'world' } })), /which has no "world" \(it is in the query string only/, 'a word of a parameter value');
   assert.doesNotMatch(await fails(A.call('computer', { action: 'wait', duration: 0.1, expect: { url: 'nothing' } })), /query string/, 'and no hint when it is nowhere');
 });
+
+test('form_input and navigate take an expect like every action; the expect of a batch and the expect of its last item are both checked', async () => {
+  const at = await load();
+  const set = text(await A.call('form_input', { ref: at(/spinbutton "Term"/), value: '7', expect: { ref: at(/spinbutton "Term"/), value: '7' } }));
+  assert.equal(set, 'spinbutton "Term": value set\nExpect ok: spinbutton "Term" shows "7".');
+  assert.match(text(await A.call('navigate', { url: `${base}/form.html`, expect: { text: 'Create account' } })).split('\n\n')[0], /^Navigated\. .*\nExpect ok: text "Create account"/);
+  assert.match(await fails(A.call('navigate', { url: `${base}/form.html`, expect: { text: 'Nothing like this' } })), /^Navigated\. .*\nExpect failed after 3 s \(the action above was done\): text "Nothing like this" is not on the page/);
+  const at2 = await load();
+  const calc = { tool: 'computer', args: { action: 'left_click', ref: at2(/button "Calculate"/) }, expect: { text: 'Payment every month' } };
+  const both = text(await A.call('browser_batch', { actions: [calc], expect: { text: 'Payment' } }));
+  assert.match(both.split('\n\n')[0], /^1\. computer left_click: Clicked button "Calculate"\.\n {3}Expect ok: text "Payment every month" \(the page says "Payment every month: \$598\.36"\)\.\n {3}Expect ok: text "Payment" /, 'both');
+  const at3 = await load();
+  const out = text(await A.call('browser_batch', { actions: [{ ...calc, args: { action: 'left_click', ref: at3(/button "Calculate"/) } }], expect: { text: 'Definitely not on this page' } }));
+  assert.match(out.split('\n\n')[0], /\n {3}Expect ok: text "Payment every month" .*\n {3}Expect failed after 3 s \(the action above was done\): text "Definitely not on this page" is not on the page/s, 'the one of the batch is not dropped because its item has its own');
+});

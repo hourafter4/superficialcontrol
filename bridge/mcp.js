@@ -48,7 +48,7 @@ const expect = z.preprocess(expectOf, z.strictObject({ text: z.string().optional
 const TOOLS = {
   navigate: {
     description: 'Open a URL in the session tab (or "back"/"forward"; within the same page that lists only what changed, like a click). Returns title, final URL and a listing of elements near the viewport (same format as read_page), plus the page\'s text when it has few controls. Opens a tab in this session\'s tab group on first use (the first reply says its tabId; close it with tabs_close when your task is done). The first time this session uses a site, the browser may ask the user to allow it; the call waits for their answer.',
-    inputSchema: { url: z.string(), tabId, foreground, ...about },
+    inputSchema: { url: z.string(), tabId, foreground, ...about, expect },
   },
   read_page: {
     description: 'Read the page as an accessibility tree, one element per line: role "name" [ref_N] state. Use the ref_N handles with computer/form_input. Refs stay valid until the page navigates. filter "interactive" (default) lists controls and headings; "all" adds structure (lists, tables, landmarks). Alerts, status messages and field errors are listed too (alert "text"). A dropdown the page draws is a combobox with its value; once it is open its options are listed (option "text"). If nothing changed since your last read_page it says so instead of repeating the listing; pass full: true to list everything again.',
@@ -88,7 +88,7 @@ const TOOLS = {
   },
   form_input: {
     description: 'Set a form control by ref: select option (value or visible text), checkbox/radio/switch (true/false) or text. Also a dropdown the page draws itself (listed as combobox, with its value): pass the visible text of the option, all of it as the listing says it (a part of it is refused, with the options); it opens the list, picks the option, checks that the page took it and says what the control shows now. A box you type in that offers a list takes the text only: pick an option by clicking it. Faster than typing for selects and checkboxes. Refuses read-only and disabled fields: use the page\'s own control (a date picker). Several fields in one call: fields [{ref, value}, ...]; each result is said, and it stops at the first that fails.',
-    inputSchema: { ref: ref.optional(), value: value.optional(), fields: z.preprocess(fieldsOf, z.array(z.object({ ref, value }))).optional(), tabId },
+    inputSchema: { ref: ref.optional(), value: value.optional(), fields: z.preprocess(fieldsOf, z.array(z.object({ ref, value }))).optional(), expect, tabId },
   },
   browser_batch: {
     description: 'Run several actions in order in ONE call. Use it whenever you already know the next steps (e.g. fill several fields then click submit), which saves a model round trip per action. Stops at the first failure and reports which actions ran. Each item: {tool: "computer", args: {action: "left_click", ref: "ref_3"}} (form_input, find and the other tools work too); args may be written inline, and a computer action may be the tool: {tool: "wait", duration: 1}. Add expect to an item to check its result in the same call: {text: "Thank you"} must be on the page (gone, url, or ref with value work too); if it does not hold, the batch stops there and says what the page shows. What is new or changed on the page is returned after the last action.',
@@ -106,7 +106,7 @@ const TOOLS = {
     inputSchema: { reason: z.string().optional().describe('What the user should do, e.g. "Sign in to GitHub"'), kind: z.enum(['login', 'captcha', 'confirm', 'other']).optional(), timeout_s: z.number().optional(), user_done: z.boolean().optional().describe('The user said they finished (e.g. in chat): close the request and continue'), tabId },
   },
   tabs_context: {
-    description: 'List the tabs this session owns (* marks the current one). Pass tabId to any tool to switch tabs. Links that open a new tab join this session automatically. Sessions cannot see or touch other sessions\' tabs or the user\'s other tabs.',
+    description: 'List the tabs this session owns (* marks the current one). Pass tabId to the tools that take one to switch tabs. Links that open a new tab join this session automatically. Sessions cannot see or touch other sessions\' tabs or the user\'s other tabs.',
     inputSchema: {},
   },
   tabs_close: {
@@ -119,8 +119,9 @@ const TOOLS = {
   },
 };
 
+// A key a tool does not have is refused, not dropped: an `expect` that was never checked is worse than one that was refused.
 for (const [name, def] of Object.entries(TOOLS)) {
-  server.registerTool(name, def, async args => {
+  server.registerTool(name, { ...def, inputSchema: z.strictObject(def.inputSchema) }, async args => {
     try {
       const content = await browser().call(name, await prepare(browser(), name, args));
       return { content: rulesSaid ? content : withRules(content) };

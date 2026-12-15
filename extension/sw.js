@@ -457,13 +457,16 @@ async function dispatchTool(s, name, args) {
       // {tool: "wait"} is {tool: "computer", action: "wait"}.
       let { tool, args: own, ...flat } = actions[i];
       let a = { ...flat, ...(own || {}) };
-      if (i === actions.length - 1 && args.expect != null) a.expect ??= args.expect;            // an expect of the batch itself is the last action's
+      const last = i === actions.length - 1 && args.expect != null, both = last && a.expect != null;       // an expect of the batch itself is the last action's, checked after its own
+      if (last && !both) a.expect = args.expect;
       const act = actionOf({ action: tool });
       if (ACTIONS.includes(act)) { a = { action: act, ...a }; tool = 'computer'; }
         // What a list of results (find's matches, each field of form_input) or an expect says reads as the item's own: under it.
       const nest = t => tool === 'find' || (tool === 'form_input' && a.fields != null) || a.expect != null ? t.replace(/\n/g, '\n   ') : t;
       try {
-        const r = await dispatch(s, tool, a);
+        const before = both ? await holding(s, a, tool, args.expect) : null;
+        let r = await dispatch(s, tool, a);
+        if (both) r = await expected(s, { ...a, expect: args.expect }, r, before);
         lines.push(`${i + 1}. ${tool}${a.action ? ' ' + a.action : ''}: ${nest(typeof r === 'string' ? r : r.text)}`);
         if (dialogOf(a.tabId ?? s.tabId) && i + 1 < actions.length) { lines.push(`Stopped; ${actions.length - i - 1} later action(s) not run: the page is waiting on that dialog.`); break; }
       } catch (e) {
