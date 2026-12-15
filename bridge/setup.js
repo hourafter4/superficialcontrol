@@ -83,7 +83,7 @@ const HARNESSES = [
     apply: () => jsonConfig(`${H}/.kiro/settings/mcp.json`, 'mcpServers', stdio) },
 ];
 
-console.log(`${remove ? 'Removing' : 'Setting up'} Superficial Control${dry ? ' (dry run: nothing is changed)' : ''}\n`);
+console.log(`${remove ? 'Removing' : 'Setting up'} Superficial${dry ? ' (dry run: nothing is changed)' : ''}\n`);
 
 if (!remove) {
   if (dry) console.log('  browser bridge   would register the native host with every Chromium browser found');

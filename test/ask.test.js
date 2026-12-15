@@ -97,7 +97,7 @@ test('the acts-on row shows a data: favicon once the page has one', async () => 
 test('without a pinned tab the acts-on row follows the active tab', async () => {
   await freshForm();
   const panel = await openPanel(null);                  // no ?tab=: it picks the active tab, which is the panel page itself
-  await panel.locator('#actsTitle', { hasText: 'Superficial Control' }).waitFor({ timeout: 5000 });
+  await panel.locator('#actsTitle', { hasText: 'Superficial' }).waitFor({ timeout: 5000 });
   assert.equal(await panel.locator('#actsHost').innerText(), EXT_ID);
   await sw.evaluate(id => chrome.tabs.update(id, { active: true }), tabId);
   await panel.locator('#actsTitle', { hasText: 'Signup form' }).waitFor({ timeout: 5000 });

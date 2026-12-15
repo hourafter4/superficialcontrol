@@ -10,7 +10,7 @@
 
 **Any agent, any model, your real browser. Every action on screen.** · by [LYSIU](https://lysiu.com)
 
-Superficial Control is a Chrome extension and a small local bridge. Any agent harness can use it to work in the Chrome you already use, signed in to everything you're signed in to: Claude Code, Codex, OpenCode, Gemini CLI, Cursor, omp, or a plain script. The built-in side panel does the same with any model you bring. Whoever drives, you watch it happen:
+Superficial Control (Superficial for short) is a Chrome extension and a small local bridge. Any agent harness can use it to work in the Chrome you already use, signed in to everything you're signed in to: Claude Code, Codex, OpenCode, Gemini CLI, Cursor, omp, or a plain script. The built-in side panel does the same with any model you bring. Whoever drives, you watch it happen:
 
 - **an outline around the tab** in that agent's own colour;
 - **a cursor** with the agent's name that glides to each target;
@@ -19,13 +19,13 @@ Superficial Control is a Chrome extension and a small local bridge. Any agent ha
 
 When it hits a sign-in page or a decision it shouldn't make, it hands the tab to you and waits.
 
-![Superficial Control driving a sign-up form and a catalogue search](docs/demo.gif)
+![Superficial driving a sign-up form and a catalogue search](docs/demo.gif)
 
 > **Status: early.** The core works on real sites: a 15-pattern real-site check passes, and Claude Code, Codex, OpenCode and omp have all driven it. It is not yet on the Chrome Web Store, and it doesn't yet confirm before sending or buying. Read [Security and limits](#security-and-limits) before pointing it at accounts you care about.
 
 ## Why
 
-Claude in Chrome feels fast and smooth because of how it's built, not only because of its model. It works inside your real browser. It sends the model a compact page listing instead of the raw page. It does several actions per model call. It also shows its work on screen. Claude in Chrome only works with Claude, though. Superficial Control gives the same design to **any harness and any model**. The research behind it is in [`reports/`](reports/Universal%20browser%20agent%20extension.md).
+Claude in Chrome feels fast and smooth because of how it's built, not only because of its model. It works inside your real browser. It sends the model a compact page listing instead of the raw page. It does several actions per model call. It also shows its work on screen. Claude in Chrome only works with Claude, though. Superficial gives the same design to **any harness and any model**. The research behind it is in [`reports/`](reports/Universal%20browser%20agent%20extension.md).
 
 ## What it can do
 
@@ -181,7 +181,7 @@ Each line runs as soon as it arrives. A failed command stops the rest of the bat
 
 ## How it compares
 
-| | Superficial Control | Claude in Chrome | Playwright MCP |
+| | Superficial | Claude in Chrome | Playwright MCP |
 |---|---|---|---|
 | Browser | your Chrome profile | your Chrome profile | its own browser |
 | Who decides each step | the harness's own model, or any model in the panel | Claude | the harness's model |
@@ -220,11 +220,11 @@ Everything below was measured on 2026-12-09, unless noted.
 
   When a harness drives, its own loop sets the pace.
 
-A larger comparison, scored by each task site's own server rather than the agent's word, is in progress. It covers Playwright MCP and Superficial Control on the same model, plus a matrix of harnesses × models (runners in `bench/eval/`). Its results will be linked here.
+A larger comparison, scored by each task site's own server rather than the agent's word, is in progress. It covers Playwright MCP and Superficial on the same model, plus a matrix of harnesses × models (runners in `bench/eval/`). Its results will be linked here.
 
 ## Security and limits
 
-Superficial Control lets software act in your signed-in browser. Treat it accordingly.
+Superficial lets software act in your signed-in browser. Treat it accordingly.
 
 - **Site permissions.** The first time an agent reads or acts on a site, a prompt window asks you: **Always allow on this site**, **Allow for this session**, or **Don't allow**. Pages and agents can't answer it. Manage the allowed sites, or turn the prompt off, in the side panel settings.
 - **Still missing:**

@@ -1,6 +1,6 @@
 # Superficial Control brand sheet
 
-Superficial Control is a LYSIU project. Its direction is **neutral product, coloured agents**: the chrome is ink on paper (black or white primary buttons, one cool-neutral grey family, the system font, no glow, no gradient) and colour is spent on one thing only, which agent is acting. LYSIU purple stays as the mark's colour and as the first agent's colour. Sign it as **Superficial Control · by LYSIU**.
+Superficial Control is a LYSIU project. Its direction is **neutral product, coloured agents**: the chrome is ink on paper (black or white primary buttons, one cool-neutral grey family, the system font, no glow, no gradient) and colour is spent on one thing only, which agent is acting. LYSIU purple stays as the mark's colour and as the first agent's colour. Its formal name is Superficial Control (store listing, manifest `name`, README title, legal text); everywhere else it is just **Superficial**. Sign it as **Superficial · by LYSIU** in the product, and **Superficial Control · by LYSIU** where the formal name is used (banner, store images).
 
 The reasoning is in [`review-2026-12-13.md`](review-2026-12-13.md) (why the old look read as generated) and its "Spec for the redesign", which this sheet restates with the exact values and the numbers that were computed from them.
 
@@ -103,7 +103,7 @@ Text on an agent colour (the name pill) uses its **ink**: the colour darkened to
 | Use `--ok` and `--bad` for status, and only on surfaces where they reach 4.5:1 | Put danger-coloured text on `--surface` or `--raised` in light |
 | Put text on an agent colour only in its ink | Put white text on the base colour (amber is 3.19:1) |
 | Use `icon-small.svg` at 16 and 32 px | Scale the 128 master down to toolbar size |
-| Write "Superficial Control · by LYSIU" in regular weight sentence case | Set a label in tracked capitals or mono |
+| Write "Superficial · by LYSIU" in regular weight sentence case | Set a label in tracked capitals or mono |
 | Show the real overlay in marketing (ring, cursor, name pill, pill) | Mock up UI the product doesn't have, or add haze, a dot grid or a coloured half to a headline |
 
 ## Checking it
