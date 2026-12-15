@@ -228,3 +228,25 @@ test('a script written without spaces has no word to begin: "登录" finds "请�
   assert.match(await find('订单'), /^1 match for "订单":\nbutton "提交订单" \[ref_\d+\]$/);
   assert.match(await find('注册 用户'), /^1 match for "注册 用户":\nbutton "用户注册"/, 'two words, in either order');
 });
+
+test('controls in a shadow root inside a shadow root, and in a shadow root in a frame, are found with refs that work', async () => {
+  await A.call('navigate', { url: `${base}/seen.html` });
+  const nested = await find('nested button');
+  assert.match(nested, /^1 match for "nested button":\nbutton "Nested button" \[ref_\d+\]$/);
+  assert.match(text(await A.call('computer', { action: 'left_click', ref: refs(nested)[0] })), /^Clicked button "Nested button"\./);
+  const framed = await find('frame button');
+  assert.match(framed, /^1 match for "frame button":\nbutton "Frame button" \[ref_\d+\]$/);
+  assert.match(text(await A.call('computer', { action: 'left_click', ref: refs(framed)[0] })), /^Clicked button "Frame button"\./);
+  assert.match(await pageText(), /nested clicked frame clicked/);
+});
+
+test('find is allowed while the user has the tab (request_user), as read_page is, and an action is not', async () => {
+  await A.call('navigate', { url: `${base}/find.html` });
+  const waiting = A.call('request_user', { reason: 'Sign in', timeout_s: 2 });
+  await new Promise(r => setTimeout(r, 600));
+  const r = await find('far away');
+  assert.match(r, /^1 match for "far away":\nbutton "Far away" \[ref_\d+\]$/);
+  assert.match(await fails(A.call('computer', { action: 'left_click', ref: refs(r)[0] })), /user is handling this tab/);
+  assert.match(text(await waiting), /Still waiting for the user/);
+  await A.call('request_user', { user_done: true });
+});

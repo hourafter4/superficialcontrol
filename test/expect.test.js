@@ -302,3 +302,16 @@ test('expect on a password field says only that it is filled or empty: a wrong g
   assert.match(bad, /^Waited\.\nExpect failed after 3 s \(the action above was done\): textbox "Password" shows "filled", not ""\./);
   assert.doesNotMatch(bad, /correct horse/);
 });
+
+test('expect waits for a page that answers late, and gives up after about 3 s', async () => {
+  const at = await load();
+  const t0 = Date.now();
+  const slow = text(await A.call('computer', { action: 'left_click', ref: at(/button "Slow calculate"/), expect: { text: '(slow)' } }));
+  const waited = Date.now() - t0;
+  assert.match(slow, /\nExpect ok: text "\(slow\)" \(the page says "Payment every month: \$598\.36 \(slow\)"\)\./);
+  assert.ok(waited >= 1400 && waited < 3500, `waited ${waited} ms for a page that answers in 1.5 s`);
+  const t1 = Date.now();
+  await fails(A.call('computer', { action: 'wait', duration: 0.1, expect: { text: 'Never on this page' } }));
+  const gave = Date.now() - t1;
+  assert.ok(gave >= 2900 && gave < 6000, `gave up after ${gave} ms`);
+});

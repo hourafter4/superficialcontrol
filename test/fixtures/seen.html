@@ -11,12 +11,13 @@
 <a href="#" class="indent">Pushed away words</a>
 <details><summary>More</summary>Inside the details</details>
 <p>Dispatch <b>shipped</b> today</p>
-<div id="host"></div><div id="bare"></div>
+<div id="host"></div><div id="bare"></div><pre id="log"></pre>
 <iframe id="frame" src="/seen-frame.html" width="400" height="100"></iframe>
 <script>
 const outer = host.attachShadow({ mode: 'open' });
 outer.innerHTML = '<style>p { margin: 0 }</style><p>Outer shadow text: Cart is empty</p><div id="inner"></div><button>Outer button</button>';
 const inner = outer.getElementById('inner').attachShadow({ mode: 'open' });
 inner.innerHTML = '<p>Nested shadow text: Order confirmed</p><p hidden>Hidden shadow text</p><button id="nb">Nested button</button>';
+inner.getElementById('nb').onclick = () => { log.textContent += 'nested clicked '; };
 bare.attachShadow({ mode: 'open' }).append('Bare shadow text: Saved');
 </script></body></html>

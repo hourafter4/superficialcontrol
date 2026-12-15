@@ -1,3 +1,5 @@
 <!doctype html><html><head><meta charset="utf-8"><title>Seen frame</title></head>
 <body style="font:16px system-ui;margin:8px"><p>Frame plain text: Welcome</p><div id="h"></div>
-<script>h.attachShadow({ mode: 'open' }).innerHTML = '<p>Frame shadow text: Receipt sent</p>';</script></body></html>
+<script>const r = h.attachShadow({ mode: 'open' });
+r.innerHTML = '<p>Frame shadow text: Receipt sent</p><button>Frame button</button>';
+r.querySelector('button').onclick = () => { parent.document.getElementById('log').textContent += 'frame clicked '; };</script></body></html>
