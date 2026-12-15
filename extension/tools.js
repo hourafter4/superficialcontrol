@@ -587,12 +587,24 @@ export const urlOf = v => {
 // A missing or misnamed argument is told in one line with what to write, before anything is done: never a JavaScript error from inside a tool.
 export function usage(name, a) {
   const pair = c => Array.isArray(c) && c.length === 2 && c.every(Number.isFinite);
+  if (a.expect != null) { const bad = expectProblem(a.expect); if (bad) return bad; }          // (before the action: an expect that cannot be checked is not found out after it)
   switch (name) {
     case 'navigate': return a.url ? null : 'navigate needs url, e.g. {url: "https://example.com"} (or "back", "forward")';
     case 'find': return String(a.query ?? '').trim() ? null : 'find needs query, e.g. {query: "Add to cart"}';
-    case 'form_input': return a.ref && a.value != null ? null : 'form_input needs ref and value, e.g. {ref: "ref_3", value: "text"}';
+    case 'form_input': {
+      if (a.fields == null) return a.ref && a.value != null ? null : 'form_input needs ref and value, e.g. {ref: "ref_3", value: "text"}';
+      const list = fieldsOf(a.fields);
+      return Array.isArray(list) && list.length && list.every(f => f && f.ref && f.value != null) ? null : 'form_input fields needs a list of ref and value, e.g. fields: [{ref: "ref_3", value: "text"}]';
+    }
     case 'file_upload': return a.ref && Array.isArray(a.paths) && a.paths.length ? null : 'file_upload needs ref and paths, e.g. {ref: "ref_3", paths: ["/path/to/file"]}';
-    case 'browser_batch': return Array.isArray(a.actions) && a.actions.length ? null : 'browser_batch needs actions, e.g. [{tool: "computer", args: {action: "left_click", ref: "ref_3"}}]';
+    case 'browser_batch': {
+      if (!(Array.isArray(a.actions) && a.actions.length)) return 'browser_batch needs actions, e.g. [{tool: "computer", args: {action: "left_click", ref: "ref_3"}}]';
+      for (const [i, x] of a.actions.entries()) {            // an expect that cannot be checked is found before the first action, not at the item that has it
+        const bad = x && typeof x === 'object' && (x.expect ?? x.args?.expect) != null && expectProblem(x.expect ?? x.args.expect);
+        if (bad) return `browser_batch item ${i + 1}: ${bad}`;
+      }
+      return null;
+    }
     case 'computer': {
       const act = actionOf(a);
       if (!ACTIONS.includes(act)) return `${a.action == null ? 'computer needs action' : `unknown action ${JSON.stringify(a.action)}`}: use ${ACTIONS.join(', ')}`;
@@ -605,6 +617,81 @@ export function usage(name, a) {
     }
   }
   return null;
+}
+
+// ---------- expect ----------
+// A call may say what it must have made true: expect {text, gone, url, ref and value}. It is checked after the action, waiting for the page up to EXPECT_MS (a page answers a
+// click late: it fetches, then draws), and said after the action's own reply; if it does not hold the call fails, and the reply says that the action was done and what the
+// page shows instead, so that a batch stops there and the agent need not read the page to find out. (bridge/compat.js has expectOf and fieldsOf too, for an older extension.)
+export const EXPECT_MS = 3000;
+export const expectOf = v => {
+  if (typeof v === 'string') return v.trim() ? { text: v } : v;
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return v;
+  const o = { ...v };
+  for (const [to, from] of [['text', 'contains'], ['gone', 'absent'], ['url', 'url_contains']]) if (from in o) { o[to] ??= o[from]; delete o[from]; }
+  return o;
+};
+export const fieldsOf = v => v && typeof v === 'object' && !Array.isArray(v) ? Object.entries(v).map(([ref, value]) => ({ ref, value })) : v;
+const EXPECT_SAYS = 'text, gone, url, or ref with value, e.g. {text: "Thank you"} or {ref: "ref_3", value: "4"}';
+// Why this cannot be checked, or null. Not a key it does not have (it would be ignored, and the agent would believe it was checked).
+export function expectProblem(v) {
+  const w = expectOf(v);
+  if (!w || typeof w !== 'object' || Array.isArray(w)) return `expect needs ${EXPECT_SAYS}`;
+  const odd = Object.keys(w).find(k => !['text', 'gone', 'url', 'ref', 'value'].includes(k));
+  if (odd) return `expect has no ${JSON.stringify(odd)}: it takes ${EXPECT_SAYS}`;
+  for (const k of ['text', 'gone', 'url']) if (w[k] != null && (typeof w[k] !== 'string' || !w[k].trim())) return `expect ${k} needs the words to look for, e.g. {${k}: "Thank you"}`;
+  if (w.ref != null && w.value == null) return 'expect ref needs value: what that field must show, e.g. {ref: "ref_3", value: "4"}';
+  if (w.ref == null && w.value != null) return 'expect value needs ref: the field that must show it, e.g. {ref: "ref_3", value: "4"}';
+  if (w.text == null && w.gone == null && w.url == null && w.ref == null) return `expect needs ${EXPECT_SAYS}`;
+  return null;
+}
+
+// One look at the page and the address: what holds ({ key, say, line }: which of the checks, in words, and the line of the page that has the words) and what does not
+// (in words), and for what is not on the page whether to say what the page shows (miss).
+export async function probe(tabId, want) {
+  const met = [], bad = [], miss = {}, q = JSON.stringify;
+  if (want.url != null) {
+    const url = (await chrome.tabs.get(tabId)).url || '';
+    if (url.toLowerCase().includes(want.url.toLowerCase())) met.push({ key: 'url', say: `the address has ${q(want.url)}` });
+    else bad.push(`the address is ${q(url.length > 100 ? url.slice(0, 99) + '…' : url)}, which has no ${q(want.url)}`);
+  }
+  if (want.text != null || want.gone != null || want.ref != null) {
+    const r = await withTimeout(call(tabId, 'expects', [want]).catch(e => {
+      if (e instanceof DialogOpen) throw e;
+      if (/not a function/.test(e.message)) throw new Error('expect needs this page reloaded: it was open before the extension was updated');
+      return { error: e.message };                                                         // (a page that is changing: look again)
+    }), 1500);
+    if (r === undefined) bad.push('the page did not answer in time (it may be busy, loading or frozen)');
+    else if (r.error) bad.push(r.error);
+    else {
+      if (want.text != null) {
+        miss.text = !r.text.found;
+        if (r.text.found) met.push({ key: 'text', say: `text ${q(want.text)}`, line: r.text.line }); else bad.push(`text ${q(want.text)} is not on the page`);
+      }
+      if (want.gone != null) {
+        if (r.gone.found) bad.push(`${q(want.gone)} is still on the page${r.gone.line ? ` (${q(r.gone.line)})` : ''}`); else met.push({ key: 'gone', say: `${q(want.gone)} is gone` });
+      }
+      if (want.ref != null) {
+        if (r.field.ok) met.push({ key: 'field', say: `${r.field.desc} shows ${q(r.field.shows)}` }); else bad.push(r.field.error || `${r.field.desc} shows ${q(r.field.shows)}, not ${q(String(want.value))}`);
+      }
+    }
+  }
+  return { ok: !bad.length, met, bad, miss };
+}
+// What already held before the action: a check that passes for that reason proves nothing, and is said so (a result that was there from the last time).
+export async function beforehand(tabId, want) {
+  try { return new Set((await probe(tabId, want)).met.map(m => m.key)); } catch { return new Set(); }
+}
+// Look until it holds or EXPECT_MS is up; if it does not hold, what the page shows (its messages and the lines that have the words) goes with it.
+export async function verify(tabId, want, before = new Set(), ms = EXPECT_MS) {
+  const end = Date.now() + ms;
+  let got = await probe(tabId, want);
+  while (!got.ok && Date.now() < end) { await sleep(Math.min(150, Math.max(0, end - Date.now()))); got = await probe(tabId, want); }
+  if (!got.ok && got.miss.text) got.seen = await withTimeout(call(tabId, 'glance', [want.text]).catch(() => null), 1500) || '';
+  // (Not for gone: a spinner that has not come up yet is gone too, and that is how it is meant.)
+  const so = 'already so before the action', old = k => k !== 'gone' && before.has(k);
+  got.met = got.met.map(m => m.key === 'text' ? `${m.say}${m.line ? ` (the page says ${JSON.stringify(m.line)}${old('text') ? `; ${so}` : ''})` : old('text') ? ` (${so})` : ''}` : old(m.key) ? `${m.say} (${so})` : m.say);
+  return got;
 }
 
 // A dropdown the page draws (a div, a button that opens a list: no <select>) is chosen the way a user does it, with real clicks: open it if it is closed, click the option
@@ -653,6 +740,18 @@ async function shut(tabId, a, look) {
     } catch { return false; }                                                          // (the page has gone on, and the list with it)
   }
   return true;
+}
+
+// One field of form_input: where it is, what the page says when it is set (a dropdown the page draws is picked with clicks).
+async function setField(tabId, a, s) {
+  const loc = await call(tabId, 'locate', [a.ref]);
+  await begin(tabId, s, `Setting ${loc.desc}`);
+  await moveTo(tabId, loc);
+  let r = await orDialog(tabId, call(tabId, 'setValue', [a.ref, a.value])) ?? 'the page opened a dialog';
+  if (r?.pick) r = await pick(tabId, a, loc);
+  ov(tabId, 'ripple', [loc.x, loc.y]);
+  ov(tabId, 'highlight', [null]);
+  return `${loc.desc}: ${r}`;
 }
 
 // ---------- tools ----------
@@ -721,14 +820,20 @@ export const tools = {
 
   async form_input(tabId, a, s) {
     await attach(tabId);
-    const loc = await call(tabId, 'locate', [a.ref]);
-    await begin(tabId, s, `Setting ${loc.desc}`);
-    await moveTo(tabId, loc);
-    let r = await orDialog(tabId, call(tabId, 'setValue', [a.ref, a.value])) ?? 'the page opened a dialog';
-    if (r?.pick) r = await pick(tabId, a, loc);
-    ov(tabId, 'ripple', [loc.x, loc.y]);
-    ov(tabId, 'highlight', [null]);
-    return `${loc.desc}: ${r}`;
+    if (a.fields == null) return setField(tabId, a, s);
+    // Several fields in one call: each as form_input sets one, each result said. The first that fails ends it (what follows may need it: a dropdown that shows the next field),
+    // and the reply says which were not set. A page that opens a dialog meanwhile ends it too, and the dialog is the end of the reply.
+    const list = fieldsOf(a.fields), lines = [];
+    for (const [i, f] of list.entries()) {
+      try { lines.push(`${i + 1}. ${await setField(tabId, { ref: f.ref, value: f.value }, s)}`); } catch (e) {
+        const later = list.length - i - 1;
+        if (e instanceof DialogOpen) { lines.push(`${i + 1}. ${f.ref}: the page opened a dialog${later ? `; ${later} later field(s) not set` : ''}`); return lines.join('\n'); }
+        lines.push(`${i + 1}. ${f.ref}: FAILED ${e.message}`);
+        if (later) lines.push(`Stopped; ${later} later field(s) not set.`);
+        throw new Error(`Not all fields were set:\n${lines.join('\n')}`);
+      }
+    }
+    return lines.join('\n');
   },
 
   // Put local files into a file input (the ref may be the input, its label, or a wrapper around it).

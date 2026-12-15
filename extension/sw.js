@@ -1,12 +1,12 @@
 // Service worker: sessions, tab ownership, and the two ways in —
 // the native bridge (external harnesses via MCP/CLI) and the side panel (built-in agent).
-import { tools, notes, note, call, ov, pageOpener, busy, keepUp, lights, ACTIONS, actionOf, urlOf, usage, bind, foreign, dialogOf, dialogLine, answers, release, drawing, stayed, DialogOpen } from './tools.js';
+import { tools, notes, note, call, ov, pageOpener, busy, keepUp, lights, ACTIONS, actionOf, urlOf, usage, bind, foreign, dialogOf, dialogLine, answers, release, drawing, stayed, DialogOpen, expectOf, expectProblem, beforehand, verify, EXPECT_MS } from './tools.js';
 
 const HOST = 'com.superficialcontrol.bridge';
 const COLORS = [['#8958FE', 'purple'], ['#2F6FEB', 'blue'], ['#0D9488', 'cyan'], ['#D97706', 'yellow'], ['#DB2777', 'pink']];   // an agent's colour and the tab group colour that matches it
 // What this extension does that an older one does not, for the bridge to ask for (tabs_context with caps: true) before it sends an argument
 // that needs it: an older extension would ignore the argument and report success (bridge/compat.js).
-const CAPS = ['to_text', 'find'];
+const CAPS = ['to_text', 'find', 'expect', 'fields'];
 const sessions = new Map();   // id -> { id, label, title, color, groupColor, tabs:Set, tabId, groupId }
 let colorIdx = 0;
 
@@ -311,6 +311,21 @@ async function closedUnder(e, tab) {
   return new Error(`tab ${tab} was closed while this call was running; tabs_context lists the tabs you have`);
 }
 
+// What the call said must be true (expect), checked after the action: said after its own reply when it holds. When it does not: an Unmet, whose message is the reply, that the
+// action was done, and what the page shows instead (a batch stops there, and the agent need not read the page to find out what happened).
+class Unmet extends Error {}
+async function expected(s, args, r, before) {
+  const tabId = args.tabId ?? s.tabId, said = typeof r === 'string' ? r : r.text;
+  const add = extra => typeof r === 'string' ? `${r} ${extra}` : { ...r, text: `${r.text} ${extra}` };
+  if (tabId == null || !s.tabs.has(tabId)) return r;
+  if (dialogOf(tabId)) return add('Expect not checked: the page is waiting on that dialog.');
+  let got;
+  const done = await drawing(tabId, await chrome.tabs.get(tabId));          // (a tab nobody is looking at draws nothing, and the page cannot answer late there: it is drawn while it is waited for)
+  try { got = await verify(tabId, expectOf(args.expect), before); } catch (e) { if (e instanceof DialogOpen) return add('Expect not checked: the page is waiting on that dialog.'); throw e; } finally { done(); }
+  if (got.ok) return add(`Expect ok: ${got.met.join('; ')}.`);
+  throw new Unmet(`${said} Expect failed after ${EXPECT_MS / 1000} s (the action above was done): ${got.bad.join('; ')}.${got.seen ? ` ${got.seen}` : ''}`);
+}
+
 async function dispatch(s, name, args = {}) {
   if (s.ended) throw new Error('this session has ended');          // a call that was running when it did goes on to its end; what it would start after (a batch's next action, the listing) does not
   if (s.stopped && name !== 'tabs_context') throw new Error(`The user paused ${s.label} in the browser. Stop and tell the user; they resume it with the Resume button on the page or in the side panel, then tell you to go on.`);
@@ -321,7 +336,10 @@ async function dispatch(s, name, args = {}) {
   pushStatus();
   const working = s.tabs.has(args.tabId ?? s.tabId) ? args.tabId ?? s.tabId : null;       // the tab this call is about, if the session has it
   try {
-    const r = await dispatchTool(s, name, args);
+    const own = args.expect != null && name !== 'browser_batch';                              // (a batch's own is its last action's)
+    const mine = args.tabId ?? s.tabId, before = own && !expectProblem(args.expect) && mine != null && s.tabs.has(mine) && !dialogOf(mine) && !busy(mine) ? await beforehand(mine, expectOf(args.expect)) : new Set();
+    let r = await dispatchTool(s, name, args);
+    if (own) r = await expected(s, args, r, before);
     s.error = null;
     return r;
   } catch (e) {
@@ -414,17 +432,19 @@ async function dispatchTool(s, name, args) {
       if (!actions[i]?.tool) { lines.push(`${i + 1}. FAILED an action needs a tool, e.g. {tool: "computer", args: {action: "left_click", ref: "ref_3"}}`); break; }
       // Accept {tool, args:{...}} and the flat {tool, action, ref, ...} that models often write, and a computer action as the tool:
       // {tool: "wait"} is {tool: "computer", action: "wait"}.
-      let { tool, args, ...flat } = actions[i];
-      let a = { ...flat, ...(args || {}) };
+      let { tool, args: own, ...flat } = actions[i];
+      let a = { ...flat, ...(own || {}) };
+      if (i === actions.length - 1 && args.expect != null) a.expect ??= args.expect;            // an expect of the batch itself is the last action's
       const act = actionOf({ action: tool });
       if (ACTIONS.includes(act)) { a = { action: act, ...a }; tool = 'computer'; }
+      // What a list of results (find's matches, each field of form_input) says reads as the item's own: under it.
+      const nest = t => tool === 'find' || (tool === 'form_input' && a.fields != null) ? t.replace(/\n/g, '\n   ') : t;
       try {
         const r = await dispatch(s, tool, a);
-        const said = typeof r === 'string' ? r : r.text;
-        lines.push(`${i + 1}. ${tool}${a.action ? ' ' + a.action : ''}: ${tool === 'find' ? said.replace(/\n/g, '\n   ') : said}`);       // (a list of matches reads as the item's own)
+        lines.push(`${i + 1}. ${tool}${a.action ? ' ' + a.action : ''}: ${nest(typeof r === 'string' ? r : r.text)}`);
         if (dialogOf(a.tabId ?? s.tabId) && i + 1 < actions.length) { lines.push(`Stopped; ${actions.length - i - 1} later action(s) not run: the page is waiting on that dialog.`); break; }
       } catch (e) {
-        lines.push(`${i + 1}. ${tool}${a.action ? ' ' + a.action : ''}: FAILED ${e.message}`);
+        lines.push(`${i + 1}. ${tool}${a.action ? ' ' + a.action : ''}: ${nest(e instanceof Unmet ? e.message : `FAILED ${e.message}`)}`);
         if (i + 1 < actions.length) lines.push(`Stopped; ${actions.length - i - 1} later action(s) not run.`);
         break;
       }

@@ -24,12 +24,29 @@ export const urlOf = v => {
   } catch { return v; }
 };
 
+// What an agent means by `expect`: a string is text that must be on the page; an object says text, gone, url, or ref with the value that field must show (and the
+// words models write for them: contains, absent, url_contains). Anything else is left for what checks it to refuse. extension/tools.js has the same, for an older bridge.
+export const expectOf = v => {
+  if (typeof v === 'string') return v.trim() ? { text: v } : v;
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return v;
+  const o = { ...v };
+  for (const [to, from] of [['text', 'contains'], ['gone', 'absent'], ['url', 'url_contains']]) if (from in o) { o[to] ??= o[from]; delete o[from]; }
+  return o;
+};
+// fields as models write it: a list of {ref, value}, or {"ref_3": "x", "ref_4": "y"}.
+export const fieldsOf = v => v && typeof v === 'object' && !Array.isArray(v) ? Object.entries(v).map(([ref, value]) => ({ ref, value })) : v;
+
 // The arguments of a call as the extension should get them: refs written properly, `value` or `key` for the `text` of type and key, a url without
 // the JSON around it, and each item of a batch in its long form ({tool: "wait"} is {tool: "computer", args: {action: "wait"}}).
 export function fix(tool, args = {}) {
   const a = { ...args };
   for (const k of ['ref', 'start_ref']) if (a[k] != null) a[k] = refOf(a[k]);
   if ((tool === 'navigate' || tool === 'tabs_create') && a.url != null) a.url = urlOf(a.url);
+  if (a.expect != null) a.expect = expectOf(a.expect);
+  if (tool === 'form_input' && a.fields != null) {
+    a.fields = fieldsOf(a.fields);
+    if (Array.isArray(a.fields)) a.fields = a.fields.map(f => f && typeof f === 'object' && f.ref != null ? { ...f, ref: refOf(f.ref) } : f);
+  }
   if (tool === 'computer' && a.action != null) {
     a.action = actionOf(a.action);
     if (a.action === 'type') a.text ??= a.value;
@@ -48,7 +65,8 @@ export function fix(tool, args = {}) {
 // Arguments only a newer extension understands. One that does not would ignore the argument and say it did the job (to_text on an older
 // one just scrolls a screen), so they are sent only to an extension that says it has them: `tabs_context` with caps: true answers
 // "sc-caps {...}" from a newer one, and with its list of tabs from an older one.
-const needs = (tool, a) => [...(tool === 'computer' && a.to_text != null ? ['to_text'] : []), ...(tool === 'find' ? ['find'] : [])];
+const needs = (tool, a) => [...(tool === 'computer' && a.to_text != null ? ['to_text'] : []), ...(tool === 'find' ? ['find'] : []),
+  ...(a.expect != null ? ['expect'] : []), ...(tool === 'form_input' && a.fields != null ? ['fields'] : [])];
 async function abilities(client) {
   if (client.caps?.length) return client.caps;                 // asked once when it said something; an older one is asked again: it may have been reloaded
   const [first] = await client.call('tabs_context', { caps: true });

@@ -62,3 +62,69 @@ test('find, alone or in a batch, is not sent to an extension that does not say i
   assert.notEqual(ok.isError, true);
   assert.deepEqual(sent(), [{ tool: 'find', args: { query: 'add to cart' } }]);
 });
+
+// A server of its own for each of these: what the bridge has learned about the extension (its caps) is kept for the life of the server.
+async function fresh(run) {
+  const c = new Client({ name: 'tools-compat-fresh', version: '0' });
+  await c.connect(new StdioClientTransport({ command: process.execPath, args: ['bridge/mcp.js'], env: { ...process.env, SC_HOME } }));
+  try { return await run(c); } finally { await c.close(); }
+}
+
+test('expect is a few named keys on computer and on the batch and its items, form_input takes fields, and a key the schema has not is refused, not ignored', async () => {
+  const props = async name => (await tool(name)).inputSchema.properties;
+  const shape = { type: 'object', properties: { text: { type: 'string' }, gone: { type: 'string' }, url: { type: 'string' }, ref: { type: 'string' }, value: { type: ['string', 'boolean', 'number'] } }, additionalProperties: false };
+  const want = { ...shape, description: 'Check after the action, waiting up to 3 s; if it fails, the reply says what the page shows instead' };
+  assert.deepEqual((await props('computer')).expect, want);
+  const batch = await props('browser_batch');
+  assert.deepEqual(batch.expect, want);
+  assert.deepEqual(batch.actions.items.properties.expect, want);
+  const form = await props('form_input');
+  assert.deepEqual(Object.keys(form).sort(), ['fields', 'ref', 'tabId', 'value'], 'a field or fields');
+  assert.deepEqual((await tool('form_input')).inputSchema.required ?? [], [], 'neither ref nor value is required on its own');
+  assert.deepEqual(form.fields.items.required, ['ref', 'value']);
+  assert.equal(form.ref.type, 'string');
+  assert.match((await tool('browser_batch')).description, /Add expect to an item to check its result in the same call: \{text: "Thank you"\} must be on the page \(gone, url, or ref with value work too\); if it does not hold, the batch stops there and says what the page shows\./);
+  assert.match((await tool('form_input')).description, /Several fields in one call: fields \[\{ref, value\}, \.\.\.\]; each result is said, and it stops at the first that fails\.$/);
+  const r = await call('computer', { action: 'left_click', ref: 'ref_1', expect: { title: 'x' } });
+  assert.equal(r.isError, true);
+  assert.match(r.content[0].text, /Unrecognized key: "title"/);
+});
+
+test('expect and fields are sent to an extension that says it has them, as the extension takes them; to one that does not, they are not sent', async () => {
+  caps = null; got = [];
+  await fresh(async c => {
+    for (const [name, args] of [['computer', { action: 'left_click', ref: 'ref_1', expect: 'Thanks' }], ['form_input', { fields: [{ ref: 3, value: 'x' }] }],
+      ['browser_batch', { actions: [{ tool: 'wait', duration: 0.1 }], expect: { text: 'x' } }], ['browser_batch', { actions: [{ tool: 'form_input', args: { ref: 'ref_1', value: 'x' }, expect: 'y' }] }]]) {
+      const r = await c.callTool({ name, arguments: args });
+      assert.equal(r.isError, true, name);
+      assert.match(r.content[0].text, /^this browser's Superficial Control is older than this tool: reload the extension to use (expect|fields)$/, name);
+    }
+    assert.deepEqual(sent(), [], 'nothing was sent');
+    caps = ['expect', 'fields']; got = [];
+    await c.callTool({ name: 'computer', arguments: { action: 'click', ref: 7, expect: 'Thanks' } });
+    await c.callTool({ name: 'computer', arguments: { action: 'left_click', ref: 7, expect: { contains: 'Thanks', absent: 'Loading', url_contains: '/done' } } });
+    await c.callTool({ name: 'form_input', arguments: { fields: [{ ref: '[ref_3]', value: 'x' }, { ref: 4, value: true }] } });
+    await c.callTool({ name: 'browser_batch', arguments: { actions: [{ tool: 'click', ref: 5, expect: 'Done' }, { tool: 'form_input', args: { ref: 6, value: 'x' } }], expect: { ref: 6, value: 'x' } } });
+    assert.deepEqual(sent().map(c => c.args), [
+      { action: 'left_click', ref: 'ref_7', expect: { text: 'Thanks' } },
+      { action: 'left_click', ref: 'ref_7', expect: { text: 'Thanks', gone: 'Loading', url: '/done' } },
+      { fields: [{ ref: 'ref_3', value: 'x' }, { ref: 'ref_4', value: true }] },
+      { actions: [{ tool: 'computer', args: { action: 'left_click', ref: 'ref_5', expect: { text: 'Done' } } }, { tool: 'form_input', args: { ref: 'ref_6', value: 'x' } }], expect: { ref: 'ref_6', value: 'x' } },
+    ]);
+  });
+});
+
+test('fields may be written as an object of refs and values, as models do; without expect or fields nothing is asked of the extension', async () => {
+  caps = ['expect', 'fields']; got = [];
+  await fresh(async c => {
+    const r = await c.callTool({ name: 'form_input', arguments: { fields: { 3: 'a', ref_4: 'b' } } });
+    assert.notEqual(r.isError, true, r.content?.[0]?.text);
+    assert.deepEqual(sent()[0].args.fields, [{ ref: 'ref_3', value: 'a' }, { ref: 'ref_4', value: 'b' }]);
+  });
+  caps = null; got = [];
+  await fresh(async c => {
+    await c.callTool({ name: 'form_input', arguments: { ref: 'ref_1', value: 'x' } });
+    await c.callTool({ name: 'browser_batch', arguments: { actions: [{ tool: 'wait', duration: 0.1 }] } });
+    assert.deepEqual(got.map(g => g.tool), ['form_input', 'browser_batch'], 'what an older extension understands is sent without asking it anything');
+  });
+});

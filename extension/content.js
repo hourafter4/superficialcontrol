@@ -963,7 +963,9 @@
     }
     e.dispatchEvent(new Event('input', { bubbles: true }));
     e.dispatchEvent(new Event('change', { bubbles: true }));
-    return 'value set';
+    // Said as it is: a field that took something else (a number box that refuses "27,500", a date it cannot read, a mask) shows what it has, not what was asked.
+    const now = e.tagName === 'SELECT' || e.type === 'password' ? null : e.isContentEditable ? e.innerText : e.value;
+    return now != null && !same(now, String(value)) ? `value set, but it shows ${JSON.stringify(clip(now, 40))} now` : 'value set';
   }
 
   // The lists a dropdown the page draws opens: those it points to, those inside it, and the choices right after it. What a list offers: its options, else what it is made of.
@@ -998,6 +1000,61 @@
     return { value, says: !!w && (shown === w || shown.split(/\s*[,;|]\s*/).includes(w)), has: !!w && shown.includes(w), open: items.length > 0, options: [...new Set(words)].slice(0, 20), more: new Set(words).size > 20,
       several: found ? [] : part.map(i => norm(i.textContent)).slice(0, 8),
       hit: found && { ...place(found), text: norm(found.textContent), selected: marked(found) } };
+  }
+
+  // ---------- expect ----------
+  // The lines of text the page shows: the body's, and those of its open shadow roots and of frames of the same origin (innerText leaves them out of the host's).
+  function pageLines() {
+    const parts = [document.body?.innerText || ''];
+    for (const e of document.querySelectorAll('*')) {
+      if (e.shadowRoot) parts.push(deepText(e.shadowRoot));
+      else if (e.tagName === 'IFRAME') { try { if (e.contentDocument?.body) parts.push(e.contentDocument.body.innerText); } catch { /* cross-origin */ } }
+    }
+    return parts.join('\n').split('\n').map(norm).filter(Boolean);
+  }
+  // The same words (case, accents and spacing aside), or the same number ("27,500" and "27500": a page may write what it was given as it likes), or one of a list ("A, B").
+  const number = t => /^[-+]?\d[\d,\s]*(?:\.\d+)?$/.test(norm(t)) ? Number(norm(t).replace(/[,\s]/g, '')) : NaN;
+  const same = (a, b) => fold(a) === fold(b) || (number(a) === number(b) && !Number.isNaN(number(a))) || fold(a).split(/\s*[,;|]\s*/).includes(fold(b));
+  // What a control shows, against what was expected of it: { ok, desc, shows } (or an error: the ref is not on the page any more).
+  function shownBy(ref, want) {
+    let e;
+    try { e = el(ref); } catch (err) { return { error: err.message }; }
+    const r = role(e), desc = `${r || e.tagName.toLowerCase()} ${JSON.stringify(name(e, r))}`, w = String(want);
+    if (e.type === 'checkbox' || e.type === 'radio' || ['checkbox', 'radio', 'switch', 'menuitemcheckbox', 'menuitemradio'].includes(r)) {
+      const on = e.checked ?? e.getAttribute('aria-checked') === 'true', ask = ['true', 'on', 'checked', 'yes'].includes(fold(w)) ? true : ['false', 'off', 'unchecked', 'no'].includes(fold(w)) ? false : null;
+      return { desc, shows: on ? 'checked' : 'not checked', ok: ask === on };
+    }
+    if (e.tagName === 'SELECT') {
+      const chosen = [...e.selectedOptions];
+      return { desc, shows: chosen.map(o => norm(o.text)).join(', '), ok: chosen.some(o => same(o.text, w) || same(o.value, w)) };
+    }
+    const field = e.tagName === 'INPUT' || e.tagName === 'TEXTAREA' || e.isContentEditable || ['textbox', 'searchbox', 'combobox', 'listbox', 'spinbutton', 'slider'].includes(r);
+    const shown = e.type === 'password' ? '(a password)' : field ? clip(e.isContentEditable ? e.innerText : shows(e), 40) : clip(e.innerText || e.textContent, 40);
+    // A field must show what was asked; anything else that has text (a heading, a status) has it among its words.
+    return { desc, shows: shown, ok: field ? same(e.type === 'password' ? e.value : shown, w) || same(norm(e.isContentEditable ? e.innerText : shows(e)), w) : fold(e.innerText || e.textContent).includes(fold(w)) };
+  }
+  // For expect: does the page show it now? text: its words are in what the page shows; gone: they are; ref and value: that control shows that value. The line that has the
+  // words is said (when it is one line: a phrase may run over two elements).
+  function expects(want) {
+    const out = {};
+    if (want.text != null || want.gone != null) {
+      const lines = pageLines(), all = fold(lines.join(' '));
+      for (const [k, words] of [['text', want.text], ['gone', want.gone]]) {
+        if (words == null) continue;
+        const line = lines.find(l => fold(l).includes(fold(words)));
+        out[k] = { found: !!line || all.includes(fold(words)), line: line ? clip(line, 100) : '' };
+      }
+    }
+    if (want.ref != null) out.field = shownBy(want.ref, want.value);
+    return out;
+  }
+  // What the page shows, for the reply to an expect that did not hold: its messages (an alert, a status), and the lines of its text that have some of the words, else its first.
+  function glance(words) {
+    const msgs = [...document.querySelectorAll(LIVE)].filter(visible).map(a => norm(said(a))).filter(Boolean).slice(0, 2).map(t => `message ${JSON.stringify(clip(t, 100))}`);
+    const lines = pageLines(), ws = fold(words).split(' ').filter(w => w.length >= 3);
+    const near = lines.filter(l => ws.some(w => fold(l).includes(w))).slice(0, 3), shown = (near.length ? near : lines.slice(0, 3)).map(l => JSON.stringify(clip(l, 100)));
+    const all = [...msgs, ...shown];
+    return all.length ? `The page shows: ${all.join(' | ')}.` : 'The page shows no text.';
   }
 
   // Tag a file input (the ref itself, the control of a label, or one inside it) so CDP can find it by selector.
@@ -1284,5 +1341,5 @@
   // and each lookup by coordinates is given the first number to use, from a range of its own (a number below the counter changes nothing).
   // `floors` says so: a script without it is seeded once by the service worker that injects it.
   const seed = n => { if (n > nextRef) nextRef = n; };
-  window.__sc = { readPage, find, locate, setValue, choices, locked, view, pageText, overlay, seed, markFileInput, unmark, scrollAt, hit, seek, settled, floors: true };
+  window.__sc = { readPage, find, expects, glance, locate, setValue, choices, locked, view, pageText, overlay, seed, markFileInput, unmark, scrollAt, hit, seek, settled, floors: true };
 })();

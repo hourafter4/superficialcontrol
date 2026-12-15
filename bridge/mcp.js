@@ -8,7 +8,7 @@ import { z } from 'zod';
 import { BrowserClient } from './client.js';
 import { mcpName, who } from './identity.js';
 import { log } from './paths.js';
-import { ACTIONS, actionOf, refOf, prepare } from './compat.js';
+import { ACTIONS, actionOf, refOf, expectOf, fieldsOf, prepare } from './compat.js';
 
 const server = new McpServer({ name: 'superficial-control', version: '0.1.0' },
   { instructions: 'On your first navigate or tabs_create call, also pass task and model, so the user can tell their agents apart. When your task is done, close the tabs you opened (tabs_close). It needs no tabId: it closes them all and says which.' });
@@ -40,6 +40,10 @@ const about = {
 const foreground = z.boolean().optional().describe('Show the new tab to the user instead of opening it in the background (default false). Only when the user should watch it.');
 // Said one way, taken in the ways models write it: the schema fixes them before it checks (compat.js), and says only the one way.
 const ref = z.preprocess(refOf, z.string());
+const value = z.union([z.string(), z.boolean(), z.number()]);
+// Checked after the action, in the same call (extension/tools.js: verify). A string is taken as text; a key this does not have is refused, not ignored.
+const expect = z.preprocess(expectOf, z.strictObject({ text: z.string().optional(), gone: z.string().optional(), url: z.string().optional(), ref: ref.optional(), value: value.optional() }))
+  .optional().describe('Check after the action, waiting up to 3 s; if it fails, the reply says what the page shows instead');
 
 const TOOLS = {
   navigate: {
@@ -74,6 +78,7 @@ const TOOLS = {
       scroll_amount: z.number().optional(),
       to_text: z.string().optional(),
       duration: z.number().optional(),
+      expect,
       tabId,
     },
   },
@@ -82,16 +87,18 @@ const TOOLS = {
     inputSchema: { ref, paths: z.array(z.string()).min(1), tabId },
   },
   form_input: {
-    description: 'Set a form control by ref: select option (value or visible text), checkbox/radio/switch (true/false) or text. Also a dropdown the page draws itself (listed as combobox, with its value): pass the visible text of the option; it opens the list, picks the option, checks that the page took it and says what the control shows now. Faster than typing for selects and checkboxes. Refuses read-only and disabled fields: use the page\'s own control (a date picker).',
-    inputSchema: { ref, value: z.union([z.string(), z.boolean(), z.number()]), tabId },
+    description: 'Set a form control by ref: select option (value or visible text), checkbox/radio/switch (true/false) or text. Also a dropdown the page draws itself (listed as combobox, with its value): pass the visible text of the option; it opens the list, picks the option, checks that the page took it and says what the control shows now. Faster than typing for selects and checkboxes. Refuses read-only and disabled fields: use the page\'s own control (a date picker). Several fields in one call: fields [{ref, value}, ...]; each result is said, and it stops at the first that fails.',
+    inputSchema: { ref: ref.optional(), value: value.optional(), fields: z.preprocess(fieldsOf, z.array(z.object({ ref, value }))).optional(), tabId },
   },
   browser_batch: {
-    description: 'Run several actions in order in ONE call. Use it whenever you already know the next steps (e.g. fill several fields then click submit), which saves a model round trip per action. Stops at the first failure and reports which actions ran. Each item: {tool: "computer", args: {action: "left_click", ref: "ref_3"}}; args may be written inline, and a computer action may be the tool: {tool: "wait", duration: 1}. What is new or changed on the page is returned after the last action.',
+    description: 'Run several actions in order in ONE call. Use it whenever you already know the next steps (e.g. fill several fields then click submit), which saves a model round trip per action. Stops at the first failure and reports which actions ran. Each item: {tool: "computer", args: {action: "left_click", ref: "ref_3"}}; args may be written inline, and a computer action may be the tool: {tool: "wait", duration: 1}. Add expect to an item to check its result in the same call: {text: "Thank you"} must be on the page (gone, url, or ref with value work too); if it does not hold, the batch stops there and says what the page shows. What is new or changed on the page is returned after the last action.',
     inputSchema: {
       actions: z.array(z.object({
         tool: z.string(),
         args: z.record(z.string(), z.any()).optional(),
+        expect,
       }).passthrough()).min(1),
+      expect,
     },
   },
   request_user: {

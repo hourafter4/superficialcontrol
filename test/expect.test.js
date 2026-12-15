@@ -1,0 +1,180 @@
+import os from 'node:os';
+// Do and check in one call: an `expect` on an action or on a batch item (text on the page, text gone, the address, what a field shows), waited for up to 3 s; when it does
+// not hold the call fails, says the action was done and what the page shows instead, and a batch stops there. And form_input with several fields, each result said.
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+
+const SC_HOME = `${os.tmpdir()}/sc-expect`;
+fs.rmSync(SC_HOME, { recursive: true, force: true });
+process.env.SC_HOME = SC_HOME;
+const { launch } = await import('./launch.js');
+const { serve } = await import('./server.js');
+const { BrowserClient } = await import('../bridge/client.js');
+
+let ctx, srv, base, A;
+const text = c => c.filter(x => x.type === 'text').map(x => x.text).join('\n');
+const ref = (tree, re) => {
+  const line = tree.split('\n').find(l => re.test(l));
+  assert.ok(line, `no line matching ${re} in:\n${tree}`);
+  return line.match(/\[(ref_\d+)\]/)[1];
+};
+const fails = p => p.then(() => 'did not fail', e => e.message);
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const pageText = async () => text(await A.call('get_page_text', {}));
+const tree = async () => text(await A.call('read_page', { full: true }));
+const load = async () => { const nav = text(await A.call('navigate', { url: `${base}/expect.html` })); return re => ref(nav, re); };
+
+before(async () => {
+  ({ srv, base } = await serve());
+  ({ ctx } = await launch({ scHome: SC_HOME, profile: '.profiles/expect' }));
+  for (let i = 0; i < 50 && !(fs.existsSync(`${SC_HOME}/run`) && fs.readdirSync(`${SC_HOME}/run`).length); i++) await new Promise(r => setTimeout(r, 100));
+  A = new BrowserClient('expect');
+});
+after(async () => { A?.close(); await ctx?.close(); srv?.close(); });
+
+test('a batch fills a field, clicks, and checks the result in the same call: the line of the page that has it comes back, and the page answered late', async () => {
+  const at = await load();
+  const out = text(await A.call('browser_batch', { actions: [
+    { tool: 'form_input', args: { ref: at(/textbox "Loan amount"/), value: '27500' } },
+    { tool: 'computer', args: { action: 'left_click', ref: at(/button "Calculate"/) }, expect: { text: 'Payment every month' } },
+  ] }));
+  assert.match(out, /^1\. form_input: textbox "Loan amount": value set\n2\. computer left_click: Clicked button "Calculate"\. Expect ok: text "Payment every month" \(the page says "Payment every month: \$598\.36"\)\./);
+  assert.doesNotMatch(out.split('\n\n')[0], /Stopped/);
+});
+
+test('gone, url and what a field shows are checked too, each said when it holds', async () => {
+  const at = await load();
+  assert.match(text(await A.call('computer', { action: 'left_click', ref: at(/button "Load"/), expect: { gone: 'Loading' } })), /Clicked button "Load"\. Expect ok: "Loading" is gone\./, 'it waited for the spinner to go');
+  const go = text(await A.call('computer', { action: 'left_click', ref: at(/button "Go to thanks"/), expect: { url: '#thanks', text: 'Thank you' } }));
+  assert.match(go, /Expect ok: the address has "#thanks"; text "Thank you" \(the page says "Thank you for your order"\)\./);
+  const fields = text(await A.call('browser_batch', { actions: [
+    { tool: 'form_input', args: { ref: at(/combobox "Plan"/), value: 'Pro' }, expect: { ref: at(/combobox "Plan"/), value: 'pro' } },
+    { tool: 'form_input', args: { ref: at(/checkbox "I agree"/), value: true }, expect: { ref: at(/checkbox "I agree"/), value: true } },
+    { tool: 'wait', duration: 0.1, expect: { ref: at(/textbox "Loan amount"/), value: '100,000' } },
+  ] }));
+  assert.match(fields, /1\. form_input: combobox "Plan": value set Expect ok: combobox "Plan" shows "Pro"\./);
+  assert.match(fields, /2\. form_input: checkbox "I agree": checked=true Expect ok: checkbox "I agree" shows "checked"\./);
+  assert.match(fields, /3\. computer wait: Waited\. Expect ok: textbox "Loan amount" shows "100000" \(already so before the action\)\./, '100000 and 100,000 are the same number, and it was that before');
+});
+
+test('a string is text, and the words models use for the keys are taken', async () => {
+  const at = await load();
+  assert.match(text(await A.call('computer', { action: 'left_click', ref: at(/button "Calculate"/), expect: 'Payment every month' })), /Expect ok: text "Payment every month"/);
+  assert.match(text(await A.call('computer', { action: 'wait', duration: 0.1, expect: { contains: 'payment', absent: 'Loading', url_contains: 'expect.html' } })), /Expect ok: the address has "expect\.html" \(already so before the action\); text "payment" \(the page says "Payment every month: \$598\.36"; already so before the action\); "Loading" is gone\.$/);
+});
+
+test('what does not hold: the action was done, each thing that is wrong is said, and so is what the page shows', async () => {
+  const at = await load();
+  const r = await fails(A.call('computer', { action: 'left_click', ref: at(/button "Submit empty"/), expect: { text: 'Thank you', gone: 'Email is required', url: '/nope' } }));
+  assert.match(r, /^Clicked button "Submit empty"\. Expect failed after 3 s \(the action above was done\): the address is "http:\/\/127\.0\.0\.1:\d+\/expect\.html", which has no "\/nope"; text "Thank you" is not on the page; "Email is required" is still on the page \("Email is required"\)\. The page shows: message "Email is required" \| "Calculate Slow calculate Submit empty Go to thanks Load"\.$/);      // (the line that has "thank", the nearest to the words)
+});
+
+test('a field that shows something else than expected says what it shows, and a value the page changed is told by form_input itself', async () => {
+  const at = await load();
+  const r = await fails(A.call('form_input', { ref: at(/textbox "Locked"/), value: 'x', expect: { ref: at(/textbox "Locked"/), value: 'x' } }));
+  assert.equal(r, 'textbox "Locked": value set, but it shows "keep" now Expect failed after 3 s (the action above was done): textbox "Locked" shows "keep", not "x".');
+});
+
+test('a batch stops at the first expect that does not hold: what follows is not run, and the page is as it was', async () => {
+  const at = await load();
+  const out = text(await A.call('browser_batch', { actions: [
+    { tool: 'computer', args: { action: 'left_click', ref: at(/button "Submit empty"/) }, expect: { text: 'Thank you' } },
+    { tool: 'computer', args: { action: 'left_click', ref: at(/button "Calculate"/) } },
+  ] }));
+  assert.match(out, /^1\. computer left_click: Clicked button "Submit empty"\. Expect failed after 3 s \(the action above was done\): text "Thank you" is not on the page\. The page shows: message "Email is required"/);
+  assert.match(out, /\nStopped; 1 later action\(s\) not run\./);
+  assert.doesNotMatch(out.split('\n\n')[0], /FAILED/, 'the click worked: it is the expectation that did not');
+  await sleep(600);
+  assert.doesNotMatch(await pageText(), /Payment every month/, 'the second click was not made');
+});
+
+test('an expect on the batch is the last action\'s, and is checked once', async () => {
+  const at = await load();
+  const out = text(await A.call('browser_batch', { actions: [{ tool: 'wait', duration: 0.1 }, { tool: 'computer', args: { action: 'left_click', ref: at(/button "Calculate"/) } }], expect: { text: 'Payment' } }));
+  assert.equal(out.split('\n\n')[0].split('Expect ok').length - 1, 1);
+  assert.match(out, /\n2\. computer left_click: Clicked button "Calculate"\. Expect ok: text "Payment"/);
+  assert.doesNotMatch(out, /1\. computer wait: Waited\. Expect/);
+});
+
+test('an expect that cannot be checked is refused before anything is done: not a key it does not have, not half of a field check', async () => {
+  const at = await load();
+  const calc = at(/button "Calculate"/);
+  for (const [expect, want] of [
+    [{ title: 'x' }, /^expect has no "title": it takes text, gone, url, or ref with value, e\.g\. \{text: "Thank you"\} or \{ref: "ref_3", value: "4"\}$/],
+    [{}, /^expect needs text, gone, url, or ref with value, e\.g\./],
+    [42, /^expect needs text, gone, url, or ref with value, e\.g\./],
+    [{ ref: 'ref_1' }, /^expect ref needs value: what that field must show/],
+    [{ value: 'x' }, /^expect value needs ref: the field that must show it/],
+    [{ text: '  ' }, /^expect text needs the words to look for, e\.g\. \{text: "Thank you"\}$/],
+  ]) assert.match(await fails(A.call('computer', { action: 'left_click', ref: calc, expect })), want, JSON.stringify(expect));
+  const batch = await fails(A.call('browser_batch', { actions: [{ tool: 'computer', args: { action: 'left_click', ref: calc } }, { tool: 'wait', duration: 0.1, expect: { title: 'x' } }] }));
+  assert.match(batch, /^browser_batch item 2: expect has no "title"/);
+  await sleep(600);
+  assert.doesNotMatch(await pageText(), /Payment every month/, 'nothing was clicked, not even the first item of the batch');
+});
+
+test('form_input sets several fields in one call and says each result; the first that fails ends it and says what was not set', async () => {
+  const at = await load();
+  const [amt, term, plan, agree] = [/textbox "Loan amount"/, /spinbutton "Term"/, /combobox "Plan"/, /checkbox "I agree"/].map(at);
+  const out = text(await A.call('form_input', { fields: [{ ref: amt, value: '27500' }, { ref: term, value: '4' }, { ref: plan, value: 'Pro' }, { ref: agree, value: true }] }));
+  assert.equal(out, ['1. textbox "Loan amount": value set', '2. spinbutton "Term": value set', '3. combobox "Plan": value set', '4. checkbox "I agree": checked=true'].join('\n'));
+  const now = await tree();
+  assert.match(now, /textbox "Loan amount" \[ref_\d+\] value="27500"/);
+  assert.match(now, /spinbutton "Term" \[ref_\d+\] value="4"/);
+  const stop = await fails(A.call('form_input', { fields: [{ ref: amt, value: '1' }, { ref: 'ref_99999', value: 'x' }, { ref: term, value: '5' }] }));
+  assert.equal(stop, ['Not all fields were set:', '1. textbox "Loan amount": value set', '2. ref_99999: FAILED ref_99999 is stale or not found. Re-read the page.', 'Stopped; 1 later field(s) not set.'].join('\n'));
+  const after = await tree();
+  assert.match(after, /textbox "Loan amount" \[ref_\d+\] value="1"/, 'the first was set');
+  assert.match(after, /spinbutton "Term" \[ref_\d+\] value="4"/, 'the one after the failure was not');
+  assert.match(text(await A.call('form_input', { fields: { [amt]: '5' } })), /^1\. textbox "Loan amount": value set$/, '{ref: value} is a list of fields too');
+  assert.equal(await fails(A.call('form_input', { fields: [{ ref: amt }] })), 'form_input fields needs a list of ref and value, e.g. fields: [{ref: "ref_3", value: "text"}]');
+  assert.equal(await fails(A.call('form_input', {})), 'form_input needs ref and value, e.g. {ref: "ref_3", value: "text"}');
+});
+
+test('fields in a batch item read as the item\'s own, and an expect after them is checked', async () => {
+  const at = await load();
+  const out = text(await A.call('browser_batch', { actions: [
+    { tool: 'form_input', args: { fields: [{ ref: at(/textbox "Loan amount"/), value: '27500' }, { ref: at(/spinbutton "Term"/), value: '4' }] }, expect: { ref: at(/spinbutton "Term"/), value: '4' } },
+    { tool: 'computer', args: { action: 'left_click', ref: at(/button "Calculate"/) }, expect: { text: '598.36' } },
+  ] }));
+  assert.match(out, /^1\. form_input: 1\. textbox "Loan amount": value set\n {3}2\. spinbutton "Term": value set Expect ok: spinbutton "Term" shows "4"\.\n2\. computer left_click: /);
+  const bad = text(await A.call('browser_batch', { actions: [{ tool: 'form_input', args: { fields: [{ ref: at(/textbox "Loan amount"/), value: '9' }, { ref: 'ref_99999', value: 'x' }] } }, { tool: 'wait', duration: 0.1 }] }));
+  assert.match(bad, /^1\. form_input: FAILED Not all fields were set:\n {3}1\. textbox "Loan amount": value set\n {3}2\. ref_99999: FAILED ref_99999 is stale or not found\. Re-read the page\.\nStopped; 1 later action\(s\) not run\./);
+});
+
+test('form_input says what a field shows when it is not what it was given: a number box that refuses the comma, a date it cannot read, a mask, a page that puts its own value back', async () => {
+  const at = await load();
+  assert.equal(text(await A.call('form_input', { ref: at(/spinbutton "Term"/), value: '27,500' })), 'spinbutton "Term": value set, but it shows "" now');
+  assert.equal(text(await A.call('form_input', { ref: at(/textbox "Date"/), value: '15 Mar 2027' })), 'textbox "Date": value set, but it shows "" now');
+  assert.equal(text(await A.call('form_input', { ref: at(/textbox "Phone"/), value: '5551234567' })), 'textbox "Phone": value set, but it shows "(555) 123-4567" now');
+  assert.equal(text(await A.call('form_input', { ref: at(/textbox "Locked"/), value: 'x' })), 'textbox "Locked": value set, but it shows "keep" now');
+  assert.equal(text(await A.call('form_input', { ref: at(/textbox "Loan amount"/), value: '27500' })), 'textbox "Loan amount": value set', 'what it was given: nothing to add');
+  assert.equal(text(await A.call('form_input', { ref: at(/spinbutton "Term"/), value: 4 })), 'spinbutton "Term": value set', 'a number for a number box');
+});
+
+test('a check that held before the action says so: it proves nothing about the action', async () => {
+  const at = await load();
+  const first = text(await A.call('computer', { action: 'left_click', ref: at(/button "Calculate"/), expect: { text: 'Payment every month' } }));
+  assert.doesNotMatch(first, /already so/, 'it was not there before the first click');
+  const again = text(await A.call('computer', { action: 'left_click', ref: at(/button "Calculate"/), expect: { text: 'Payment every month', gone: 'Loading', url: 'expect.html' } }));
+  assert.match(again, /Expect ok: the address has "expect\.html" \(already so before the action\); text "Payment every month" \(the page says "Payment every month: \$598\.36"; already so before the action\); "Loading" is gone\./);
+});
+
+test('a click that goes to another page: the address and the text of the page that came are what is checked, and what it shows when it is not what was expected', async () => {
+  const nav = text(await A.call('navigate', { url: `${base}/form.html` }));
+  const out = text(await A.call('browser_batch', { actions: [
+    { tool: 'form_input', args: { fields: [{ ref: ref(nav, /textbox "Name"/), value: 'Ada' }, { ref: ref(nav, /combobox "Plan"/), value: 'Pro' }] } },
+    { tool: 'computer', args: { action: 'left_click', ref: ref(nav, /button "Create account"/) }, expect: { url: '/result.html?name=Ada', text: 'Account created' } },
+  ] }));
+  assert.match(out, /^1\. form_input: 1\. textbox "Name": value set\n {3}2\. combobox "Plan": value set\n2\. computer left_click: Clicked button "Create account"\. Page changed: .*Expect ok: the address has "\/result\.html\?name=Ada"; text "Account created" \(the page says "Account created"\)\./s);
+  const nav2 = text(await A.call('navigate', { url: `${base}/form.html` }));
+  const bad = await fails(A.call('computer', { action: 'left_click', ref: ref(nav2, /button "Create account"/), expect: { text: 'Welcome back' } }));
+  assert.match(bad, /Expect failed after 3 s \(the action above was done\): text "Welcome back" is not on the page\. The page shows: "Account created" \| "name=" \| "email="\./);
+});
+
+test('fields use the dropdown code of form_input: a dropdown the page draws is picked with its clicks, and the result is that of one call', async () => {
+  const nav = text(await A.call('navigate', { url: `${base}/dropdowns.html` }));
+  const out = text(await A.call('form_input', { fields: [{ ref: ref(nav, /combobox "All time"/), value: 'Past Year' }, { ref: ref(nav, /combobox "Sort by"/), value: 'oldest' }] }));
+  assert.equal(out, ['1. combobox "All time": picked "Past Year"; it shows "Past Year" now', '2. combobox "Sort by": picked "Oldest"; it shows "Oldest" now'].join('\n'));
+});
