@@ -152,6 +152,66 @@ test('the welcome page shows the agent intro without ever showing the setup one'
   } finally { await p.close(); }
 });
 
+// A first load has no role to go by until the host's hello comes: nothing is kept yet, and no host has spoken. For up to a second the page then holds
+// both intros back, so the one that is not for this browser is never drawn first; after that, no word means the user's own Chrome. The status port
+// and the kept role are stand-ins here (this page is made to look like a first load), so the test says when a snapshot comes.
+async function firstLoad() {
+  const p = await ctx.newPage();
+  await p.addInitScript(() => {
+    window.__intros = [];                              // [intro, hidden, ms since the page began] for every change of an intro's `hidden`
+    new MutationObserver(ms => { for (const m of ms) window.__intros.push([m.target.id, m.target.hidden, performance.now()]); })
+      .observe(document, { subtree: true, attributes: true, attributeFilter: ['hidden'] });
+    chrome.storage.local.get = async () => ({});
+    const connect = chrome.runtime.connect;
+    chrome.runtime.connect = function (info) {
+      if (info?.name !== 'status') return connect.call(this, info);
+      const listeners = [];
+      window.__push = snapshot => listeners.forEach(f => f({ agents: [], sessions: [], ...snapshot }));
+      return { onMessage: { addListener: f => listeners.push(f) }, onDisconnect: { addListener() {} } };
+    };
+  });
+  await p.goto(`chrome-extension://${EXT_ID}/welcome.html`);
+  return p;
+}
+const intros = p => p.evaluate(() => ['mainIntro', 'agentIntro'].map(id => document.getElementById(id).hidden));   // [main, agent]
+
+test('the welcome page keeps both intros hidden for a second while it has no role, then shows the user\'s own Chrome\'s, with `sc browser` as the command', async () => {
+  const p = await firstLoad();
+  try {
+    await p.evaluate(() => window.__push({ connected: false, role: null, cmd: null }));
+    assert.deepEqual(await intros(p), [true, true]);
+    await sleep(500);
+    await p.evaluate(() => window.__push({ connected: false, role: null, cmd: null, agents: [] }));   // another snapshot with no role changes nothing
+    assert.deepEqual(await intros(p), [true, true]);
+    await p.locator('#mainIntro').waitFor({ state: 'visible', timeout: 3000 });
+    assert.equal(await p.locator('#agentIntro').isVisible(), false);
+    const [[id, hidden, at], ...more] = await p.evaluate(() => window.__intros);
+    assert.deepEqual([id, hidden, more.length], ['mainIntro', false, 0]);
+    assert.ok(at >= 1000, `shown ${Math.round(at)} ms after the page began`);
+    assert.equal(await p.locator('#browserCmd').innerText(), 'sc browser');
+    await p.evaluate(() => window.__push({ connected: true, role: 'agent', cmd: 'node /x/bridge/cli.js browser' }));   // a role that comes later still wins
+    await p.locator('#agentIntro').waitFor({ state: 'visible', timeout: 3000 });
+    assert.equal(await p.locator('#mainIntro').isVisible(), false);
+  } finally { await p.close(); }
+});
+
+test('a role that arrives within that second is shown at once, and the other intro never is', async () => {
+  for (const role of ['agent', 'main']) {
+    const p = await firstLoad();
+    try {
+      await p.evaluate(() => window.__push({ connected: false, role: null, cmd: null }));
+      await sleep(300);
+      await p.evaluate(role => window.__push({ connected: true, role, cmd: 'node /x/bridge/cli.js browser' }), role);
+      await p.locator(`#${role}Intro`).waitFor({ state: 'visible', timeout: 1000 });
+      await sleep(1200);                               // past the second: the timer must not show the other one
+      const changes = await p.evaluate(() => window.__intros);
+      assert.deepEqual(changes.map(([id, hidden]) => [id, hidden]), [[`${role}Intro`, false]], role);
+      assert.ok(changes[0][2] < 1000, `${role}: shown ${Math.round(changes[0][2])} ms after the page began`);
+      assert.equal(await p.locator(`#${role === 'agent' ? 'main' : 'agent'}Intro`).isVisible(), false);
+    } finally { await p.close(); }
+  }
+});
+
 // The worker reads the role it kept (bridgeRole, bridgeCmd) before it answers any status. A read that fails must leave the role unknown, not make every
 // status fail. Here the worker of a copy of the extension has that read fail, in a browser of its own on a throwaway profile (the user's own Chrome kind).
 test('a worker whose read of the kept role fails still answers the status', async () => {

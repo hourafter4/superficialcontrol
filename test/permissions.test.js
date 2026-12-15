@@ -80,3 +80,54 @@ test('switching the mode or removing an allowed site applies to the next call', 
     assert.match(removed?.message || '', /did not allow Windsurf on localhost/);
   } finally { C.close(); }
 });
+
+// The prompt takes the focus only from a user who is in the browser. With no Chrome window in front they are probably in the terminal the agent runs
+// in, and what they type there must not land in the prompt: it opens behind, a notification says it is waiting, and a click on that brings it up.
+// This browser has a focused window, so the worker is told whether one is; the window and notification calls are written down on the way through.
+for (const focused of [true, false]) {
+  test(focused ? 'with a Chrome window in front the prompt opens in front, and posts no notification'
+    : 'with no Chrome window in front the prompt opens behind, a notification says so, and a click on it brings the prompt up', async () => {
+    const other = base.replace('127.0.0.1', 'localhost'), host = new URL(other).host, name = focused ? 'Yan' : 'Zed';
+    await sw.evaluate(o => chrome.storage.local.set(o), { permMode: 'ask', sites: {} });
+    await sw.evaluate(focused => {
+      const w = chrome.windows, n = chrome.notifications, was = { last: w.getLastFocused, create: w.create, update: w.update, note: n.create, clear: n.clear };
+      const seen = globalThis.__seen = { windows: [], updates: [], notes: [], cleared: [] };
+      w.getLastFocused = async () => ({ focused });
+      w.create = function (o) { seen.windows.push(o); return was.create.call(this, o); };
+      w.update = function (id, o) { seen.updates.push([id, o]); return was.update.call(this, id, o); };
+      n.create = function (id, o, ...rest) { seen.notes.push({ id, title: o.title }); return was.note.call(this, id, o, ...rest); };
+      n.clear = function (id, ...rest) { seen.cleared.push(id); return was.clear.call(this, id, ...rest); };
+      globalThis.__unspy = () => { w.getLastFocused = was.last; w.create = was.create; w.update = was.update; n.create = was.note; n.clear = was.clear; };
+    }, focused);
+    const D = new BrowserClient(name);
+    const seen = () => sw.evaluate(() => __seen);
+    try {
+      const done = D.call('navigate', { url: `${other}/form.html` }).then(() => null, e => e);
+      const prompt = await ctx.waitForEvent('page', { predicate: p => p.url().includes('permission.html'), timeout: 10000 });
+      await prompt.waitForSelector('#host:not(:empty)');
+      let s = await seen();
+      assert.deepEqual(s.windows.map(w => [w.type, w.focused]), [['popup', focused]]);
+      if (focused) assert.deepEqual(s.notes, []);
+      else {
+        assert.equal(s.notes.length, 1);
+        assert.match(s.notes[0].id, /^perm-/);
+        assert.equal(s.notes[0].title, `${name} wants to use ${host}`);
+        // A click on any other notification is not the prompt's to answer; one on this brings the prompt's window up.
+        await sw.evaluate(() => chrome.notifications.onClicked.dispatch('ask-1'));
+        s = await seen();
+        assert.deepEqual([s.updates, s.cleared], [[], []]);
+        await sw.evaluate(id => chrome.notifications.onClicked.dispatch(id), s.notes[0].id);
+        const windowId = await sw.evaluate(async id => (await chrome.tabs.query({ url: `chrome-extension://${id}/permission.html*` }))[0].windowId, EXT_ID);
+        assert.deepEqual((await seen()).updates, [[windowId, { focused: true }]]);
+        await sw.evaluate(() => { __seen.cleared = []; });
+      }
+      await prompt.click('#deny');
+      assert.match((await done)?.message || '', new RegExp(`did not allow ${name} on localhost`));
+      s = await seen();
+      if (!focused) assert.deepEqual(s.cleared, [s.notes[0].id], 'the notification goes when the prompt is answered');
+    } finally {
+      D.close();
+      await sw.evaluate(() => __unspy());
+    }
+  });
+}

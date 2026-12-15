@@ -132,9 +132,16 @@ async function group(s, tabId) {
   } catch { /* popup windows have no groups, and Chrome refuses while the user drags tabs: work on without */ }
 }
 
+// With no normal window to put a tab in (the user closed the last one, and Chrome stays up), tabs.create makes a window of its own accord and may
+// bring it to the front: a window is made on purpose instead, and takes the focus only if the agent asked for the front.
+async function createTab(url, foreground) {
+  if ((await chrome.windows.getAll({ windowTypes: ['normal'] })).length) return chrome.tabs.create({ url, active: foreground });
+  return (await chrome.windows.create({ url, focused: foreground })).tabs[0];
+}
+
 // Agent tabs open in the background so they don't pull the user away, unless the agent asks for the front.
 async function newTab(s, url = 'about:blank', foreground = false) {
-  const t = await chrome.tabs.create({ url, active: !!foreground });
+  const t = await createTab(url, !!foreground);
   made.add(t.id);
   s.opened.add(t.id);
   if (foreground) s.kept.add(t.id);                     // opened for the user to watch: the end of the session does not close it
@@ -248,6 +255,7 @@ function answer(p, choice) {
   if (choice === 'always') chrome.storage.local.get('sites').then(v => chrome.storage.local.set({ sites: { ...v.sites, [p.host]: true } }));
   for (const w of p.waiters) w();
   pushStatus();
+  chrome.notifications?.clear(`perm-${p.id}`);
   if (p.windowId != null) chrome.windows.remove(p.windowId).catch(() => {});
 }
 
@@ -262,8 +270,13 @@ async function checkSite(s, url) {
     p = { id: crypto.randomUUID(), key, host, s, windowId: null, choice: null, waiters: new Set() };
     prompts.set(p.id, p);
     pushStatus();
-    const w = await chrome.windows.create({ url: `permission.html?id=${p.id}`, type: 'popup', width: 440, height: 340, focused: true });
+    // The prompt takes the focus only from a user who is in the browser. With no Chrome window in front they are probably in the terminal the
+    // agent runs in, and what they type there must not land in the prompt: it opens behind, and a notification says it is waiting.
+    const away = (await chrome.windows.getLastFocused().catch(() => null))?.focused !== true;
+    const w = await chrome.windows.create({ url: `permission.html?id=${p.id}`, type: 'popup', width: 440, height: 340, focused: !away });
     p.windowId = w.id;
+    if (away) chrome.notifications?.create(`perm-${p.id}`, { type: 'basic', iconUrl: 'icon128.png', priority: 2, requireInteraction: true,
+      title: `${s.label} wants to use ${host}`, message: 'Click to allow or decline.' }, () => void chrome.runtime.lastError);
     pushStatus();
   }
   // Harnesses time out tool calls at about 60 s; the prompt stays open if this call gives up first.
@@ -276,6 +289,13 @@ async function checkSite(s, url) {
 
 chrome.windows.onRemoved.addListener(id => {
   for (const p of prompts.values()) if (p.windowId === id) { p.windowId = null; answer(p, 'deny'); }
+});
+// A click on the notification of a prompt that opened behind brings its window up. Other notifications are left as they are.
+chrome.notifications?.onClicked.addListener(id => {
+  const p = id.startsWith('perm-') && prompts.get(id.slice(5));
+  if (!p) return;
+  chrome.notifications.clear(id);
+  if (p.windowId != null) chrome.windows.update(p.windowId, { focused: true }).catch(() => {});
 });
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   const p = msg?.sc?.startsWith?.('perm') && prompts.get(msg.id);

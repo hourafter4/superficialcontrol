@@ -11,14 +11,19 @@ const MAIN_IDLE = 'Connected. Agents use the agent browser; set SC_BROWSER=main 
 const AGENT_IDLE = 'Connected. Your agents can use this browser now.';
 
 // Both intros start hidden. The role this browser was last told it has (kept in storage by the service worker) decides at once; with none kept,
-// the first status does, and no word on it means the user's own Chrome. Written only when it changes, so the intro that is not shown is never shown.
+// the first status that has one does. A first load has none until the host's hello comes, so for up to a second the page waits for it; after
+// that, no word means the user's own Chrome. Written only when it changes, so the intro that is not shown is never shown.
 const mainIntro = document.getElementById('mainIntro'), agentIntro = document.getElementById('agentIntro');
 const hide = (node, v) => { if (node.hidden !== v) node.hidden = v; };
 const showIntro = agent => { hide(mainIntro, agent); hide(agentIntro, !agent); };
 chrome.storage.local.get('bridgeRole').then(k => { if (k.bridgeRole && mainIntro.hidden && agentIntro.hidden) showIntro(k.bridgeRole === 'agent'); });
+let waiting = true;
+setTimeout(() => { waiting = false; if (mainIntro.hidden && agentIntro.hidden) showIntro(false); }, 1000);
 
+const browserCmd = document.getElementById('browserCmd');
 watchBridge(s => {
-  showIntro(s.role === 'agent');             // the agent browser has steps of its own; the user's own Chrome, or no word yet, gets the setup ones
+  if (s.role || s.connected || !waiting) showIntro(s.role === 'agent');   // the agent browser has steps of its own; the user's own Chrome, or no word, the setup ones
+  setCommand(browserCmd, s.cmd || 'sc browser');                          // in the user's own Chrome's step 2: what setup printed, when a host has said
   document.getElementById('status').classList.toggle('on', s.connected);
   document.getElementById('statusText').textContent = !s.connected
     ? 'Waiting for the bridge… this turns green when setup is done.' : connected(s, MAIN_IDLE);

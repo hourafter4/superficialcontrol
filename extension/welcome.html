@@ -26,6 +26,7 @@
   .status.on .dot { background: var(--ok); }
   .status:not(.on) .dot { animation: pulse 1.6s ease-in-out infinite; }
   .try code { font-size: 12px; color: var(--text); }
+  #browserCmd { overflow-wrap: anywhere; }
   .links { display: flex; gap: 20px; }
   small { color: var(--text-secondary); font-size: 12px; line-height: 1.6; }
 </style>
@@ -55,7 +56,7 @@
   <section class="step try">
     <span class="num">Step 2</span>
     <h2>Open the agent browser</h2>
-    <p>Setup ends by printing the command that opens it: <code>sc browser</code>. Run it once and follow its three steps: turn on Developer mode, click Load unpacked, and choose the extension folder it names.</p>
+    <p>Setup ends by printing the command that opens it: <code id="browserCmd">sc browser</code>. Run it once and follow its three steps: turn on Developer mode, click Load unpacked, and choose the extension folder it names.</p>
     <p>Then sign in there to the sites your agents need. The logins stay in that browser.</p>
   </section>
 

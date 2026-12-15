@@ -81,3 +81,38 @@ test('a link opened from an agent tab the user is watching comes to the front as
   assert.equal(await sw.evaluate(async i => (await chrome.tabs.get(i)).active, newId), true);
   await user.bringToFront();
 });
+
+// A Chrome with no normal window (the user closed the last one, and the app is still up): chrome.tabs.create would open a window of its own accord,
+// and may bring it to the front. The agent's tab is then given a window on purpose, unfocused unless the agent asked for the front. This browser
+// has windows, so the worker is told it has none; tabs.create is made to fail, so a tab made that way shows.
+test('with no normal window an agent\'s tab is made through windows.create: unfocused in the background, focused for the front', async () => {
+  await sw.evaluate(() => {
+    const w = chrome.windows, t = chrome.tabs, { getAll, create } = w, tabsCreate = t.create;
+    globalThis.__made = [];
+    globalThis.__restore = () => { w.getAll = getAll; w.create = create; t.create = tabsCreate; };
+    w.getAll = function (q) { return q?.windowTypes?.join() === 'normal' ? Promise.resolve([]) : getAll.call(this, q); };
+    w.create = function (o) { __made.push(o); return create.call(this, o); };
+    t.create = () => Promise.reject(new Error('tabs.create with no window to put the tab in'));
+  });
+  try {
+    const A = agent('Bg Six'), B = agent('Bg Seven');             // two sessions, so that each has a group, and a window, of its own
+    const back = `${base}/item.html?i=NoWindowBack`, up = `${base}/item.html?i=NoWindowFront`;
+    const backId = Number(text(await A.call('tabs_create', { url: back })).match(/tabId=(\d+)/)[1]);
+    assert.match(await front(), /i=User/, 'the user stays on their tab');
+    const upId = Number(text(await B.call('tabs_create', { url: up, foreground: true })).match(/tabId=(\d+)/)[1]);
+    assert.match(await front(), /i=NoWindowFront/);
+    assert.deepEqual(await sw.evaluate(() => __made), [{ url: back, focused: false }, { url: up, focused: true }]);
+    // Each is its session's tab, in its group, alone in a window that is not the user's.
+    assert.match(text(await A.call('tabs_context', {})), new RegExp(`\\* tabId=${backId} [^\\n]*i=NoWindowBack`));
+    assert.match(text(await B.call('tabs_context', {})), new RegExp(`\\* tabId=${upId} [^\\n]*i=NoWindowFront`));
+    const { tabs, userWindow } = await sw.evaluate(async ids => ({
+      tabs: (await Promise.all(ids.map(i => chrome.tabs.get(i)))).map(t => ({ window: t.windowId, grouped: t.groupId !== -1 })),
+      userWindow: (await chrome.tabs.query({ url: '*://*/*i=User*' }))[0].windowId,
+    }), [backId, upId]);
+    assert.deepEqual(tabs.map(t => t.grouped), [true, true]);
+    assert.equal(new Set([...tabs.map(t => t.window), userWindow]).size, 3);
+  } finally {
+    await sw.evaluate(() => __restore());
+    await user.bringToFront();
+  }
+});

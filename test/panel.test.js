@@ -11,6 +11,7 @@ const { launch, EXT_ID } = await import('./launch.js');
 const { serve } = await import('./server.js');
 const { mockLLM } = await import('./mockllm.js');
 const { SETUP } = await import('../extension/onboard.js');
+const { browserCommand } = await import('../bridge/agent-browser.js');
 
 let ctx, sw, srv, base, llm;
 before(async () => {
@@ -40,6 +41,7 @@ test('panel agent fills and submits the form from a streamed command batch', asy
   // This is the user's own Chrome, and agents work in the agent browser unless told otherwise: neither the welcome page nor the connect card
   // may say that agents use this browser, and the page says where they do work and how to change it.
   await welcome.locator('#statusText', { hasText: 'Connected' }).waitFor({ timeout: 10000 });
+  assert.equal(await welcome.locator('#browserCmd').innerText(), browserCommand(), 'step 2 gives the command setup printed, not just "sc browser"');
   assert.match(await welcome.locator('#statusText').textContent(), /agent browser[^]*SC_BROWSER=main/);
   const intro = await welcome.locator('#mainIntro').innerText();
   assert.match(intro, /agent browser/i);
