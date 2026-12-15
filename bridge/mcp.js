@@ -42,7 +42,7 @@ const foreground = z.boolean().optional().describe('Show the new tab to the user
 const ref = z.preprocess(refOf, z.string());
 const value = z.union([z.string(), z.boolean(), z.number()]);
 // Checked after the action, in the same call (extension/tools.js: verify). A string is taken as text; a key this does not have is refused, not ignored.
-const expect = z.preprocess(expectOf, z.strictObject({ text: z.string().optional(), gone: z.string().optional(), url: z.string().optional().describe('Part of the address: origin, path or hash (the query string only if it has ? = or &)'), ref: ref.optional(), value: value.optional() }))
+const expect = z.preprocess(expectOf, z.strictObject({ text: z.string().optional(), gone: z.string().optional(), url: z.string().optional().describe('The address contains this, in its origin, path or hash (in the query string only if this has ? = or &)'), ref: ref.optional(), value: value.optional() }))
   .optional().describe('Check after the action, waiting up to 3 s; if it fails, the reply says what the page shows instead');
 
 const TOOLS = {
