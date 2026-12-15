@@ -937,15 +937,20 @@
       pauseLabel();
       ui.root.classList.remove('on', 'think'); ui.hl.style.opacity = 0;
     },
-    // A call of the agent has ended. Its next may be a minute off (a slow model thinks that long), and a pill that has gone meanwhile reads as control lost:
-    // the pill, outline and cursor stay up, in a calm state (think), until `idle` ms pass without a call (the next call's show() takes the timer down), or
-    // the agent lets go of the tab (hide). Not under a card that waits for the user, nor over a pause: they have their own.
+    // A call of the agent has ended (on this tab or another of its session). Its next may be a minute off (a slow model thinks that long), and a pill that has gone
+    // meanwhile reads as control lost: the pill, outline and cursor stay up, in a calm state (think), until `idle` ms pass without a call (the next call's show()
+    // takes the timer down, and every call starts the time again), or the agent lets go of the tab (hide). Not under a card that waits for the user, nor over a
+    // pause: they have their own.
+    // Says whether an overlay is up here (for the service worker to know which tabs to go on keeping up).
     rest(idle) {
-      if (!ui || !ui.root.classList.contains('on') || ui.root.classList.contains('waiting') || ui.paused) return;
-      ui.root.classList.add('think');
-      ui.hl.style.opacity = 0;              // it is not pointing at anything now (a hover or a drag leaves its box up)
-      clearTimeout(idleTimer);
-      idleTimer = setTimeout(() => overlay.hide(), idle);
+      const up = !!ui && ui.root.classList.contains('on');
+      if (up && !ui.root.classList.contains('waiting') && !ui.paused) {
+        ui.root.classList.add('think');
+        ui.hl.style.opacity = 0;              // it is not pointing at anything now (a hover or a drag leaves its box up)
+        clearTimeout(idleTimer);
+        idleTimer = setTimeout(() => overlay.hide(), idle);
+      }
+      return up;
     },
     visible(v) { if (overlayHost) overlayHost.style.visibility = v ? 'visible' : 'hidden'; },
     status(text) { ensureOverlay().pill.textContent = text; },

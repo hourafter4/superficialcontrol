@@ -1,6 +1,6 @@
 // Service worker: sessions, tab ownership, and the two ways in —
 // the native bridge (external harnesses via MCP/CLI) and the side panel (built-in agent).
-import { tools, notes, note, call, ov, pageOpener, busy, ACTIONS, actionOf, urlOf, usage, bind, foreign, dialogOf, dialogLine, answers, release, drawing, DialogOpen } from './tools.js';
+import { tools, notes, note, call, ov, pageOpener, busy, keepUp, ACTIONS, actionOf, urlOf, usage, bind, foreign, dialogOf, dialogLine, answers, release, drawing, DialogOpen } from './tools.js';
 
 const HOST = 'com.superficialcontrol.bridge';
 const COLORS = [['#8958FE', 'purple'], ['#2F6FEB', 'blue'], ['#0D9488', 'cyan'], ['#D97706', 'yellow'], ['#DB2777', 'pink']];   // an agent's colour and the tab group colour that matches it
@@ -328,6 +328,7 @@ async function dispatch(s, name, args = {}) {
     s.busy--;
     s.actions++;
     s.activityAt = Date.now();
+    keepUp(s);                                      // (whatever the call was, and whether it worked)
     pushStatus();
   }
 }

@@ -1,8 +1,8 @@
 import os from 'node:os';
 // A slow model thinks for 10-30 s between two calls. The pill, outline and cursor used to go 4 s after each action, so the user saw control lost
 // in the middle of a task. Now they stay up between calls, in a calm state (the dot a ring, the outline and cursor softer, the label unchanged), and
-// go only when no call comes for a minute (shortened here: the worker takes `overlayIdle`, in ms, from storage), when the agent lets go of the tab,
-// or when the user pauses (the pause is what the pill says then).
+// go only when no call of the session comes for a minute (shortened here: the worker takes `overlayIdle`, in ms, from storage), when the agent lets
+// go of the tab, or when the user pauses (the pause is what the pill says then). A call on any tab keeps the overlay up in all of the session's tabs.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -113,6 +113,57 @@ test('every call starts the idle time again, a screenshot too (it shows no actio
   await sleep(1000);                                                    // 2.3 s and more after the navigation, whose time was up at 2: the screenshot's is not
   assert.equal(await up(page), true, 'the screenshot started the time again');
   await until(async () => !(await up(page)), 'the overlay to go', 6000);
+});
+
+test('a call on any tab of the session starts the idle time again in every tab that shows its overlay, whether the call worked or not; a tab that shows none is left alone', async () => {
+  await idle(2500);
+  const B = agent('twotabs');
+  await B.call('navigate', { url: `${base}/form.html?one` });
+  await B.call('tabs_create', { url: `${base}/list.html?two` });
+  await B.call('tabs_create', { url: `${base}/list.html?three` });
+  await until(() => pageOf('list.html?two') && pageOf('list.html?three'), 'the new tabs to load');
+  const [one, two, three] = ['form.html?one', 'list.html?two', 'list.html?three'].map(pageOf);
+  const ids = { two: await tabOf(two), three: await tabOf(three) };
+  await B.call('get_page_text', { tabId: ids.two });                    // an action in the second tab: its overlay is up too (the third has had none)
+  await sleep(1500);
+  await B.call('tabs_context', {});                                     // a call that is on no tab at all
+  await sleep(1500);                                                    // 3 s after the first tab's last action of its own, whose time was up at 2.5
+  assert.deepEqual([await up(one), await up(two)], [true, true], 'a call that is on no tab keeps the overlay in both');
+  await assert.rejects(B.call('computer', { action: 'left_click', ref: 'ref_9999', tabId: ids.two }), /stale or not found/);
+  const last = Date.now(), gone = {};
+  await sleep(1800);                                                    // 3.3 s after the call before it, whose time was up at 2.5
+  assert.deepEqual([await up(one), await up(two)], [true, true], 'so does a call that failed');
+  await until(async () => {
+    for (const [k, page] of Object.entries({ one, two })) if (!gone[k] && !(await up(page))) gone[k] = Date.now();
+    return gone.one && gone.two;
+  }, 'both overlays to go', 8000);
+  assert.ok(gone.one - last >= 2000 && gone.two - last >= 2000 && gone.one - last < 4500, `they went ${gone.one - last} and ${gone.two - last} ms after the last call`);
+  assert.ok(Math.abs(gone.one - gone.two) < 800, 'together');
+  const injected = await sw.evaluate(id => chrome.scripting.executeScript({ target: { tabId: id }, func: () => !!window.__sc }).then(r => r[0].result), ids.three);
+  assert.equal(injected, false, 'the tab that never showed an overlay was not given a script to keep one up');
+});
+
+test('a late answer to an earlier keep-up does not make the session forget a tab that a later call has shown the overlay in', async () => {
+  await idle(1500);
+  const C = agent('latecomer');
+  await C.call('navigate', { url: `${base}/form.html?late` });
+  const page = pageOf('form.html?late');
+  // The page answers the next keep-up late, and says that no overlay is up (as a page does that is just changing): by the time it comes, it is about the page as it was.
+  await sw.evaluate(() => {
+    globalThis.realRun = chrome.scripting.executeScript.bind(chrome.scripting);
+    let held = 1;
+    chrome.scripting.executeScript = async opts => {
+      if (opts.args?.[0] === 'overlay.rest' && held-- > 0) { await new Promise(r => setTimeout(r, 600)); return [{ result: { ok: true, value: false } }]; }
+      return globalThis.realRun(opts);
+    };
+  });
+  try {
+    await C.call('get_page_text', {});                                  // its keep-up is the one that is held ...
+    await C.call('computer', { action: 'wait', duration: 1.2 });        // ... while the next call has put the overlay up, and is still working when the answer comes
+  } finally {
+    await sw.evaluate(() => { chrome.scripting.executeScript = globalThis.realRun; });
+  }
+  await until(async () => !(await up(page)), 'the overlay to go after the idle time, as one that was kept up does', 5000);
 });
 
 test('a call ends the calm state at once; a card that waits for the user and a pause are not taken down by the idle time', async () => {

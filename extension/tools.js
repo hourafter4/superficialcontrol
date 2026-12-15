@@ -8,6 +8,7 @@ const lastPos = new Map();    // tabId -> {x, y}   cursor position survives navi
 // can never be another element's number, and can be told where it is from. Tabs of a session share a space: the next number to give
 // out, the highest one given, and for each tab the numbers it has listed.
 const spaceOf = new Map();    // tabId -> its session's ref space
+const lit = new Map();        // tabId -> { session }: the session whose overlay an action put up in it (see keepUp); a new object each time it does
 export const space = s => (s.refs ??= { next: 1, top: 0, listed: new Map() });
 export const bind = (tabId, s) => spaceOf.set(tabId, space(s));
 // Animation pace, set in the side panel: 'fast' (default: short glide, visuals don't hold up the action),
@@ -89,6 +90,7 @@ export const answers = (name, a, d) => name === 'computer' && (actionOf(a) === '
 // A session is over and its tab stays with the user. Dismiss a dialog that is still open (a page left on one is frozen), and let go of the
 // debugger: its bar goes from the tab, and what it switched on (a background tab drawing) with it.
 export async function release(tabId) {
+  lit.delete(tabId);
   if (held.delete(tabId)) await cdp(tabId, 'Page.handleJavaScriptDialog', { accept: false }).catch(() => {});
   forget(tabId);
   attached.delete(tabId);
@@ -110,7 +112,7 @@ export function orDialog(tabId, p) {
 }
 
 chrome.debugger.onDetach.addListener(src => { attached.delete(src.tabId); held.delete(src.tabId); forget(src.tabId); });
-chrome.tabs.onRemoved.addListener(id => { held.delete(id); watching.delete(id); unseen.delete(id); attached.delete(id); forget(id); lastPos.delete(id); spaceOf.get(id)?.listed.delete(id); spaceOf.delete(id); notes.delete(id); opened.delete(id); drove.delete(id); told.delete(id); });
+chrome.tabs.onRemoved.addListener(id => { lit.delete(id); held.delete(id); watching.delete(id); unseen.delete(id); attached.delete(id); forget(id); lastPos.delete(id); spaceOf.get(id)?.listed.delete(id); spaceOf.delete(id); notes.delete(id); opened.delete(id); drove.delete(id); told.delete(id); });
 // Notes for the next tool result in a tab (dialogs handled, popups opened, ...).
 export const notes = new Map();   // tabId -> string[]
 export function note(tabId, msg) { (notes.get(tabId) || notes.set(tabId, []).get(tabId)).push(msg); }
@@ -262,14 +264,19 @@ export async function ov(tabId, path, args = [], ms = 700) {
 }
 
 async function begin(tabId, session, status) {
+  lit.set(tabId, { session });
   session.activity = status;                       // shown in the side panel's agent list
   session.activityAt = Date.now();
   session.onActivity?.();                          // tells the side panel
   const shown = ov(tabId, 'begin', [session.label, session.color, lastPos.get(tabId), status, awake.has(tabId)]);       // (a tab drawn only for this call: the glow does not animate)
   if (pace === 'smooth') await shown;               // fast: the overlay catches up while the action runs
 }
-function end(tabId) {
-  ov(tabId, 'rest', [idle]);                       // the page keeps the overlay up, calm, and takes it down when no call comes for `idle` ms
+// A call of a session, on whatever tab, whether it worked or not, is the agent at work (the service worker calls this when each call ends). In every tab of the
+// session that shows its overlay the page keeps it up, calm, and takes it down when no call comes for `idle` ms: so control looks continuous, tab by tab, from the
+// first call to the last. The page says whether an overlay is up in it (and it was not hidden meanwhile, nor the page left): a tab where none is is forgotten,
+// unless an action has shown one there since the question was asked (the answer is about the page as it was).
+export function keepUp(session) {
+  for (const [id, was] of lit) if (was.session === session) ov(id, 'rest', [idle]).then(up => { if (up !== true && lit.get(id) === was) lit.delete(id); });
 }
 
 const told = new Map();       // tabId -> the "title — address" line the agent was last given for the tab
@@ -588,7 +595,6 @@ export const tools = {
     }
     await settle(tabId, 150, 15000);
     await begin(tabId, s, 'Opened page');
-    end(tabId);
     return 'Navigated. ' + await pageInfo(tabId);
   },
 
@@ -606,7 +612,6 @@ export const tools = {
     const r = await call(tabId, 'readPage', [a.filter || 'interactive', 40000, Date.now() - (drove.get(tabId) || 0), mode, Date.now() + PAGE_DEADLINE, !!a.now, range?.floor]);
     const tree = r.delta ?? r;
     listed(tabId, tree, range);
-    end(tabId);
     const was = told.get(tabId), info = await pageInfo(tabId);
     if (r.delta) {                      // a delta lists controls only: say when the title or address is not what the agent was last given
       if (info === was) return tree;
@@ -620,7 +625,6 @@ export const tools = {
   async get_page_text(tabId, a, s) {
     await begin(tabId, s, 'Reading text');
     const t = await call(tabId, 'pageText', []);
-    end(tabId);
     return `${await pageInfo(tabId)}\n${t}`;
   },
 
@@ -632,7 +636,6 @@ export const tools = {
     const r = await orDialog(tabId, call(tabId, 'setValue', [a.ref, a.value])) ?? 'the page opened a dialog';
     ov(tabId, 'ripple', [loc.x, loc.y]);
     ov(tabId, 'highlight', [null]);
-    end(tabId);
     return `${loc.desc}: ${r}`;
   },
 
@@ -669,7 +672,6 @@ export const tools = {
       }
     }
     ov(tabId, 'ripple', [loc.x, loc.y]);
-    end(tabId);
     return `Attached ${a.paths.map(p => p.split('/').pop()).join(', ')} to ${loc.desc}.`;
   },
 
@@ -780,11 +782,9 @@ export const tools = {
       }
       case 'screenshot': {
         const img = await screenshot(tabId);
-        end(tabId);                                         // (no action shows for it, but it is a call: the overlay's idle time starts again)
         return { text: `Screenshot ${img.width}x${img.height} (viewport CSS px; use these as coordinates). ${await pageInfo(tabId)}`, image: img };
       }
     }
-    end(tabId);
     return out;
   },
 };
