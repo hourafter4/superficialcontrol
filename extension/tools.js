@@ -696,46 +696,53 @@ export async function verify(tabId, want, before = new Set(), ms = EXPECT_MS) {
 }
 
 // A dropdown the page draws (a div, a button that opens a list: no <select>) is chosen the way a user does it, with real clicks: open it if it is closed, click the option
-// that says `value`, and say what the control shows now. A list this call opened is closed again if the page leaves it up (a list of checkboxes stays open after a tick,
-// over what is below it). It is only picked if the page took it: nothing changed is an error, so that a batch stops and the agent does not go on as if it were set.
+// that says `value` (as it says it: not one that only has the words, and not one of several), and say what the control shows now. A list this call opened is closed again if the
+// page leaves it up (a list of checkboxes stays open after a tick, over what is below it). It is only picked if the page took it: nothing changed is an error, so that a batch
+// stops and the agent does not go on as if it were set. What the page says is given in part (a long option, a long value): the reply is not the page.
+const shortly = (t, n = 80) => t.length > n ? t.slice(0, n - 1) + '…' : t;
 async function pick(tabId, a, loc) {
-  const want = String(a.value), q = JSON.stringify(want);
+  const want = String(a.value), q = JSON.stringify(shortly(want));
+  if (!want.trim()) throw new Error(`${loc.desc} is a dropdown: form_input needs the text of the option to choose, and the value is empty`);
   const look = () => call(tabId, 'choices', [a.ref, want, Date.now() - (drove.get(tabId) || 0)]);
+  const url = async () => (await chrome.tabs.get(tabId)).url, urlBefore = await url();
   let c = await look();
   const was = c.value, opened = !c.open;
-  if (c.says && opened) return `already shows ${JSON.stringify(c.value)}`;                // set, not toggled
+  if (c.says && opened) return `already shows ${JSON.stringify(shortly(c.value))}`;                // set, not toggled
   if (opened) { await click(tabId, loc); await settle(tabId); c = await look(); }
   let up = c.open, said, failed;                                                     // up: the list is there now (not once the page has gone on to another page)
   try {
     if (!c.hit) {
       if (!c.options.length) throw new Error(`${loc.desc} did not open a list of options: click it and read_page to see what it does`);
-      throw new Error(c.several.length ? `${q} matches several options of ${loc.desc}: ${c.several.join(', ')}. Use the whole text of one`
-        : `no option ${q} in ${loc.desc}; options: ${c.options.join(', ')}${c.more ? ', …' : ''}`);
+      throw new Error(c.twice.length ? `${q} is the text of ${c.twice.length} options of ${loc.desc}${c.twice.some(Boolean) ? ` (${c.twice.map(g => g || 'no group').join(', ')})` : ''}: form_input cannot tell them apart. Click the one you want`
+        : `no option ${q} in ${loc.desc}; options: ${c.options.map(o => shortly(o)).join(', ')}${c.more ? ', …' : ''}`);
     }
-    const text = JSON.stringify(c.hit.text);
+    const text = JSON.stringify(shortly(c.hit.text));
     if (c.hit.selected === true) said = `already ${text} (selected)`;                      // a checkbox clicked again would be cleared
     else {
       await click(tabId, c.hit);
       await settle(tabId);
       const now = await look().catch(e => { if (/stale or not found|did not respond/.test(e.message)) return null; throw e; });
       up = !!now?.open;
-      if (!now) said = `picked ${text}; the page went on to another page: ${await pageInfo(tabId)}`;       // (a filter that applies at once)
-      else if (now.has || now.hit?.selected === true) said = `picked ${text}${now.value ? `; it shows ${JSON.stringify(now.value)} now` : ''}`;
-      else if (now.value !== was) said = `picked ${text}; it shows ${JSON.stringify(now.value)} now (it was ${JSON.stringify(was)})`;
-      else throw new Error(`clicked ${text}, but ${loc.desc} still shows ${JSON.stringify(now.value)}: the page did not take it (read_page shows what changed)`);
+      const shows = now && JSON.stringify(shortly(now.value));
+      // Taken if it shows the choice where it did not before, or a box is ticked now (an option that the page marks may be marked because the pointer is over it).
+      if (!now) said = await url() !== urlBefore ? `picked ${text}; the page went on to another page: ${await pageInfo(tabId)}`       // (a filter that applies at once)
+        : `picked ${text}, but ${loc.desc} is not on the page now, so it could not be checked (read_page shows what is there)`;                // (drawn again, and not found)
+      else if (now.value !== was && now.has) said = `picked ${text}; it shows ${shows} now`;
+      else if (now.hit?.selected === true && (now.hit.box || !now.value)) said = `picked ${text}${now.value ? `; it shows ${shows} now` : ''}`;
+      else if (now.value !== was) said = `picked ${text}; it shows ${shows} now (it was ${JSON.stringify(shortly(was))})`;
+      else throw new Error(`clicked ${text}, but ${loc.desc} still shows ${shows}: the page did not take it (read_page shows what changed)`);
     }
   } catch (e) { failed = e; }
   const left = opened && up && await shut(tabId, a, look);
   if (failed) throw failed;
   return said + (left ? ' (its list is still open: click it to close it)' : '');
 }
-// Close a list that this call opened and the page left up: click what opens it, as a user does (a page may ignore the first click after a tick: cvbankas.lt), then Escape.
-// True if it is still up.
+// Close a list that this call opened and the page left up: click what opens it, as a user does (a page may ignore the first click after a tick: cvbankas.lt), and once more.
+// Not Escape: in a dialog it closes the dialog, and the choice with it. True if it is still up.
 async function shut(tabId, a, look) {
-  for (const how of ['click', 'click', 'Escape']) {
+  for (let i = 0; i < 2; i++) {
     try {
-      if (how === 'click') await click(tabId, await call(tabId, 'locate', [a.ref]));       // (where it is now: the page may have scrolled to the option)
-      else await pressKey(tabId, how);
+      await click(tabId, await call(tabId, 'locate', [a.ref]));                           // (where it is now: the page may have scrolled to the option)
       await settle(tabId);
       if (!(await look()).open) return false;
     } catch { return false; }                                                          // (the page has gone on, and the list with it)

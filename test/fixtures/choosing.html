@@ -1,0 +1,34 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Choosing</title>
+<style>
+body{font:16px system-ui;margin:20px}.dd{position:relative;margin:10px 0}.trg{display:inline-block;border:1px solid #888;padding:6px 12px;min-width:200px;cursor:pointer}
+.menu{display:none;position:absolute;left:60px;top:36px;border:1px solid #888;background:#fff;padding:0;margin:0;list-style:none;width:280px;z-index:5}.menu.on{display:block}
+.menu li,.menu .opt{padding:5px 10px;cursor:pointer}.menu b,.menu i{display:block;font-style:normal}
+</style></head>
+<body><h1>Choosing</h1>
+<p id="out">nothing chosen</p>
+<!-- Dropdowns whose options overlap, as real ones do: a part of "Vilnius, Lithuania" is an option, "Male" is a part of "Female", "No" of "Not applicable"; two options say
+     "Georgia" (one in each group); an option has a long text; options are made of blocks. A box (id, name) and a list after it that is hidden until the box is clicked. -->
+<div class="dd"><span>Location</span> <div class="trg" id="loc" tabindex="0">Vilnius, Lithuania</div>
+  <ul class="menu" id="loc-m"><li data-value="LT">Lithuania</li><li data-value="VNO">Vilnius, Lithuania</li><li data-value="KUN">Kaunas, Lithuania</li></ul></div>
+<div class="dd"><span>Gender</span> <div class="trg" id="gen" tabindex="0">Select</div>
+  <ul class="menu" id="gen-m"><li data-value="F">Female</li><li data-value="N">Non-binary</li></ul></div>
+<div class="dd"><span>Smoker</span> <div class="trg" id="smk" tabindex="0">Select</div>
+  <ul class="menu" id="smk-m"><li data-value="NA">Not applicable</li><li data-value="Y">Yes</li></ul></div>
+<div class="dd"><span>Region</span> <div class="trg" id="geo" tabindex="0">Choose</div>
+  <div class="menu" id="geo-m"><div class="grp">Europe<div class="opt" data-value="GE">Georgia</div></div><div class="grp">USA<div class="opt" data-value="US-GA">Georgia</div></div></div></div>
+<div class="dd"><span>Posted</span> <div class="trg" id="pst" tabindex="0">Any time</div>
+  <ul class="menu" id="pst-m"><li data-value="1">Any time</li><li data-value="2">Past Week</li><li data-value="3">Past Month</li><li data-value="4">Past Year</li></ul></div>
+<div class="dd"><span>Rated</span> <div class="trg" id="rat" tabindex="0">Any</div>
+  <ul class="menu" id="rat-m" role="listbox"><li role="option" data-value="1"><b>Past Year</b><i>3</i></li><li role="option" data-value="2"><b>Past Month</b><i>12</i></li></ul></div>
+<div class="dd"><span>Notes</span> <div class="trg" id="nts" tabindex="0">None</div>
+  <ul class="menu" id="nts-m"><li data-value="L">LONGOPTION</li><li data-value="S">Short</li></ul></div>
+<!-- a box to type in that offers a list (react-select, MUI Autocomplete): a value typed into it is not a choice -->
+<div class="dd"><span>City</span> <input id="city" role="combobox" aria-label="City" aria-autocomplete="list" aria-expanded="false"></div>
+<script>
+document.getElementById('nts-m').firstChild.textContent = 'x'.repeat(300);
+for (const id of ['loc', 'gen', 'smk', 'geo', 'pst', 'rat', 'nts']) {
+  const t = document.getElementById(id), m = document.getElementById(id + '-m');
+  t.onclick = () => m.classList.toggle('on');
+  for (const li of m.querySelectorAll('[data-value]')) li.onclick = () => { t.textContent = li.innerText.replace(/\s+/g, ' '); out.textContent = id + ' => ' + li.dataset.value; m.classList.remove('on'); };
+}
+</script></body></html>

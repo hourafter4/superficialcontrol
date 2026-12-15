@@ -1,0 +1,17 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Hovering</title>
+<style>body{font:16px system-ui;margin:20px}.trg{display:inline-block;border:1px solid #888;padding:6px 12px;min-width:200px;cursor:pointer}ul{position:absolute;margin:0;padding:0;list-style:none;border:1px solid #888;background:#fff;width:200px}li{padding:5px 10px}</style></head>
+<body><h1>Hovering</h1><p id="out">nothing chosen</p>
+<!-- downshift: aria-selected follows the option the pointer is over, and this page ignores the click (the choice is never made) -->
+<span>Plan</span> <div id="hv" style="display:inline-block" role="combobox" aria-haspopup="listbox" aria-expanded="false" aria-label="Plan"><span id="hv-t" tabindex="0" class="trg">Free</span><ul id="hv-m" role="listbox"></ul></div>
+<script>
+const t = document.getElementById('hv-t'), m = document.getElementById('hv-m'), hv = document.getElementById('hv');
+t.onclick = () => {
+  if (m.childElementCount) { m.replaceChildren(); hv.setAttribute('aria-expanded', 'false'); return; }
+  hv.setAttribute('aria-expanded', 'true');
+  m.replaceChildren(...['Free', 'Pro', 'Team'].map((x, i) => {
+    const li = document.createElement('li'); li.setAttribute('role', 'option'); li.setAttribute('aria-selected', String(i === 0)); li.textContent = x;
+    li.onmouseenter = () => { for (const o of m.children) o.setAttribute('aria-selected', String(o === li)); };
+    return li;
+  }));
+};
+</script></body></html>

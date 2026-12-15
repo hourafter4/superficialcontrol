@@ -36,7 +36,8 @@ test('the agent is told to close its tabs when its task is done: in the server\'
 
 test('form_input and read_page say that a dropdown the page draws is chosen by the text of its option', async () => {
   const { tools } = await client.listTools();
-  assert.match(tools.find(t => t.name === 'form_input').description, /dropdown the page draws itself.*visible text of the option/);
+  assert.match(tools.find(t => t.name === 'form_input').description, /dropdown the page draws itself.*visible text of the option, all of it as the listing says it \(a part of it is refused/);
+  assert.match(tools.find(t => t.name === 'form_input').description, /A box you type in that offers a list takes the text only/);
   assert.match(tools.find(t => t.name === 'read_page').description, /dropdown the page draws is a combobox with its value/);
 });
 

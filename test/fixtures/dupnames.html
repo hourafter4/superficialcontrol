@@ -1,0 +1,12 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Rows</title></head><body style="font:16px system-ui;margin:20px">
+<h1>Rows</h1>
+<!-- Controls with the same name in different rows (and in cards that are no rows): one that goes away is not "replaced" by the one of the next. -->
+<ul>
+<li id="r1"><span>Row A</span> <button>Remove</button></li>
+<li id="r2"><span>Row B</span> <button>Remove</button></li>
+</ul>
+<div class="card" id="c1"><span>Card A</span> <button>Delete</button></div>
+<div class="card" id="c2"><span>Card B</span> <button>Delete</button></div>
+<button id="hide">Collapse A</button>
+<script>hide.onclick = () => { r1.style.display = 'none'; c1.style.display = 'none'; };</script>
+</body></html>

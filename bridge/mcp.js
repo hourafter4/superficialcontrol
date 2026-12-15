@@ -87,7 +87,7 @@ const TOOLS = {
     inputSchema: { ref, paths: z.array(z.string()).min(1), tabId },
   },
   form_input: {
-    description: 'Set a form control by ref: select option (value or visible text), checkbox/radio/switch (true/false) or text. Also a dropdown the page draws itself (listed as combobox, with its value): pass the visible text of the option; it opens the list, picks the option, checks that the page took it and says what the control shows now. Faster than typing for selects and checkboxes. Refuses read-only and disabled fields: use the page\'s own control (a date picker). Several fields in one call: fields [{ref, value}, ...]; each result is said, and it stops at the first that fails.',
+    description: 'Set a form control by ref: select option (value or visible text), checkbox/radio/switch (true/false) or text. Also a dropdown the page draws itself (listed as combobox, with its value): pass the visible text of the option, all of it as the listing says it (a part of it is refused, with the options); it opens the list, picks the option, checks that the page took it and says what the control shows now. A box you type in that offers a list takes the text only: pick an option by clicking it. Faster than typing for selects and checkboxes. Refuses read-only and disabled fields: use the page\'s own control (a date picker). Several fields in one call: fields [{ref, value}, ...]; each result is said, and it stops at the first that fails.',
     inputSchema: { ref: ref.optional(), value: value.optional(), fields: z.preprocess(fieldsOf, z.array(z.object({ ref, value }))).optional(), tabId },
   },
   browser_batch: {

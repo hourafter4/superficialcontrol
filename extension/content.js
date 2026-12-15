@@ -233,7 +233,7 @@
       if (v && el.type === 'password') s.push('filled');       // never send a password to the agent
       else if (v) s.push('value=' + JSON.stringify(clip(v, 60)));
     }
-    if (el.disabled || el.getAttribute('aria-disabled') === 'true') s.push('disabled');
+    if (el.disabled === true || el.getAttribute('aria-disabled') === 'true') s.push('disabled');       // (a <form> answers .disabled with its field of that name)
     const expanded = clip(el.getAttribute('aria-expanded'), 10);      // (one line: what a page writes there cannot end it and start another)
     if (expanded) s.push('expanded=' + expanded);
     else if (r === 'combobox' && el.tagName !== 'SELECT') { const list = choicesAfter(el); if (list) s.push('expanded=' + visible(list)); }
@@ -367,12 +367,14 @@
   // Text lines (a live region's, a field's error) are keyed 'say:' or 'msg:' + a ref: they are new or changed like a control's line, but
   // when one goes it is not reported, only forgotten, so that it is told again if it comes back.
   const listed = new Map();      // key -> the line it was last listed with
+  const seenIn = new Map();      // ref -> [the first listing that had it, the last], as numbers: which controls came after which (see replacement)
+  let listings = 0;
   let order = new Map();         // key -> its place in the last listing: a sort moves nodes and changes none of their lines
   let lastRead = null;           // { filter, text, told } of the last whole listing it was given, and whether "unchanged" was said of it
   let readTick = 0;              // `ticks` as of the last listing it was given
   let textShown = new Set();     // the lines of the page's text it has been given
   // A page restored from the back/forward cache is the same document, but the agent has been elsewhere since: list it again.
-  addEventListener('pageshow', e => { if (e.persisted) { listed.clear(); order = new Map(); lastRead = null; textShown = new Set(); } });
+  addEventListener('pageshow', e => { if (e.persisted) { listed.clear(); seenIn.clear(); order = new Map(); lastRead = null; textShown = new Set(); } });
 
   // A ref the agent was shown that can no longer be used: removed from the page, or hidden. One that merely
   // scrolled out of view is still there.
@@ -562,6 +564,8 @@
     for (const id of ids) if (order.has(id)) { if (order.get(id) < at) moved = true; at = order.get(id); }
     order = new Map(ids.map((id, i) => [id, i]));
     const changes = [];
+    listings++;
+    for (const id of ids) if (id.startsWith('ref_')) seenIn.set(id, [seenIn.get(id)?.[0] ?? listings, listings]);
     // A message whose region was written to since the agent last read is told again, though its words are the same: it fired again.
     const again = key => key.startsWith('say:') && touched.get(byRef.get(key.slice(4))?.deref()) > readTick;
     out.forEach((line, i) => {
@@ -621,15 +625,21 @@
     return { x, y };
   }
 
-  // What the page shows now where a control that is hidden was: something the agent was shown with the same name (a page that swaps its <select> for a widget of its own).
+  // What the page shows now where a control that is hidden was: when it has swapped the control for another (a <select> for a widget of its own), that one: shown to the agent
+  // in a later listing than the last that had the hidden one, with its role and name, in the same row, and the only one. Not a control that only has the same words (the Remove
+  // button of the next row, which was listed with this one): that is not a swap, and the agent would act on the wrong one. Those are named, as others, and not suggested.
   function replacement(e) {
     const r = role(e), n = r && name(e, r), id = refOf.get(e);
     if (!n) return '';
+    const same = [];
     for (const [key, line] of listed) {
       if (key === id || !key.startsWith('ref_') || gone(key)) continue;
-      if (/^[a-z]+ ("(?:[^"\\]|\\.)*") \[/.exec(line)?.[1] === JSON.stringify(n)) return ` Now listed with that name: ${line}.`;
+      const m = /^(\w+) ("(?:[^"\\]|\\.)*") \[/.exec(line);
+      if (m && m[1] === r && m[2] === JSON.stringify(n)) same.push(key);
     }
-    return '';
+    const [now] = same;
+    if (same.length === 1 && seenIn.get(now)?.[0] > (seenIn.get(id)?.[1] ?? Infinity) && byRef.get(now)?.deref()?.closest(GROUPS) === e.closest(GROUPS)) return ` Now listed with that name: ${listed.get(now)}.`;
+    return same.length ? ` Other controls with that name: ${same.slice(0, 4).join(', ')} (they may be in other rows).` : '';
   }
 
   function locate(ref) {
@@ -1012,7 +1022,8 @@
     e.dispatchEvent(new Event('change', { bubbles: true }));
     // Said as it is: a field that took something else (a number box that refuses "27,500", a date it cannot read, a mask) shows what it has, not what was asked.
     const now = e.tagName === 'SELECT' || e.type === 'password' ? null : e.isContentEditable ? e.innerText : e.value;
-    return now != null && !same(now, String(value)) ? `value set, but it shows ${JSON.stringify(clip(now, 40))} now` : 'value set';
+    if (now != null && !same(now, String(value))) return `value set, but it shows ${JSON.stringify(clip(now, 40))} now`;
+    return r === 'combobox' && e.tagName !== 'SELECT' ? 'value set (typed only: pick an option from the list)' : 'value set';       // (a box that offers a list: the text is not a choice)
   }
 
   // The lists a dropdown the page draws opens: those it points to, those inside it, and the choices right after it. What a list offers: its options, else what it is made of.
@@ -1025,28 +1036,58 @@
     return [...new Set(lists)];
   }
   const itemsOf = l => { const o = [...l.querySelectorAll('[role=option]')]; return o.length ? o : choicesIn(l) || []; };
-  // Is an option ticked or selected? null when it does not say.
+  // Is an option ticked or selected? null when it does not say. And is that a box that is ticked (it is its own state), not an option that the page marks (some pages mark the
+  // one the pointer is over)?
   const marked = i => {
     const box = i.tagName === 'INPUT' ? i : i.querySelector('input[type=checkbox],input[type=radio]');
     if (box) return box.checked;
     for (const a of ['aria-selected', 'aria-checked']) if (i.hasAttribute(a)) return i.getAttribute(a) === 'true';
     return null;
   };
+  const boxed = i => i.tagName === 'INPUT' || !!i.querySelector('input[type=checkbox],input[type=radio]');
   const fold = t => norm(t).normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+  // Is `words` in `text` as words (case and accents aside)? "IT" is in "IT, Finance" and not in "Digital".
+  const phrase = (text, words) => { const w = fold(words); return !!w && new RegExp(`(?<![\\p{L}\\p{N}])${w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}\\p{N}])`, 'u').test(fold(text)); };
+  // What sets an option apart from another that says the same: the heading of the group it is in (a country under its continent), inside the list.
+  function groupOf(item, list) {
+    for (let g = item.parentElement; g && g !== list && list.contains(g); g = g.parentElement) {
+      const own = norm([...g.childNodes].filter(n => n.nodeType === 3).map(n => n.data).join(' '));
+      const head = g.getAttribute('aria-label') || own || [...g.children].find(c => !c.contains(item) && !choice(c) && norm(c.innerText))?.innerText;
+      if (head) return clip(head, 40);
+    }
+    return '';
+  }
 
-  // For form_input on a dropdown the page draws: whether its list is open (some of its options are shown), what it shows now, whether that has `want` in it, what the list
-  // offers, and the option that says `want` (exactly, else ignoring case and accents, else as a part of it when only one has it), scrolled into view, with where to click it.
+  // A dropdown's control drawn again by the page (a framework that mounts a new widget when the value changes): the one in view with the role and name it had.
+  const drawn = new Map();       // ref -> its role and name, as form_input saw it
+  function control(ref) {
+    try {
+      const e = el(ref), r = role(e);
+      drawn.set(ref, { r, n: name(e, r) });
+      return e;
+    } catch (err) {
+      const was = drawn.get(ref), now = was && [...document.querySelectorAll('*')].filter(e => role(e) === was.r && visible(e) && name(e, was.r) === was.n);
+      if (now?.length === 1) return now[0];
+      throw err;
+    }
+  }
+
+  // For form_input on a dropdown the page draws: whether its list is open (some of its options are shown), what it shows now, whether that says `want` (as it is: "Lithuania" is
+  // not what "Vilnius, Lithuania" says) or has it among its words, what the list offers, and the option that says `want`, scrolled into view, with where to click it. That option
+  // is the one that says exactly that, else the one that says it but for case and accents (a <select> is as strict): not one that only has the words (the "Female" of "Male"),
+  // and not one of several (two "Georgia"): then what the list offers is given, and where the same words come twice, the groups they are in.
   async function choices(ref, want, sinceInput) {
     await quiet(sinceInput);
-    const e = el(ref);
-    const items = (role(e) === 'listbox' ? [e] : popupsOf(e)).flatMap(itemsOf).filter(visible);
-    const w = fold(want), words = items.map(i => norm(i.textContent)), value = shows(e);
-    const [exact, loose, part] = [t => t === norm(want), t => fold(t) === w, t => fold(t).includes(w)].map(ok => items.filter((_, i) => ok(words[i])));
-    const found = exact[0] ?? loose[0] ?? (part.length === 1 ? part[0] : null), shown = fold(value);
-    // says: it shows exactly that (or has it among several, "A, B"); has: that is somewhere in what it shows.
-    return { value, says: !!w && (shown === w || shown.split(/\s*[,;|]\s*/).includes(w)), has: !!w && shown.includes(w), open: items.length > 0, options: [...new Set(words)].slice(0, 20), more: new Set(words).size > 20,
-      several: found ? [] : part.map(i => norm(i.textContent)).slice(0, 8),
-      hit: found && { ...place(found), text: norm(found.textContent), selected: marked(found) } };
+    const e = control(ref);
+    const had = new Set(), found = (role(e) === 'listbox' ? [e] : popupsOf(e)).flatMap(l => itemsOf(l).filter(visible).map(i => [i, l])).filter(([i]) => !had.has(i) && had.add(i));       // (once: a list may be in another)
+    const words = found.map(([i]) => norm(i.innerText)), w = fold(want), value = shows(e);
+    const [exact, loose] = [t => t === norm(want), t => fold(t) === w].map(ok => found.filter((_, i) => ok(words[i])));
+    const alike = exact.length ? exact : loose, one = alike.length === 1 ? alike[0][0] : null;
+    const names = [...new Set(words)].sort((a, b) => fold(b).includes(w) - fold(a).includes(w));       // (those with the words first: a long list shows them)
+    return { value: value.slice(0, 1000), says: !!w && fold(value) === w, has: phrase(value, want), open: found.length > 0,
+      options: names.slice(0, 20).map(t => clip(t, 200)), more: names.length > 20,
+      twice: alike.length > 1 ? alike.slice(0, 8).map(([i, l]) => groupOf(i, l)) : [],
+      hit: one && { ...place(one), text: clip(norm(one.innerText), 200), selected: marked(one), box: boxed(one) } };
   }
 
   // ---------- type ----------
