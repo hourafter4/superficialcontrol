@@ -46,7 +46,7 @@ The Ask view is a built-in chat agent. Click the toolbar icon, open the settings
 
 CONNECT AN AGENT HARNESS
 Agent harnesses reach the extension through a free local bridge. On install, a welcome page opens with the setup command and shows "bridge connected" when it works. One command, with Node.js 22 or later:
-  npx superficial-control setup
+  npx -y superficial-control setup
 Or, to set up from the source code on GitHub:
   git clone https://github.com/hourafter4/superficialcontrol && cd superficialcontrol && npm install --omit=dev && npm run setup
 Setup registers the bridge with Chrome and adds the "sc" MCP server to every agent it finds. Restart the browser once. The bridge talks to the extension over Chrome native messaging and a private Unix socket. It opens no network port.

@@ -64,14 +64,14 @@ function jsonConfig(file, key, entry) {
 const stdio = { command: NODE, args: [MCP] };
 const HARNESSES = [
   { id: 'claude', name: 'Claude Code', found: () => has('claude'),
-    apply: () => { run('claude', ['mcp', 'remove', '-s', 'user', NAME]); return remove ? { ok: true, note: 'removed' } : run('claude', ['mcp', 'add', '-s', 'user', NAME, '--', NODE, MCP]); } },
+    apply: () => { run('claude', ['mcp', 'remove', '-s', 'user', NAME]); return remove ? { ok: true } : run('claude', ['mcp', 'add', '-s', 'user', NAME, '--', NODE, MCP]); } },
   { id: 'codex', name: 'Codex (CLI, app)', found: () => has('codex'),
-    apply: () => { run('codex', ['mcp', 'remove', NAME]); return remove ? { ok: true, note: 'removed' } : run('codex', ['mcp', 'add', NAME, '--', NODE, MCP]); } },
+    apply: () => { run('codex', ['mcp', 'remove', NAME]); return remove ? { ok: true } : run('codex', ['mcp', 'add', NAME, '--', NODE, MCP]); } },
   { id: 'gemini', name: 'Gemini CLI', found: () => has('gemini'),
-    apply: () => { run('gemini', ['mcp', 'remove', '-s', 'user', NAME]); return remove ? { ok: true, note: 'removed' } : run('gemini', ['mcp', 'add', '-s', 'user', NAME, NODE, MCP]); } },
+    apply: () => { run('gemini', ['mcp', 'remove', '-s', 'user', NAME]); return remove ? { ok: true } : run('gemini', ['mcp', 'add', '-s', 'user', NAME, NODE, MCP]); } },
   // OpenCode's global config is JSONC (comments), so it is changed only through its own command.
   { id: 'opencode', name: 'OpenCode', found: () => has('opencode'),
-    apply: () => remove ? { ok: false, note: `remove "${NAME}" from ~/.config/opencode/opencode.json(c) by hand` }
+    apply: () => remove ? { ok: true, manual: `has no remove command: delete "${NAME}" from ~/.config/opencode/opencode.json(c) by hand` }
       : run('opencode', ['mcp', 'add', '--global', NAME, '--', NODE, MCP]) },
   { id: 'omp', name: 'omp (Oh My Pi)', found: () => has('omp') || fs.existsSync(`${H}/.omp`),
     apply: () => jsonConfig(`${H}/.omp/agent/mcp.json`, 'mcpServers', stdio) },
@@ -113,8 +113,8 @@ for (const h of HARNESSES) {
   let r;
   try { r = h.apply(); } catch (e) { r = { ok: false, note: e.message }; }
   if (!r.ok) failed++;
-  const status = r.ok ? (dry ? '' : remove ? 'removed' : 'added') : 'FAILED';
-  console.log(['  ' + h.name.padEnd(16), status, r.note].filter(Boolean).join(' '));
+  const status = r.manual ? '' : r.ok ? (dry ? '' : remove ? 'removed' : 'added') : 'FAILED';
+  console.log(['  ' + h.name.padEnd(16), status, r.manual || r.note].filter(Boolean).join(' '));
 }
 
 const unpacked = path.resolve(here, '../extension');             // a clone has it; the npm package does not (the store has it)

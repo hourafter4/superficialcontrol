@@ -1,6 +1,6 @@
 // First-run help shared by the welcome page and the side panel: how to connect coding agents.
 export const REPO = 'https://github.com/hourafter4/superficialcontrol';
-export const QUICK_SETUP = 'npx superficial-control setup';       // from npm: needs only Node.js
+export const QUICK_SETUP = 'npx -y superficial-control setup';       // from npm: needs only Node.js
 export const SOURCE_SETUP = `git clone ${REPO} && cd superficialcontrol && npm install --omit=dev && npm run setup`;
 export const HARNESSES = 'Claude Code, Codex, Gemini CLI, OpenCode, omp, Cursor, Claude Desktop and Windsurf';
 

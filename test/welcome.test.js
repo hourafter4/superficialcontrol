@@ -12,7 +12,7 @@ process.env.SC_HOME = SC_HOME;
 const { launch, EXT_ID } = await import('./launch.js');
 
 const manifest = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '../extension/manifest.json'), 'utf8'));
-const QUICK = 'npx superficial-control setup';
+const QUICK = 'npx -y superficial-control setup';
 const SOURCE = 'git clone https://github.com/hourafter4/superficialcontrol && cd superficialcontrol && npm install --omit=dev && npm run setup';
 
 let ctx, page;

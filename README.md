@@ -50,25 +50,31 @@ Claude in Chrome feels fast and smooth because of how it's built, not only becau
   - Clicks and key presses return the updated page, so the agent doesn't spend a turn re-reading it.
   - The side panel agent writes one-line commands, and each runs as soon as it has streamed in.
 - **Visible but not slow.** The cursor, highlights and status pill run alongside each action instead of before it, so the default **Fast** animation costs about as much as none (66 ms against 55 ms to type into a field). **Smooth** slows the cursor and typing down for demos and recordings; **Off** hides the overlay. Set it in the side panel.
-- **Any model in the side panel.** Use any OpenAI-compatible endpoint (OpenAI, OpenRouter, Groq, DeepSeek, Gemini, Ollama, LM Studio) or Anthropic. The command language needs no tool-calling support, so small and local models can drive it too.
+- **Any model in the side panel.** Tap a provider (Claude, OpenAI, OpenRouter, OpenCode, DeepSeek, Gemini, Groq, Mistral, xAI, Ollama on this Mac, or any OpenAI-compatible address) and follow its steps; OpenRouter signs in with one button. The command language needs no tool-calling support, so small and local models can drive it too.
 
 ## Quick start
 
-You need Chrome, or another Chromium browser such as Edge, Brave, Arc or Vivaldi, and Node.js 22 or later ([nodejs.org](https://nodejs.org)).
+You need Chrome, or another Chromium browser such as Edge, Brave, Arc or Vivaldi, on macOS, and Node.js 22 or later ([nodejs.org](https://nodejs.org), the LTS version).
 
-**Install the extension from the [Chrome Web Store](https://chromewebstore.google.com/detail/superficial-control/febdmenhgffmgafdjbnnlkpdcpikcmhh).** You still need the bridge below so agents can reach it. To run the extension from a clone instead, load it unpacked (step 1 under the table).
+### 1. Install the extension
 
-Then connect your agents, in one of two ways. Both register the bridge with Chrome and add `sc` to every agent they find.
+**[Add Superficial to Chrome](https://chromewebstore.google.com/detail/superficial-control/febdmenhgffmgafdjbnnlkpdcpikcmhh)** from the Chrome Web Store.
 
-**Quick setup** needs only Node.js, with no clone. In a terminal:
+(Or run it from a clone: open `chrome://extensions`, turn on **Developer mode**, click **Load unpacked** and choose the `extension/` folder.)
+
+### 2. Connect your agents
+
+Pick one. Both register the bridge with Chrome and add the `sc` browser tools to every agent they find.
+
+**Quick setup** (no clone, needs only Node.js). Open Terminal and run:
 
 ```sh
-npx superficial-control setup
+npx -y superficial-control setup
 ```
 
-It copies the bridge to `~/.superficialcontrol/bridge`, a folder that stays, so that Chrome and your agents keep a path that does not change. Run `npx superficial-control@latest setup` any time to update the copy. If the terminal says `command not found`, install Node.js from [nodejs.org](https://nodejs.org) (the LTS version), open a new terminal window and run it again.
+It keeps a copy of the bridge in `~/.superficialcontrol/bridge`, so Chrome and your agents always find it. If the terminal says `command not found`, install Node.js from [nodejs.org](https://nodejs.org), open a new terminal window and run it again.
 
-**From source** is for people who want the code. It sets up from the clone, so keep the clone where it is:
+**From source** (for people who want the code). Keep the folder where it is, because setup points at it:
 
 ```sh
 git clone https://github.com/hourafter4/superficialcontrol
@@ -77,27 +83,35 @@ npm install
 npm run setup
 ```
 
-Setup finds Claude Code, Codex (CLI and desktop app, which share one config), Claude Desktop, Cursor, VS Code, Windsurf, Antigravity, Kiro, LM Studio, Gemini CLI, OpenCode and omp, and adds the `sc` MCP server to each one:
+### 3. Restart Chrome
 
-- **Harnesses with their own `mcp add` command** are set up through that command.
-- **For the others**, setup merges the server into their JSON config. Your existing servers are kept and a `.bak` copy is written first.
+Quit Chrome and open it again, once. Chrome only notices the bridge at startup. The extension's welcome page turns green when it is connected.
 
-| Option | What it does |
+### 4. Ask your agent
+
+Restart your agent so it loads the new tools, then ask it, for example: *Use the sc browser tools to open example.com and tell me the headline.*
+
+To check from a terminal instead:
+
+```sh
+node ~/.superficialcontrol/bridge/cli.js navigate example.com    # after Quick setup
+node bridge/cli.js navigate example.com                          # in a clone
+```
+
+### Update, preview or undo
+
+| Command | What it does |
 |---|---|
-| `--dry-run` | Preview the changes |
-| `--only claude,cursor` | Limit which agents are set up |
-| `--remove` | Undo the setup (the copy in `~/.superficialcontrol/bridge` stays until you delete that folder) |
+| `npx -y superficial-control@latest setup` | Update to the latest version (in a clone: `git pull && npm run setup`) |
+| `npx -y superficial-control setup --dry-run` | Show what setup would change, change nothing |
+| `npx -y superficial-control setup --only claude,cursor` | Set up only these agents |
+| `npx -y superficial-control setup --remove` | Take Superficial out of your agents (then delete `~/.superficialcontrol` to remove the copy too) |
 
-Put them after `npx superficial-control setup`, or after `--` with `npm run setup` (`npm run setup -- --dry-run`).
+In a clone, put the same options after `--`: `npm run setup -- --dry-run`.
 
-1. Install the extension from the [Chrome Web Store](https://chromewebstore.google.com/detail/superficial-control/febdmenhgffmgafdjbnnlkpdcpikcmhh), or open `chrome://extensions`, turn on **Developer mode**, click **Load unpacked** and choose the `extension/` folder.
-2. **Restart the browser** once. Chrome only notices the bridge at startup.
-3. Check that it's connected:
+Setup finds Claude Code, Codex (CLI and desktop app, which share one config), Claude Desktop, Cursor, VS Code, Windsurf, Antigravity, Kiro, LM Studio, Gemini CLI, OpenCode and omp. Agents with their own `mcp add` command are set up through it; for the others, setup merges the server into their JSON config, keeps your existing servers and writes a `.bak` copy first.
 
-   ```sh
-   node bridge/cli.js navigate example.com       # after Quick setup: node ~/.superficialcontrol/bridge/cli.js
-   node bridge/cli.js read_page
-   ```
+**No coding agent?** Skip step 2: click the Superficial icon in the toolbar, tap your model provider (Claude, OpenAI, OpenRouter, OpenCode and more), follow its steps and ask.
 
 ### Connect your agent by hand
 
