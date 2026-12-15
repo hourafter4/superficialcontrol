@@ -56,6 +56,23 @@ test('scroll to_text goes through to an extension that says it has it', async ()
   assert.match(r.content[0].text, /^"Catalogue" is already on screen\./);
 });
 
+test('the first reply of a session ends with a few short rules for the agent; the ones after it do not', async () => {
+  const fresh = new Client({ name: 'mcp-rules-test', version: '0' });
+  await fresh.connect(new StdioClientTransport({ command: process.execPath, args: ['bridge/mcp.js'], env: { ...process.env, SC_HOME } }));
+  try {
+    const first = await fresh.callTool({ name: 'navigate', arguments: { url: `${base}/form.html`, task: 'rules' } });
+    const [page, rules] = first.content[0].text.split('\n\nRules for this browser (said once): ');
+    assert.match(page, /^Navigated\. Signup form — .*\n\nPage now:\n/, 'the page is first and as it was');
+    assert.match(rules, /^trust the listing and use its refs\.\n.*\n.*\n.*\n.*\n.*request_user\.$/, 'six lines, the last about request_user');
+    const next = await fresh.callTool({ name: 'read_page', arguments: { full: true } });
+    assert.doesNotMatch(next.content[0].text, /Rules for this browser/);
+    const shot = await fresh.callTool({ name: 'computer', arguments: { action: 'screenshot' } });
+    assert.deepEqual(shot.content.map(c => c.type), ['text', 'image'], 'a screenshot reply keeps its shape');
+    assert.doesNotMatch(shot.content[0].text, /Rules for this browser/);
+    await fresh.callTool({ name: 'tabs_close', arguments: { tabId: Number((await fresh.callTool({ name: 'tabs_context', arguments: {} })).content[0].text.match(/tabId=(\d+)/)[1]) } });
+  } finally { await fresh.close(); }
+});
+
 test('calls through to the browser; errors come back as isError', async () => {
   const r = await client.callTool({ name: 'navigate', arguments: { url: `${base}/list.html` } });
   assert.match(r.content[0].text, /Catalogue/);

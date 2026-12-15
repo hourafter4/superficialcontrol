@@ -15,6 +15,23 @@ const server = new McpServer({ name: 'superficial-control', version: '0.1.0' },
 let client;
 const browser = () => client ??= new BrowserClient(process.env.SC_NAME || mcpName(server.server.getClientVersion()?.name || 'mcp'), undefined, who('mcp'));
 
+// Said once, with the first reply that comes back: what a weak model gets wrong most (it reads the page again after every action, takes screenshots,
+// guesses URL parameters). The tool descriptions say it too, but they are read once and forgotten; a reply is read.
+const RULES = [
+  'Rules for this browser (said once): trust the listing and use its refs.',
+  'Clicks and typing return only what changed, so don\'t re-read the page after an action.',
+  'No screenshots unless the question is visual.',
+  'Batch steps you already know with browser_batch.',
+  'Use the page\'s own forms and filters, not guessed URL parameters.',
+  'Sign-ins and captchas: call request_user.',
+].join('\n');
+let rulesSaid = false;
+function withRules(content) {
+  rulesSaid = true;
+  const i = content.findIndex(c => c.type === 'text');
+  return i < 0 ? [...content, { type: 'text', text: RULES }] : content.map((c, j) => j === i ? { ...c, text: `${c.text}\n\n${RULES}` } : c);
+}
+
 const tabId = z.number().optional().describe('Tab (from tabs_context); default: the current tab.');
 const about = {
   task: z.string().optional().describe('First call: what you\'re doing in 2-4 words; names your tab group'),
@@ -94,7 +111,8 @@ const TOOLS = {
 for (const [name, def] of Object.entries(TOOLS)) {
   server.registerTool(name, def, async args => {
     try {
-      return { content: await browser().call(name, await prepare(browser(), name, args)) };
+      const content = await browser().call(name, await prepare(browser(), name, args));
+      return { content: rulesSaid ? content : withRules(content) };
     } catch (e) {
       log(`mcp ${name} error: ${e.message}`);
       return { isError: true, content: [{ type: 'text', text: e.message }] };
