@@ -101,8 +101,8 @@ code { font: 400 12px/1.4 var(--mono); background: var(--raised); padding: 0 4px
 .pick .name { font-weight: 600; }
 .pick .about { color: var(--text-muted); font-size: 11px; font-weight: 400; line-height: 1.35; }
 
-.current { display: flex; align-items: center; gap: 8px; min-height: 48px; padding: 2px 2px 2px 12px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-card); }
-.current::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--ok); flex: none; }
+#current > .current { display: flex; align-items: center; gap: 8px; min-height: 48px; padding: 2px 2px 2px 12px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-card); }
+#current > .current::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--ok); flex: none; }
 #currentText { flex: 1; min-width: 0; padding: 4px 0; }       /* name on top, model id below, never cut */
 #currentModel { display: block; max-width: 100%; overflow-wrap: anywhere; padding: 0; background: none; font-size: 12px; color: var(--text-muted); }
 #currentName { display: block; font-weight: 600; }
