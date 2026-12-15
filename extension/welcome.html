@@ -7,7 +7,8 @@
 <link rel="stylesheet" href="sidepanel.css">
 <style>
   body { display: block; height: auto; min-height: 100%; }
-  .wrap { max-width: 600px; margin: 0 auto; padding: 56px 24px 64px; display: grid; gap: 24px; }
+  .wrap, .set { display: grid; gap: 24px; }
+  .wrap { max-width: 600px; margin: 0 auto; padding: 56px 24px 64px; }
   .top { display: grid; gap: 12px; }
   .brandline { display: flex; align-items: center; gap: 8px; color: var(--text-secondary); }
   h1 { margin: 0; font: 600 24px/1.2 var(--sans); letter-spacing: -.01em; }
@@ -30,6 +31,8 @@
 </head>
 <body>
 <div class="wrap">
+<!-- Two sets, one shown: welcome.js picks by which browser this is (the user's own Chrome, or the agent browser). -->
+<div id="mainIntro" class="set">
   <div class="top">
     <div class="brandline">
       <svg class="mark" viewBox="0 0 16 16" aria-hidden="true"><rect x="1" y="1" width="14" height="14" rx="3.1" fill="#18181b" stroke="#8958FE" stroke-width="2"/><path fill="#ffffff" stroke="#ffffff" stroke-width=".6" stroke-linejoin="round" d="M4.6 3.9 L7.5 11.9 L8.6 8.6 L11.9 7.5 Z"/></svg>
@@ -60,6 +63,33 @@
     <h2>Or use the built-in agent</h2>
     <p>Click the Superficial Control icon in the toolbar to open the side panel, then add a key for any OpenAI-compatible model (OpenRouter, Groq, Gemini, Ollama…) or Anthropic. No setup command needed for this.</p>
   </section>
+</div>
+
+<div id="agentIntro" class="set" hidden>
+  <div class="top">
+    <div class="brandline">
+      <svg class="mark" viewBox="0 0 16 16" aria-hidden="true"><rect x="1" y="1" width="14" height="14" rx="3.1" fill="#18181b" stroke="#8958FE" stroke-width="2"/><path fill="#ffffff" stroke="#ffffff" stroke-width=".6" stroke-linejoin="round" d="M4.6 3.9 L7.5 11.9 L8.6 8.6 L11.9 7.5 Z"/></svg>
+      Superficial Control · by LYSIU
+    </div>
+    <h1>This is the agent browser</h1>
+    <p>A Chrome window of its own for your coding agents. They open pages, click, type and fill forms here while you watch, and your everyday Chrome stays yours.</p>
+  </div>
+
+  <section class="step">
+    <span class="num">Step 1</span>
+    <h2>Sign in once to the sites your agents need</h2>
+    <p>Agents work with whatever this window is signed in to, and the logins stay in this browser between runs. Passwords and passkeys work here as in Chrome, and you can add the iCloud Passwords extension to this browser.</p>
+    <small>If Chrome offers to save a password, answer it before an agent works in that tab. While that prompt is open, Chrome blocks the page's alert and confirm boxes, and the agent isn't told.</small>
+  </section>
+
+  <section class="step try">
+    <span class="num">Step 2</span>
+    <h2>Ask your agent</h2>
+    <p>Ask any coding agent that has the sc browser tools, for example: <code>Use the sc browser tools to open example.com and tell me the headline.</code></p>
+    <p>The first time an agent uses a site, a small window asks you to allow it. Its tabs get their own coloured group, and you see its cursor on the page.</p>
+    <div class="status" id="agentStatus"><span class="dot"></span><span id="agentStatusText">Waiting for the bridge…</span></div>
+  </section>
+</div>
 
   <div class="links"><a id="repo" target="_blank" rel="noopener">GitHub and docs</a><a id="privacy" target="_blank" rel="noopener">Privacy</a></div>
 </div>

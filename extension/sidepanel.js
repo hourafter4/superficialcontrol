@@ -55,7 +55,7 @@ function renderHere() {
 }
 $('cmd').textContent = SETUP;
 $('repo').href = REPO;
-copyOnClick($('copy'), SETUP);
+copyOnClick($('copy'), () => $('cmd').textContent);     // what the card shows: the setup command, or in the agent browser the one that opens it
 $('guide').onclick = e => { e.preventDefault(); chrome.tabs.create({ url: 'welcome.html' }); };
 $('addModel').onclick = () => { $('settings').hidden = false; $('baseUrl').focus(); };
 
@@ -223,12 +223,21 @@ $('viewAgents').append(needDot);
 const syncNeedDot = () => patchHidden(needDot, !(agentWaiting && $('viewAsk').getAttribute('aria-selected') === 'true'));
 new MutationObserver(syncNeedDot).observe($('viewAsk'), { attributes: true, attributeFilter: ['aria-selected'] });   // however the view was switched
 
+// In the agent browser (s.role) the status line and the connect card speak of it, and the card shows the command that opens it. In the user's
+// own Chrome, or while no host has said which it is, they are as the page has them: coding agents and the setup command.
+const mainConnect = { lead: $('connectLead').textContent, sub: $('connectSub').textContent };
+const agentConnect = { lead: 'Agent browser not connected', sub: 'Run this in a terminal:' };
+
 function renderAgents(s) {
   const list = s.sessions || [];
+  const agent = s.role === 'agent', inUse = s.connected && s.agents.length ? `in use by ${s.agents.join(', ')}` : '';
   $('bridge').classList.toggle('on', !!s.connected);
-  patchText($('bridgeText'), !s.connected ? 'Coding agents: not connected'
-    : s.agents.length ? `Connected · in use by ${s.agents.join(', ')}` : 'Coding agents connected');
+  patchText($('bridgeText'), agent ? `Agent browser · ${!s.connected ? 'not connected' : inUse || 'connected'}`
+    : !s.connected ? 'Coding agents: not connected' : inUse ? `Connected · ${inUse}` : 'Coding agents connected');
   patchHidden($('connect'), !!s.connected);
+  patchText($('connectLead'), (agent ? agentConnect : mainConnect).lead);
+  patchText($('connectSub'), (agent ? agentConnect : mainConnect).sub);
+  patchText($('cmd'), agent ? s.cmd || 'sc browser' : SETUP);
   patchText($('count'), String(list.length || ''));
   const ids = new Set(list.map(x => x.id));
   for (const id of [...agentCards.keys()]) if (!ids.has(id)) { agentCards.delete(id); clearTimeout(pausePending.get(id)?.timer); pausePending.delete(id); }

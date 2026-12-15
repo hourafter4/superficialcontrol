@@ -565,12 +565,28 @@ function expand(s) {
 
 // ---------- native bridge ----------
 let port = null;
-const bridge = { connected: false, error: null };    // shown on the welcome page and in the side panel
+// Shown on the welcome page and in the side panel. `role` is which browser this is: 'agent' (the agent browser, a Chrome of its own
+// for agents), 'main' (the user's own Chrome) or null (no host has said, and none did before). `cmd` is what opens the agent browser.
+const bridge = { connected: false, error: null, role: null, cmd: null };
+// The host's hello says which browser this is, and it is kept in storage: a snapshot from a worker that has just started, or whose host
+// is away, still says so, and the pages keep their wording. Every snapshot waits for this read; a hello that came first is newer.
+const bridgeKept = chrome.storage.local.get(['bridgeRole', 'bridgeCmd']).then(k => {
+  if (bridge.role) return;
+  bridge.role = k.bridgeRole ?? null;
+  bridge.cmd = k.bridgeCmd ?? null;
+});
 function connect() {
   if (port) return;
   port = chrome.runtime.connectNative(HOST);
   port.onMessage.addListener(async msg => {
-    if (msg.type === 'hello') { bridge.connected = true; bridge.error = null; pushStatus(); return; }
+    if (msg.type === 'hello') {
+      bridge.connected = true; bridge.error = null;
+      bridge.role = msg.role === 'agent' ? 'agent' : 'main';      // a host from before roles only ever served the user's own Chrome
+      bridge.cmd = msg.cmd || null;
+      chrome.storage.local.set({ bridgeRole: bridge.role, bridgeCmd: bridge.cmd });
+      pushStatus();
+      return;
+    }
     if (msg.type === 'session_end') { const gone = sessions.get(msg.session); if (gone) await wrapUp(gone); return; }
     const s = session(msg.session, msg.name);
     if (msg.who) { learn(s.who, msg.who); s.who.via = msg.who.via || s.who.via; }
@@ -608,6 +624,7 @@ async function sessionInfo(s) {
     actions: s.actions, error: s.error, since: s.since, paused: s.stopped, tabs, waitTab: ask ? [...asks].find(([, a]) => a === ask)?.[0] ?? null : null, permWindow: perm?.windowId ?? null };
 }
 async function statusSnapshot() {
+  await bridgeKept;
   const list = (await Promise.all([...sessions.values()].filter(live).map(sessionInfo))).filter(x => x.tabs.length || x.state !== 'idle');
   return { ...bridge, agents: [...new Set(list.filter(x => !x.panel).map(x => x.label))], sessions: list };
 }
