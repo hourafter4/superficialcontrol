@@ -10,13 +10,17 @@ const lastPos = new Map();    // tabId -> {x, y}   cursor position survives navi
 const spaceOf = new Map();    // tabId -> its session's ref space
 export const space = s => (s.refs ??= { next: 1, top: 0, listed: new Map() });
 export const bind = (tabId, s) => spaceOf.set(tabId, space(s));
-const hideTimers = new Map();
 // Animation pace, set in the side panel: 'fast' (default: short glide, visuals don't hold up the action),
 // 'smooth' (slower glide and visible typing, for demos and recordings) or 'off' (stored as animate: false).
 let pace = 'fast';
 const toPace = v => v === false ? 'off' : v === 'smooth' ? 'smooth' : 'fast';
-chrome.storage.local.get('animate').then(v => { pace = toPace(v.animate); });
-chrome.storage.onChanged.addListener(c => { if (c.animate) pace = toPace(c.animate.newValue); });
+// How long an agent's pill, outline and cursor stay up in a tab after its last call there: a model may think for a minute before the next one.
+// The page takes them down itself (see rest() in content.js), so that they go whatever the worker is doing. Only tests set another time (overlayIdle, ms).
+const IDLE = 60000;
+let idle = IDLE;
+const toIdle = v => v > 0 ? v : IDLE;
+chrome.storage.local.get(['animate', 'overlayIdle']).then(v => { pace = toPace(v.animate); idle = toIdle(v.overlayIdle); });
+chrome.storage.onChanged.addListener(c => { if (c.animate) pace = toPace(c.animate.newValue); if (c.overlayIdle) idle = toIdle(c.overlayIdle.newValue); });
 
 // When input (or a navigation) was last sent to each tab, or its page last finished loading: a page may answer a
 // moment later, so a read soon afterwards can't skip readPage's wait for the page to settle.
@@ -258,7 +262,6 @@ export async function ov(tabId, path, args = [], ms = 700) {
 }
 
 async function begin(tabId, session, status) {
-  clearTimeout(hideTimers.get(tabId));
   session.activity = status;                       // shown in the side panel's agent list
   session.activityAt = Date.now();
   session.onActivity?.();                          // tells the side panel
@@ -266,7 +269,7 @@ async function begin(tabId, session, status) {
   if (pace === 'smooth') await shown;               // fast: the overlay catches up while the action runs
 }
 function end(tabId) {
-  hideTimers.set(tabId, setTimeout(() => ov(tabId, 'hide'), 4000));
+  ov(tabId, 'rest', [idle]);                       // the page keeps the overlay up, calm, and takes it down when no call comes for `idle` ms
 }
 
 const told = new Map();       // tabId -> the "title — address" line the agent was last given for the tab
@@ -767,6 +770,7 @@ export const tools = {
       }
       case 'screenshot': {
         const img = await screenshot(tabId);
+        end(tabId);                                         // (no action shows for it, but it is a call: the overlay's idle time starts again)
         return { text: `Screenshot ${img.width}x${img.height} (viewport CSS px; use these as coordinates). ${await pageInfo(tabId)}`, image: img };
       }
     }

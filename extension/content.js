@@ -780,6 +780,12 @@
         max-width:70vw;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;transition:opacity .2s var(--ease),transform .2s var(--ease);display:flex;gap:8px;align-items:center}
       .on .pill{opacity:1;transform:translateX(-50%)}
       .pill .txt{overflow:hidden;text-overflow:ellipsis}
+      /* Between two calls the agent is thinking, and a slow model takes a while: the outline, cursor and pill stay up, softer, the dot a ring. The change waits a
+         second, so that calls that follow each other quickly do not make it blink. Nothing loops. */
+      .pill .dot{transition:background-color .3s var(--ease),box-shadow .3s var(--ease)}
+      .on.think .ring{opacity:.5;transition-delay:1s}
+      .on.think .cur{opacity:.6;transition-delay:1s}
+      .think .pill .dot{background:transparent;box-shadow:inset 0 0 0 2px var(--c);transition-delay:1s}
       .pz{pointer-events:none;visibility:hidden;flex:none;font:600 12px/1 var(--sans);color:#f4f4f5;background:rgba(255,255,255,.14);border:0;border-radius:999px;padding:4px 10px;margin:-4px -6px -4px 4px;cursor:pointer;
         transition:background-color .15s var(--ease),transform .15s var(--ease)}
       .on .pz{pointer-events:auto;visibility:inherit}   /* not "visible": the host is hidden while a screenshot is taken for the model */
@@ -874,7 +880,8 @@
   const paint = color => { if (color) { overlayHost.style.setProperty('--c', color); overlayHost.style.setProperty('--ink', inkOf(color)); } };
   const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;     // the cursor jumps and nothing ripples
   const pauseLabel = () => { ui.pz.textContent = ui.paused ? 'Resume' : 'Pause'; };      // the button says what a click does
-  let resumeTimer = 0;      // after a Resume nothing else takes the pill down (the agent's next action brings it back, and its own timer takes it down again)
+  let resumeTimer = 0;      // after a Resume nothing else takes the pill down (the agent's next action brings it back, and rest() takes it down again)
+  let idleTimer = 0;        // the agent's last call ended long ago (see rest): the pill, ring and cursor go
 
   const overlay = {
     // still: nobody is looking at this tab (it is drawn only because a call is working on it). Nothing in the overlay loops any more, so it costs
@@ -882,19 +889,31 @@
     show(label, color, start, still) {
       const u = ensureOverlay();
       if (!overlayHost.isConnected) document.documentElement.appendChild(overlayHost);
-      clearTimeout(resumeTimer);
+      clearTimeout(resumeTimer); clearTimeout(idleTimer);
       pauseLabel();
       paint(color);
       if (start) { pos.x = start.x; pos.y = start.y; u.cur.style.transform = `translate(${pos.x}px,${pos.y}px)`; }
       u.tag.textContent = label || 'Agent';
       u.root.classList.toggle('still', !!still);
+      u.root.classList.remove('think');
       u.root.classList.add('on');
     },
     hide(gone) {        // a paused agent's pill stays, with its Resume button, until the agent lets go of the tab (gone)
       if (!ui || (ui.paused && !gone)) return;
       if (gone) ui.paused = false;
+      clearTimeout(idleTimer);
       pauseLabel();
-      ui.root.classList.remove('on'); ui.hl.style.opacity = 0;
+      ui.root.classList.remove('on', 'think'); ui.hl.style.opacity = 0;
+    },
+    // A call of the agent has ended. Its next may be a minute off (a slow model thinks that long), and a pill that has gone meanwhile reads as control lost:
+    // the pill, outline and cursor stay up, in a calm state (think), until `idle` ms pass without a call (the next call's show() takes the timer down), or
+    // the agent lets go of the tab (hide). Not under a card that waits for the user, nor over a pause: they have their own.
+    rest(idle) {
+      if (!ui || !ui.root.classList.contains('on') || ui.root.classList.contains('waiting') || ui.paused) return;
+      ui.root.classList.add('think');
+      ui.hl.style.opacity = 0;              // it is not pointing at anything now (a hover or a drag leaves its box up)
+      clearTimeout(idleTimer);
+      idleTimer = setTimeout(() => overlay.hide(), idle);
     },
     visible(v) { if (overlayHost) overlayHost.style.visibility = v ? 'visible' : 'hidden'; },
     status(text) { ensureOverlay().pill.textContent = text; },
@@ -938,6 +957,8 @@
       u.ask.querySelector('.who').textContent = `${who} needs you`;
       u.ask.querySelector('.why').textContent = why;
       u.ask.classList.add('on');
+      clearTimeout(idleTimer);
+      u.root.classList.remove('think');
       u.root.classList.add('on', 'waiting');
       this.status(`Waiting for you: ${why}`);
     },
@@ -945,7 +966,7 @@
       const u = ensureOverlay();
       u.paused = !!on;
       clearTimeout(resumeTimer);
-      if (on) u.root.classList.add('on');
+      if (on) { clearTimeout(idleTimer); u.root.classList.remove('think'); u.root.classList.add('on'); }       // the pause is what the pill says now
       else resumeTimer = setTimeout(() => overlay.hide(), 3000);
       pauseLabel();
       this.status(on ? `${who} is paused` : `${who} can go on`);

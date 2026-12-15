@@ -70,7 +70,10 @@ test('still-waiting after timeout, then declined', async () => {
   assert.match(text(await pending), /The user declined/);
 });
 
-test('the Pause button on the page pauses the agent, Resume lets it go on', async () => {
+test('the Pause button on the page pauses the agent, Resume lets it go on', async t => {
+  await sw.evaluate(() => chrome.storage.local.set({ overlayIdle: 1200 }));       // an idle agent's pill goes after a minute: here, 1.2 s
+  t.after(() => sw.evaluate(() => chrome.storage.local.remove('overlayIdle')));
+  await new Promise(r => setTimeout(r, 150));
   await A.call('navigate', { url: `${base}/login.html?pause` });
   const page = ctx.pages().find(p => p.url().includes('login.html?pause'));
   const tabId = await sw.evaluate(async u => (await chrome.tabs.query({ url: u }))[0].id, page.url());
@@ -81,7 +84,7 @@ test('the Pause button on the page pauses the agent, Resume lets it go on', asyn
   await page.mouse.click(b.x, b.y);
   await new Promise(r => setTimeout(r, 300));
   await assert.rejects(A.call('computer', { action: 'scroll', scroll_direction: 'down' }), /paused you|paused agent|The user paused/);
-  await new Promise(r => setTimeout(r, 4500));                          // past the 4 s after which an idle agent's pill goes: a paused one stays
+  await new Promise(r => setTimeout(r, 2500));                          // past the idle time after which an idle agent's pill goes: a paused one stays
   b = await pill();
   assert.equal(b.label, 'Resume');
   assert.deepEqual([b.on, b.visibility], [true, 'visible'], 'the paused pill is still on screen');

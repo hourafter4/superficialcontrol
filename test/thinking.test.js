@@ -1,0 +1,181 @@
+import os from 'node:os';
+// A slow model thinks for 10-30 s between two calls. The pill, outline and cursor used to go 4 s after each action, so the user saw control lost
+// in the middle of a task. Now they stay up between calls, in a calm state (the dot a ring, the outline and cursor softer, the label unchanged), and
+// go only when no call comes for a minute (shortened here: the worker takes `overlayIdle`, in ms, from storage), when the agent lets go of the tab,
+// or when the user pauses (the pause is what the pill says then).
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+
+const SC_HOME = `${os.tmpdir()}/sc-thinking`;
+fs.rmSync(SC_HOME, { recursive: true, force: true });
+process.env.SC_HOME = SC_HOME;
+const { launch, EXT_ID } = await import('./launch.js');
+const { serve } = await import('./server.js');
+const { BrowserClient } = await import('../bridge/client.js');
+
+let ctx, sw, srv, base, A, ext;
+const clients = [];
+const agent = name => { const c = new BrowserClient(name); clients.push(c); return c; };
+const text = c => c.filter(x => x.type === 'text').map(x => x.text).join('\n');
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+async function until(probe, what, ms = 6000) {
+  const t0 = Date.now();
+  for (;;) {
+    const v = await probe();
+    if (v) return v;
+    if (Date.now() - t0 > ms) assert.fail(`${what}: not there after ${ms} ms`);
+    await sleep(50);
+  }
+}
+
+before(async () => {
+  ({ srv, base } = await serve());
+  ({ ctx, sw } = await launch({ scHome: SC_HOME, profile: '.profiles/thinking' }));
+  for (let i = 0; i < 50 && !(fs.existsSync(`${SC_HOME}/run`) && fs.readdirSync(`${SC_HOME}/run`).length); i++) await sleep(100);
+  A = agent('thinker');
+  ext = await ctx.newPage();
+  await ext.goto(`chrome-extension://${EXT_ID}/welcome.html`);          // any extension page can speak for the side panel
+});
+after(async () => { for (const c of clients) c.close(); await ctx?.close(); srv?.close(); });
+
+// The idle time the worker gives the page; no argument: the default (a minute).
+const idle = async ms => { await sw.evaluate(ms => ms ? chrome.storage.local.set({ overlayIdle: ms }) : chrome.storage.local.remove('overlayIdle'), ms); await sleep(150); };
+const pageOf = part => ctx.pages().find(p => p.url().includes(part));
+const tabOf = page => sw.evaluate(async u => (await chrome.tabs.query({ url: u }))[0].id, page.url());
+// The overlay is in a closed shadow root, which the extension's own script world can see into: what it shows in the tab of `page`.
+async function look(page) {
+  const id = await tabOf(page);
+  const [{ result }] = await sw.evaluate(id => chrome.scripting.executeScript({ target: { tabId: id }, func: () => {
+    for (const host of document.documentElement.children) {
+      const sh = chrome.dom.openOrClosedShadowRoot(host), root = sh?.querySelector('.root');
+      if (!root) continue;
+      const css = (sel, prop) => getComputedStyle(sh.querySelector(sel))[prop];
+      const pz = sh.querySelector('.pz').getBoundingClientRect();
+      return { classes: [...root.classList], pill: sh.querySelector('.txt').textContent, cursor: +css('.cur', 'opacity'), ring: +css('.ring', 'opacity'),
+        dot: css('.pill .dot', 'backgroundColor'), pause: { label: sh.querySelector('.pz').textContent, pointer: css('.pz', 'pointerEvents'), x: pz.left + pz.width / 2, y: pz.top + pz.height / 2 } };
+    }
+  } }), id);
+  return result;
+}
+const up = async page => (await look(page))?.classes.includes('on');
+const inOverlay = async (page, fn, ...args) => {
+  const id = await tabOf(page);
+  const [{ result }] = await sw.evaluate(`chrome.scripting.executeScript({ target: { tabId: ${id} }, args: ${JSON.stringify(args)}, func: async (...a) => {
+    for (const host of document.documentElement.children) { const sh = chrome.dom.openOrClosedShadowRoot(host); if (sh?.querySelector('.root')) return (${fn.toString()})(sh, ...a); }
+  } })`);
+  return result;
+};
+// The extension asks of the worker what the side panel's buttons do: the Close tabs button of the card of the agent named `label`.
+const closeTabs = label => ext.evaluate(async label => {
+  const status = await chrome.runtime.sendMessage({ sc: 'bridge' });
+  return chrome.runtime.sendMessage({ sc: 'session-close', id: status.sessions.find(s => s.label === label)?.id });
+}, label);
+
+test('the pill, outline and cursor stay up past the 4 s they used to go after, calm, with the label of the last action, and the Pause button can be pressed', async () => {
+  await idle();
+  await A.call('navigate', { url: `${base}/form.html?stay` });
+  const page = pageOf('form.html?stay');
+  const first = await until(async () => { const l = await look(page); return l?.classes.includes('think') && l; }, 'the overlay to settle into the calm state');
+  assert.ok(first.classes.includes('on'));
+  await sleep(4600);
+  const later = await look(page);
+  assert.deepEqual([later.classes.includes('on'), later.classes.includes('think')], [true, true], later.classes.join(' '));
+  assert.equal(later.pill, first.pill, 'the label is still what the last action said');
+  assert.ok(later.cursor > 0.3 && later.cursor < 0.9, `the cursor is softer, not gone: ${later.cursor}`);
+  assert.ok(later.ring > 0.3 && later.ring < 0.9, `so is the outline: ${later.ring}`);
+  assert.equal(later.dot, 'rgba(0, 0, 0, 0)', 'the dot is a ring');
+  assert.deepEqual([later.pause.label, later.pause.pointer], ['Pause', 'auto'], 'the user can pause the agent while it thinks');
+});
+
+test('it goes when no call has come for the idle time, and the next call brings it back', async () => {
+  await idle(1500);
+  await A.call('navigate', { url: `${base}/form.html?idle` });
+  const page = pageOf('form.html?idle');
+  const last = Date.now();
+  assert.equal(await up(page), true);
+  await until(async () => !(await up(page)), 'the overlay to go', 6000);
+  const s = Date.now() - last;
+  assert.ok(s >= 1200 && s < 3000, `it went ${s} ms after the last call, for an idle time of 1500`);
+  await A.call('computer', { action: 'scroll', scroll_direction: 'down' });
+  assert.equal(await up(page), true, 'the next call brings it back');
+});
+
+test('every call starts the idle time again, a screenshot too (it shows no action, but it is a call)', async () => {
+  await idle(2000);
+  await A.call('navigate', { url: `${base}/form.html?restart` });
+  const page = pageOf('form.html?restart');
+  await sleep(1300);
+  await A.call('computer', { action: 'screenshot' });
+  await sleep(1000);                                                    // 2.3 s and more after the navigation, whose time was up at 2: the screenshot's is not
+  assert.equal(await up(page), true, 'the screenshot started the time again');
+  await until(async () => !(await up(page)), 'the overlay to go', 6000);
+});
+
+test('a call ends the calm state at once; a card that waits for the user and a pause are not taken down by the idle time', async () => {
+  await idle();
+  await A.call('navigate', { url: `${base}/form.html?states` });
+  const page = pageOf('form.html?states');
+  const classes = () => inOverlay(page, sh => [...sh.querySelector('.root').classList]);
+  await inOverlay(page, () => window.__sc.overlay.rest(400));
+  assert.ok((await classes()).includes('think'));
+  await inOverlay(page, () => window.__sc.overlay.show('Agent'));
+  await sleep(700);
+  let c = await classes();
+  assert.deepEqual([c.includes('on'), c.includes('think')], [true, false], 'show() took the calm state and its timer off');
+  await inOverlay(page, () => { window.__sc.overlay.ask('Agent', 'Sign in', '#8958FE'); window.__sc.overlay.rest(300); });
+  await sleep(600);
+  c = await classes();
+  assert.deepEqual([c.includes('on'), c.includes('waiting'), c.includes('think')], [true, true, false], 'a card that waits for the user stays as it is');
+  await inOverlay(page, () => { window.__sc.overlay.clearAsk(); window.__sc.overlay.paused(true, 'Agent'); window.__sc.overlay.rest(300); });
+  await sleep(600);
+  c = await classes();
+  assert.deepEqual([c.includes('on'), c.includes('think')], [true, false], 'a paused agent\'s pill stays, with its Resume button');
+  await inOverlay(page, () => window.__sc.overlay.hide(true));
+});
+
+test('the user pauses while the agent thinks: the pill says so and stays; Resume lets it go', async () => {
+  await idle(1500);
+  await A.call('navigate', { url: `${base}/login.html?pausing` });
+  const page = pageOf('login.html?pausing');
+  const calm = await until(async () => { const l = await look(page); return l?.classes.includes('think') && l; }, 'the calm state');
+  await page.mouse.click(calm.pause.x, calm.pause.y);
+  const paused = await until(async () => { const l = await look(page); return l.pause.label === 'Resume' && l; }, 'the pill to say Resume');
+  assert.deepEqual([paused.classes.includes('on'), paused.classes.includes('think')], [true, false]);
+  assert.match(paused.pill, /is paused$/);
+  await sleep(2500);                                                    // past the idle time
+  assert.equal(await up(page), true, 'a paused agent\'s pill is still on screen');
+  await page.mouse.click(paused.pause.x, paused.pause.y);
+  await until(async () => !(await up(page)), 'the pill to go after the Resume');
+  assert.match(text(await A.call('computer', { action: 'scroll', scroll_direction: 'down' })), /Scrolled/, 'the agent was told it can go on');
+});
+
+test('when the agent lets go of a tab the overlay goes at once, not after the idle time: Close tabs, tabs_close of a tab the user is on, the end of the session', async () => {
+  await idle();                                                         // a minute: nothing here may wait for it
+  const calmIn = async url => {
+    const page = pageOf(url);
+    await until(async () => (await look(page))?.classes.includes('think'), `the calm state in ${url}`);
+    return page;
+  };
+  // Close tabs (the button of the agent's card in the side panel): a tab the agent opened in front is the user's now, and stays
+  const B = agent('closer');
+  await B.call('navigate', { url: `${base}/form.html?closing`, foreground: true });
+  const closing = await calmIn('form.html?closing');
+  assert.equal(await closeTabs('closer'), true);
+  await until(async () => !(await up(closing)), 'the overlay to go with Close tabs', 3000);
+  assert.ok(pageOf('form.html?closing'), 'the tab itself stays');
+  // tabs_close of a tab the user is using is a handover: "Kept tab"
+  const C = agent('keeper');
+  await C.call('navigate', { url: `${base}/form.html?keeping`, foreground: true });
+  const keeping = await calmIn('form.html?keeping');
+  const id = Number(text(await C.call('tabs_context', {})).match(/tabId=(\d+)/)[1]);
+  assert.match(text(await C.call('tabs_close', { tabId: id })), /^Kept tab/);
+  await until(async () => !(await up(keeping)), 'the overlay to go with tabs_close', 3000);
+  // the end of the session
+  const D = agent('leaver');
+  await D.call('navigate', { url: `${base}/form.html?leaving`, foreground: true });
+  const leaving = await calmIn('form.html?leaving');
+  D.close();
+  await until(async () => !(await up(leaving)), 'the overlay to go when the session ends', 3000);
+  assert.ok(pageOf('form.html?leaving'), 'the tab itself stays');
+});

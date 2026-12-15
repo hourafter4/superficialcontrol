@@ -91,13 +91,16 @@ test('an action right after a Resume keeps the pill: the 3 s timer of the Resume
   await page.mouse.click(b.x, b.y);                                     // Resume
   await sleep(300);
   assert.match(text(await A.call('computer', { action: 'scroll', scroll_direction: 'down' })), /Scrolled/);
-  await sleep(3000);                                                    // 3.5 s after the Resume, and 1 s before the agent's own timer takes the pill down
+  await sleep(3000);                                                    // 3.3 s after the Resume, whose own 3 s timer would have taken the pill down
   b = await pillOf(page);
   assert.deepEqual([b.on, b.visibility], [true, 'visible']);
 });
 
 // The pill is in the page's own DOM: what it leaves there when nothing is happening is what the page and its user have to live with.
-test('once the pill has gone its Pause button is gone too: a click at its spot reaches the page and does not pause the agent', async () => {
+test('once the pill has gone its Pause button is gone too: a click at its spot reaches the page and does not pause the agent', async t => {
+  await sw.evaluate(() => chrome.storage.local.set({ overlayIdle: 1500 }));       // the pill goes when the agent has made no call for a minute: here, 1.5 s
+  t.after(() => sw.evaluate(() => chrome.storage.local.remove('overlayIdle')));
+  await sleep(150);
   await A.call('navigate', { url: `${base}/login.html?hidden` });
   const page = ctx.pages().find(p => p.url().includes('login.html?hidden'));
   await page.evaluate(() => {                                           // something of the page's own under the spot
@@ -107,7 +110,7 @@ test('once the pill has gone its Pause button is gone too: a click at its spot r
     document.body.append(d);
   });
   let b = await pillOf(page);
-  for (let i = 0; i < 40 && b.on; i++) { await sleep(250); b = await pillOf(page); }      // the pill goes 4 s after the agent's last action
+  for (let i = 0; i < 40 && b.on; i++) { await sleep(250); b = await pillOf(page); }      // the pill goes 1.5 s after the agent's last call
   assert.deepEqual([b.on, b.visibility, b.pointerEvents], [false, 'hidden', 'none']);
   await page.mouse.click(b.x, b.y);
   await sleep(300);
@@ -135,7 +138,7 @@ test('a page that restyles the overlay with !important CSS cannot turn the user\
     'half off the screen': b => [{ transform: `translateX(${1270 - b.x}px)` }, 1270, b.y],
   };
   for (const [what, attack] of Object.entries(attacks)) {
-    const b = await pillOf(page);                                       // up for 4 s after each of the agent's actions
+    const b = await pillOf(page);                                       // up for a minute after each of the agent's calls
     assert.ok(b.w <= 200 && b.h <= 60, 'the button as made is of a size that counts');
     const [decl, x, y] = attack(b);
     await restyle(decl);

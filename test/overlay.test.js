@@ -139,7 +139,7 @@ test('with reduced motion the cursor jumps and a click leaves no ripple', async 
     const got = await inOverlay(page, async sh => {
       await window.__sc.overlay.move(100, 100, true);
       const moving = window.__sc.overlay.move(600, 400, true);
-      const glides = sh.querySelector('.cur').getAnimations().length;   // read before the move has finished
+      const glides = sh.querySelector('.cur').getAnimations().filter(a => !(a instanceof CSSTransition)).length;   // read before the move has finished (the cursor softening between calls is a transition, not a glide)
       await moving;
       const before = sh.querySelectorAll('.rip').length;                // the previous round's ripple may still be fading out
       window.__sc.overlay.ripple(300, 300);

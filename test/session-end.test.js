@@ -116,7 +116,6 @@ test('a tab handed over with request_user stays, and its question goes with the 
   const A = agent('Wrap Three');
   await A.call('navigate', { url: `${base}/login.html?w3` });
   const [t] = await tabIds(A);
-  await sleep(4300);                                   // the navigation's own ring goes after 4 s: what is left in the tab is what request_user puts up
   assert.match(text(await A.call('request_user', { reason: 'Sign in', timeout_s: 1 })), /Still waiting for the user/);     // the card is up, and nobody is waiting on it now
   assert.equal((await tab(t)).active, true, 'the tab came to the front');
   await user.bringToFront();
