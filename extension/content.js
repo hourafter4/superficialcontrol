@@ -677,6 +677,127 @@
     return `<${e.tagName.toLowerCase()}>${t ? ' ' + JSON.stringify(t) : ''}`;
   }
 
+  // ---------- find ----------
+  // A search of the page by what it says, with no model in it: the controls and headings whose role, name or state have every word of the query (case, accents and
+  // order aside), else those in a row that has the words, and only when none does, the lines of the page's text that have the phrase. A hit is listed as read_page
+  // lists it, with where it is (its row, else its section). At most FIND_MAX; it says plainly when nothing matches and when several do.
+  const FIND_MAX = 20, FIND_TEXTS = 5;
+  // Other words for a role, so that "email field" and "year dropdown" find a textbox and a combobox.
+  const SAYS = { textbox: 'input field box', searchbox: 'search input field box', combobox: 'dropdown select list', checkbox: 'check box tick', radio: 'option', switch: 'toggle',
+    link: 'anchor', heading: 'title header', spinbutton: 'number input field', slider: 'range' };
+
+  // The controls and headings of the page in document order, found as readPage's walk finds them: not under aria-hidden, not inside a control (but a listbox, a tree
+  // item and the list a dropdown the page draws holds are read), through open shadow roots and frames of the same origin. frames.blind: one could not be read.
+  function* listables(root, frames) {
+    for (const el of root.children) {
+      if (el === overlayHost || ['SCRIPT', 'STYLE', 'NOSCRIPT', 'TEMPLATE', 'svg', 'HEAD'].includes(el.tagName) || el.getAttribute('aria-hidden') === 'true') continue;
+      const r = role(el), control = r && INTERACTIVE.has(r);
+      if (control || r === 'heading') yield [el, r];
+      if (control && r !== 'listbox' && r !== 'treeitem') {
+        if (r === 'combobox' && el.tagName !== 'SELECT' && el.tagName !== 'INPUT') for (const list of el.querySelectorAll('[role=listbox]')) yield* listables(list, frames);
+        continue;
+      }
+      yield* listables(el, frames);
+      if (el.shadowRoot) yield* listables(el.shadowRoot, frames);
+      if (el.tagName === 'IFRAME' && visible(el)) {
+        let doc = null;
+        try { doc = el.contentDocument; } catch { /* cross-origin */ }
+        if (doc?.body) yield* listables(doc.documentElement, frames); else frames.blind = true;
+      }
+    }
+  }
+
+  // What the page calls the box something is in: a fieldset's legend, a label the page gave the box, or the heading it starts with. Only a box it really is in: a
+  // heading that merely comes before it on the page says nothing about it (a footer after the last section is not in that section).
+  const SECTIONS = 'fieldset,[role=group],[role=radiogroup],[role=region],[role=dialog],dialog,form,[role=form],nav,[role=navigation],section,article,aside,[role=tabpanel]';
+  const HEADS = 'h1,h2,h3,h4,h5,h6,[role=heading]';
+  function caption(box) {
+    const root = box.getRootNode(), kids = [...box.children];
+    const labelled = norm((box.getAttribute('aria-labelledby') || '').split(/\s+/).map(id => id && root.getElementById?.(id)?.innerText || '').join(' '));
+    const head = kids.find(c => c.matches(HEADS)) || kids.find(c => c.tagName === 'HEADER')?.querySelector(HEADS);
+    return clip(box.getAttribute('aria-label') || labelled || (box.tagName === 'FIELDSET' && kids.find(c => c.tagName === 'LEGEND')?.innerText) || head?.innerText || '', 40);
+  }
+  function sectionOf(e) {
+    for (let box = e.parentElement; box; box = box.parentElement) {
+      if (!box.matches(SECTIONS)) continue;
+      const t = caption(box);
+      if (t) return t;
+    }
+    return '';
+  }
+  const ROW_MAX = 300;      // a row that says more than this is a page's layout, not a row
+  // What a row shows, a text at a time, without what the control in it says (the Edit button's row is not "Edit Bob Smith Editor").
+  function restOf(row, e) {
+    const parts = [];
+    for (const w = row.ownerDocument.createTreeWalker(row, 4); w.nextNode();) {
+      const t = w.currentNode, p = t.parentElement;
+      if (p && !e.contains(t) && !p.closest('script,style,noscript,template') && shown(p)) parts.push(t.data);
+    }
+    return norm(parts.join(' '));
+  }
+  const inSection = e => { const s = sectionOf(e); return s ? ` (in ${JSON.stringify(s)})` : ''; };
+
+  function find(query, floor) {
+    seed(floor);
+    const said = String(query ?? ''), q = fold(said), words = q.split(' ').filter(Boolean), asked = JSON.stringify(clip(said, 60));
+    if (!words.length) throw new Error('find needs words to look for, e.g. {query: "Add to cart"}');
+    const frames = { blind: false }, rows = new Map(), close = [], strong = words.filter(w => w.length >= 3);
+    let hits = [];
+    let hidden = 0;
+    for (const [e, r] of listables(document.body || document.documentElement, frames)) {
+      const n = name(e, r), st = state(e, r, n), fn = fold(n);
+      const own = fold(`${r} ${SAYS[r] || ''} ${n} ${[e.placeholder, e.title].filter(t => typeof t === 'string').join(' ')} ${st.replace(/(?:^| )(?:level|expanded)=\S+/g, ' ').replace(/(?:^| )value=/, ' ')}`);
+      let rank = words.every(w => own.includes(w)) ? (fn === q ? 0 : fn.includes(q) ? 1 : 2) : -1;
+      if (rank < 0) {            // the words may be what its row says (the Edit button of Alice's row)
+        const row = e.closest('tr,[role=row],li');
+        if (row) {
+          let t = rows.get(row);
+          if (t === undefined) rows.set(row, t = row.textContent.length <= ROW_MAX * 4 ? fold(row.innerText).slice(0, ROW_MAX) : '');
+          if (t && words.every(w => own.includes(w) || t.includes(w))) rank = words.some(w => own.includes(w)) ? 3 : 4;
+        }
+      }
+      if (rank < 0) {
+        const have = strong.filter(w => own.includes(w)).length;
+        if (have && words.length > 1) close.push({ e, r, n, st, have });
+        continue;
+      }
+      if (!visible(e)) { hidden++; continue; }
+      hits.push({ e, r, n, st, rank });
+    }
+    // Only the best kind of hit: all the words in the control's own, else some in it and the rest in its row, else all in its row (what Alice's row has, with no word of it
+    // in the control). Within a kind, a name that is the query, then one that has it whole, then the rest, each in page order.
+    const kind = h => Math.max(0, h.rank - 2), best = hits.reduce((m, h) => Math.min(m, kind(h)), Infinity);
+    hits = hits.filter(h => kind(h) === best).sort((a, b) => a.rank - b.rank);
+    // A hit as read_page lists it, and where it is: what its row says besides the control itself, else its section.
+    const line = h => {
+      const row = h.e.closest('tr,[role=row],li'), rest = row && row.textContent.length <= ROW_MAX * 4 ? restOf(row, h.e) : '';
+      return `${h.r}${h.n ? ' ' + JSON.stringify(h.n) : ''} [${refFor(h.e)}]${h.st ? ' ' + h.st : ''}${rest ? ` (row ${JSON.stringify(clip(rest, 60))})` : inSection(h.e)}`;
+    };
+    const total = hits.length;
+    if (total) {
+      return [total === 1 ? `1 match for ${asked}:`
+        : total > FIND_MAX ? `${FIND_MAX} of ${total} matches for ${asked} (add words to narrow it):`
+        : `${total} matches for ${asked} (several: choose by the row or section each is in):`, ...hits.slice(0, FIND_MAX).map(line)].join('\n');
+    }
+    // No control or heading has the words: the lines of the page's text that have the phrase. No refs: text is not something to click, and the line may say which control is near it.
+    const texts = [], told = new Set();
+    for (const place of places(said)) {
+      if (!spots(place).length || !visible(place.e)) { hidden++; continue; }
+      const fits = b => b && norm(b.innerText).length > 0 && norm(b.innerText).length <= 200;
+      const block = [place.e.closest('tr,[role=row]'), place.e.closest('li,dd,dt,p,blockquote,figcaption,h1,h2,h3,h4,h5,h6'), place.e].find(fits) || place.e;
+      let t = norm(block.innerText || block.textContent);
+      if (t.length > 120) { const at = Math.max(0, t.toLowerCase().indexOf(norm(said).toLowerCase())); t = (at > 30 ? '…' : '') + t.slice(Math.max(0, at - 30), at + 90) + '…'; }
+      if (t && !told.has(t)) { told.add(t); texts.push(`text ${JSON.stringify(t)}${inSection(place.e)}`); }
+      if (texts.length >= FIND_TEXTS) break;
+    }
+    if (texts.length) return [`No control or heading has ${asked}, but the page's text does (text has no ref: look for a control near it, or scroll to it):`, ...texts].join('\n');
+    if (hidden) return `${asked} is in the page but not shown (inside something collapsed or hidden): open that first, then find it again.`;
+    const nearest = close.sort((a, b) => b.have - a.have).filter(c => visible(c.e)).slice(0, 5);
+    return [`Nothing on the page matches ${asked}: no control, heading or text has ${words.length > 1 ? 'all of those words' : 'that word'}.`,
+      ...(nearest.length ? ['Some of the words are in:', ...nearest.map(line)] : []),
+      ...(frames.blind ? ['(A frame from another site is on the page and cannot be searched.)'] : [])].join('\n');
+  }
+
   // Can this box scroll any further that way (vertical or sideways, delta < 0: up or left)?
   const moves = (e, vertical, delta) => {
     const [at, size, whole] = vertical ? [e.scrollTop, e.clientHeight, e.scrollHeight] : [e.scrollLeft, e.clientWidth, e.scrollWidth];
@@ -1163,5 +1284,5 @@
   // and each lookup by coordinates is given the first number to use, from a range of its own (a number below the counter changes nothing).
   // `floors` says so: a script without it is seeded once by the service worker that injects it.
   const seed = n => { if (n > nextRef) nextRef = n; };
-  window.__sc = { readPage, locate, setValue, choices, locked, view, pageText, overlay, seed, markFileInput, unmark, scrollAt, hit, seek, settled, floors: true };
+  window.__sc = { readPage, find, locate, setValue, choices, locked, view, pageText, overlay, seed, markFileInput, unmark, scrollAt, hit, seek, settled, floors: true };
 })();

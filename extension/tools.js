@@ -589,6 +589,7 @@ export function usage(name, a) {
   const pair = c => Array.isArray(c) && c.length === 2 && c.every(Number.isFinite);
   switch (name) {
     case 'navigate': return a.url ? null : 'navigate needs url, e.g. {url: "https://example.com"} (or "back", "forward")';
+    case 'find': return String(a.query ?? '').trim() ? null : 'find needs query, e.g. {query: "Add to cart"}';
     case 'form_input': return a.ref && a.value != null ? null : 'form_input needs ref and value, e.g. {ref: "ref_3", value: "text"}';
     case 'file_upload': return a.ref && Array.isArray(a.paths) && a.paths.length ? null : 'file_upload needs ref and paths, e.g. {ref: "ref_3", paths: ["/path/to/file"]}';
     case 'browser_batch': return Array.isArray(a.actions) && a.actions.length ? null : 'browser_batch needs actions, e.g. [{tool: "computer", args: {action: "left_click", ref: "ref_3"}}]';
@@ -704,6 +705,18 @@ export const tools = {
     await begin(tabId, s, 'Reading text');
     const t = await call(tabId, 'pageText', []);
     return `${await pageInfo(tabId)}\n${t}`;
+  },
+
+  // A search of the page by what it says (find in content.js). The refs it gives out are this tab's from now on, as a read's are.
+  async find(tabId, a, s) {
+    const query = String(a.query);
+    await begin(tabId, s, `Looking for ${JSON.stringify(query.length > 30 ? query.slice(0, 29) + '…' : query)}`);
+    const range = take(tabId, RANGE);
+    const found = await call(tabId, 'find', [query, range?.floor]).catch(e => {
+      throw /not a function/.test(e.message) ? new Error('find needs this page reloaded: it was open before the extension was updated') : e;
+    });
+    listed(tabId, found, range);
+    return found;
   },
 
   async form_input(tabId, a, s) {

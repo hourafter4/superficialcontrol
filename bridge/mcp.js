@@ -54,6 +54,10 @@ const TOOLS = {
     description: 'Visible text of the page (main/article if present). Use for reading content; use read_page to find things to click.',
     inputSchema: { tabId },
   },
+  find: {
+    description: 'Look for controls, headings or text on the page by their words, without reading all of it: query "add to cart" (a role word helps: "button next"). Up to 20 matches in read_page\'s format, with refs and the row or section each is in; says so when none match or several do.',
+    inputSchema: { query: z.string(), tabId },
+  },
   computer: {
     description: 'Mouse and keyboard with real (trusted) input. Target with ref (preferred, from read_page) or coordinate [x,y] in screenshot pixels (the reply names what it hit). Actions: left_click, double_click, triple_click, right_click, hover, left_click_drag (start_ref/start_coordinate to ref/coordinate), type (text; with ref it clicks first, clear:true replaces the value), key (text like "Enter", "ctrl+a", or a sequence "Down Down Return"), scroll (scroll_direction, scroll_amount in notches; or to_text: scroll until that text shows, at most 20 screens), wait (duration seconds), screenshot. Clicks, keys and scrolls return only what is new or changed since you last saw the page ("+" new, "~" changed, "-" gone; earlier refs stay valid), with alerts, status messages, field errors and, on small pages, new page text: you rarely need read_page or get_page_text after them.',
     inputSchema: {

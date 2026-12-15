@@ -3,6 +3,7 @@
 //   sc navigate https://example.com
 //   sc read_page            sc get_page_text          sc tabs_context
 //   sc click ref_3          sc type ref_5 "hello"     sc key Enter
+//   sc find add to cart
 //   sc screenshot out.jpg
 //   sc <tool> '<json args>' (any tool, raw)
 // Calls from one agent share tabs. SC_SESSION, SC_NAME, SC_MODEL and SC_TASK override or add to what is detected.
@@ -18,6 +19,7 @@ if (!tool) { console.error('usage: sc <tool> [args]  (see header of bridge/cli.j
 const shorthand = {
   navigate: ([url]) => ['navigate', { url }],
   read_page: ([filter]) => ['read_page', { filter, full: true }],      // each call is read on its own: never "unchanged"
+  find: q => ['find', { query: q.join(' ') }],
   click: ([ref]) => ['computer', { action: 'left_click', ref }],
   type: ([ref, ...t]) => ['computer', { action: 'type', ref, text: t.join(' '), clear: true }],
   key: (k) => ['computer', { action: 'key', text: k.join(' ') }],

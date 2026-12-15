@@ -6,7 +6,7 @@ const HOST = 'com.superficialcontrol.bridge';
 const COLORS = [['#8958FE', 'purple'], ['#2F6FEB', 'blue'], ['#0D9488', 'cyan'], ['#D97706', 'yellow'], ['#DB2777', 'pink']];   // an agent's colour and the tab group colour that matches it
 // What this extension does that an older one does not, for the bridge to ask for (tabs_context with caps: true) before it sends an argument
 // that needs it: an older extension would ignore the argument and report success (bridge/compat.js).
-const CAPS = ['to_text'];
+const CAPS = ['to_text', 'find'];
 const sessions = new Map();   // id -> { id, label, title, color, groupColor, tabs:Set, tabId, groupId }
 let colorIdx = 0;
 
@@ -158,7 +158,7 @@ async function resolveTab(s, args) {
 
 // ---------- handing control to the user (login, 2FA, CAPTCHA, decisions) ----------
 const asks = new Map();   // tabId -> { why, session, result, waiters: Set<fn> }
-const READ_ONLY = new Set(['tabs_context', 'read_page', 'get_page_text', 'request_user']);
+const READ_ONLY = new Set(['tabs_context', 'read_page', 'get_page_text', 'find', 'request_user']);
 
 async function showAsk(tabId, a) {
   lights(a.session, tabId);                              // the agent's overlay is in this tab now: its calls keep it up, once the card is gone
@@ -420,7 +420,8 @@ async function dispatchTool(s, name, args) {
       if (ACTIONS.includes(act)) { a = { action: act, ...a }; tool = 'computer'; }
       try {
         const r = await dispatch(s, tool, a);
-        lines.push(`${i + 1}. ${tool}${a.action ? ' ' + a.action : ''}: ${typeof r === 'string' ? r : r.text}`);
+        const said = typeof r === 'string' ? r : r.text;
+        lines.push(`${i + 1}. ${tool}${a.action ? ' ' + a.action : ''}: ${tool === 'find' ? said.replace(/\n/g, '\n   ') : said}`);       // (a list of matches reads as the item's own)
         if (dialogOf(a.tabId ?? s.tabId) && i + 1 < actions.length) { lines.push(`Stopped; ${actions.length - i - 1} later action(s) not run: the page is waiting on that dialog.`); break; }
       } catch (e) {
         lines.push(`${i + 1}. ${tool}${a.action ? ' ' + a.action : ''}: FAILED ${e.message}`);

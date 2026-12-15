@@ -25,7 +25,7 @@ after(async () => { await client?.close(); await ctx?.close(); srv?.close(); });
 test('lists the tool contract', async () => {
   const { tools } = await client.listTools();
   assert.deepEqual(tools.map(t => t.name).sort(),
-    ['browser_batch', 'computer', 'file_upload', 'form_input', 'get_page_text', 'navigate', 'read_page', 'request_user', 'tabs_close', 'tabs_context', 'tabs_create']);
+    ['browser_batch', 'computer', 'file_upload', 'find', 'form_input', 'get_page_text', 'navigate', 'read_page', 'request_user', 'tabs_close', 'tabs_context', 'tabs_create']);
 });
 
 test('the agent is told to close its tabs when its task is done: in the server\'s instructions and where it opens and closes them', async () => {
