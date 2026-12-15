@@ -3,10 +3,12 @@
 Measured on commit 96b6741 (frozen snapshot, not the working tree). Raw rows, per-call traces and answers: `bench/results/real-baseline-96b6741.json` (replicate run: `real-baseline2-96b6741.json`). Tasks, oracles and checks: `bench/real/tasks.mjs`.
 
 ```
-node bench/real/snapshot.mjs <sha> /tmp/scb-<sha>                       # freeze a commit (git archive + node_modules symlink)
-node bench/real/run.mjs --snapshot /tmp/scb-<sha> --label <name>        # 10 tasks x 3 repeats, ~10-12 min, ~0.2 USD list price
-node bench/real/report.mjs bench/results/real-<name>-<sha7>.json        # this table again
+node bench/real/run.mjs --ref <sha> --label <name>            # freezes <sha> into /tmp/scb-<sha7>, then 10 tasks x 3 repeats: 9-12 min, 0.15-0.25 USD list price
+node bench/real/run.mjs --snapshot /tmp/scb-base --label <name>   # or an existing snapshot (node bench/real/snapshot.mjs <sha> <dir> makes one)
+node bench/real/run.mjs --snapshot /tmp/scb-base --preflight      # oracles and self-test of the checks only, no model
+node bench/real/report.mjs bench/results/real-<name>-<sha7>.json  # this table again
 node bench/real/trace.mjs bench/results/real-<name>-<sha7>.json cvb-it 2   # one attempt, call by call
+node bench/real/compare.mjs bench/results/real-baseline-96b6741.json bench/results/real-<name>-<sha7>.json   # before/after
 ```
 
 Snapshot 96b6741, 2026-12-15, 3 repeats per task, cap 40 model calls, parallel 3. Headless Chromium, the extension and MCP server of the snapshot, a plain tool loop (text only: screenshots come back as a refusal).
@@ -45,4 +47,4 @@ Failed attempts:
 | baseline (above) | 27/30 | 368 | 342 | 7 | 22.6 | 2113 | 8.33M | 79.9k |
 | baseline2 | 28/30 | 360 | 335 | 7.5 | 23.6 | 1494 | 7.20M | 66.9k |
 
-Without `cvb-it` (which always runs into the 40-call cap or comes close): 248 vs 243 model calls, 2.86M vs 3.04M input tokens, 1185 s vs 878 s of attempt time. Totals over the ten tasks agree to a few percent in calls and tokens; one cell does not (`books` 8/22/10 calls in one run, 11/8/7 in the other; `loan` 4/7/5 and 5/13/5). Attempt time is the noisiest number, because 86% of it is the model API's latency (about 5 s per call, 2-35 s spread): compare calls and tokens first, time second, and a task's pass rate only over many repeats (`cvb-it` was 0/3, then 1/3, the pass at 37 of 40 calls).
+Without `cvb-it` (which always runs into the 40-call cap or comes close): 248 vs 243 model calls, 2.86M vs 3.04M input tokens, 1185 s vs 878 s of attempt time. Totals over the ten tasks agree to a few percent in calls and tokens, a single task does not: between these two runs one task's total moved from -35% to +44% in model calls and from -61% to +95% in input tokens (`books` 8/22/10 calls in one run, 11/8/7 in the other; `loan` 4/7/5 and 5/13/5). `compare.mjs` prints both. Attempt time is the noisiest number, because 86% of it is the model API's latency (about 5 s per call, 2-35 s spread): compare calls and tokens first, time second, and a task's pass rate only over many repeats (`cvb-it` was 0/3, then 1/3, the pass at 37 of 40 calls).
