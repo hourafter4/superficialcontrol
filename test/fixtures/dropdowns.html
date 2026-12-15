@@ -22,6 +22,14 @@ li[aria-selected=true]{font-weight:700}
 <button id="sort" aria-label="Sort by" aria-haspopup="listbox" aria-expanded="false">Newest</button>
 <!-- not a dropdown: its list is links -->
 <div id="toc" tabindex="0">Contents</div><ul><li><a href="/list.html">One</a></li><li><a href="/form.html">Two</a></li></ul>
+<!-- not dropdowns either: a focusable section that holds controls, a code block (docs sites make them focusable) and a header over a list that is page content, in the flow -->
+<div id="sec" tabindex="0"><button>Inside button</button> <a href="/list.html">Inside link</a></div>
+<ul><li>First note</li><li>Second note</li></ul>
+<p>Install it:</p>
+<pre tabindex="0"><code>npm install foo</code></pre>
+<ul><li>Supports Node 18</li><li>Supports Node 20</li></ul>
+<div id="req" tabindex="0">Requirements</div>
+<ul><li>3 years of Python</li><li>English</li></ul>
 <p id="out">nothing chosen</p>
 <script>
 const stuck = location.search.includes('stuck');

@@ -55,8 +55,8 @@
     if (/^h[1-6]$/.test(tag)) return 'heading';
     if (el.getAttribute('draggable') === 'true') return 'draggable';
     if (el.isContentEditable && el.getAttribute('contenteditable') !== null) return 'textbox';
-    // Something focusable with a list of choices right after it is a dropdown the page draws (its hidden button, if it has one, is not a reason to read inside).
-    if (el.tabIndex >= 0 && choicesAfter(el)) return 'combobox';
+    // Something focusable with a popup of choices right after it is a dropdown the page draws (its hidden button, if it has one, is not a reason to read inside).
+    if (el.tabIndex >= 0 && popupAfter(el)) return 'combobox';
     // Focusable/clickable generic elements count as buttons only when they hold no real controls;
     // otherwise they are containers (e.g. a tabindex'd page section) and we must read inside them.
     if ((el.hasAttribute('onclick') || el.tabIndex >= 0) && !el.querySelector(CONTROLS)) return 'button';
@@ -80,6 +80,14 @@
   function choicesAfter(el) {
     for (let box = el, up = 0; box && up < 2; box = box.parentElement, up++) if (box.nextElementSibling && choicesIn(box.nextElementSibling)) return box.nextElementSibling;
     return null;
+  }
+  // That list as the popup of el, when there is evidence that it is one: a list is not a popup because it comes after something that can be focused (a code block, a header
+  // over a bullet list, a section that holds controls: those are listed as they are). It is hidden until el opens it, or floats over the page, or says so (aria-expanded on
+  // el, options that are selected or not). Not for el with controls of its own in it that are shown: a section, whose controls are listed.
+  function popupAfter(el) {
+    const list = choicesAfter(el);
+    if (!list || [...el.querySelectorAll(CONTROLS)].some(visible)) return null;
+    return !visible(list) || /^(absolute|fixed)$/.test(getComputedStyle(list).position) || el.hasAttribute('aria-expanded') || list.querySelector('[role=option],[aria-selected]') ? list : null;
   }
 
   const norm = s => (s || '').replace(/\s+/g, ' ').trim();

@@ -46,6 +46,18 @@ test('a combobox that holds its list shows its options once it is open, the chos
   assert.match(await tree(), /^combobox "Past Year" \[ref_\d+\] expanded=false$/m);
 });
 
+// A box is a dropdown on evidence (a role, aria-haspopup, aria-expanded, or a popup of options after it), not because a list follows it: what it holds is listed, and its text
+// is not given away as the name of something else.
+test('a focusable section with controls in it, a code block and a header over a list that is page content are not dropdowns', async () => {
+  const nav = text(await A.call('navigate', { url: `${base}/dropdowns.html` }));
+  assert.match(nav, /^button "Inside button" \[ref_\d+\]$/m, 'the controls inside a focusable section are listed');
+  assert.match(nav, /^link "Inside link" \[ref_\d+\]$/m);
+  assert.match(nav, /^button "npm install foo" \[ref_\d+\]$/m, 'a code block is not a combobox');
+  assert.match(nav, /^button "Requirements" \[ref_\d+\]$/m, 'nor a header over a visible list, and the list before it does not name it');
+  assert.doesNotMatch(nav, /combobox "(Install it|First note|Requirements)|value="(npm install|Inside|Requirements)/);
+  assert.match(nav, /^Page text:\n[\s\S]*Install it:/m, 'what is said above a code block is still page text');
+});
+
 test('form_input picks an option of a combobox by its text, and says what it shows now', async () => {
   const nav = text(await A.call('navigate', { url: `${base}/dropdowns.html` }));
   assert.equal(text(await A.call('form_input', { ref: ref(nav, /combobox "All time"/), value: 'Past Year' })), 'combobox "All time": picked "Past Year"; it shows "Past Year" now');
