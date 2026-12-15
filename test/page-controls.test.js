@@ -4,6 +4,7 @@ import os from 'node:os';
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { skip, unskip } from './clock.js';
 
 const SC_HOME = `${os.tmpdir()}/sc-page-controls`;
 fs.rmSync(SC_HOME, { recursive: true, force: true });
@@ -41,10 +42,15 @@ async function pillOf(page) {
 }
 
 // An answer given when the agent is not waiting on request_user cannot reach it: the card says to tell the agent in its chat, and its next call has the answer.
-test('Done pressed after the agent was told to stop (nobody came): the card says to tell the agent, and its next call gets the answer', async () => {
+test('Done pressed after the agent was told to stop (nobody came): the card says to tell the agent, and its next call gets the answer', async t => {
+  t.after(() => unskip(sw));
   await A.call('navigate', { url: `${base}/login.html?late` });
   assert.match(text(await A.call('request_user', { reason: 'Sign in late', timeout_s: 1 })), /Still waiting for the user/);
-  assert.match(text(await A.call('request_user', { reason: 'Sign in late', timeout_s: 50 })), /Nobody has come to the tab/);   // 15 s on: told to stop, and nobody is waiting now (not even for the call it was told to make)
+  const asking = A.call('request_user', { reason: 'Sign in late', timeout_s: 50 });
+  await sleep(600);
+  await skip(sw, 16000);                                                // 15 s on
+  assert.match(text(await asking), /Nobody has come to the tab/);       // told to stop, and nobody is waiting now (not even for the call it was told to make)
+  await unskip(sw);
   await sleep(300);
   await userClicks('go');
   await sleep(300);

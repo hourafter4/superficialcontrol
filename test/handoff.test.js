@@ -3,6 +3,7 @@ import os from 'node:os';
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { skip, unskip } from './clock.js';
 
 const SC_HOME = `${os.tmpdir()}/sc-handoff`;
 fs.rmSync(SC_HOME, { recursive: true, force: true });
@@ -104,18 +105,22 @@ test('nobody at the tab: request_user returns after 15 s instead of waiting, use
   assert.match(text(await A.call('computer', { action: 'scroll', scroll_direction: 'down' })), /Scrolled/);
 });
 
-test('a user working in the tab keeps request_user waiting past 15 s', async () => {
+test('a user working in the tab keeps request_user waiting past 15 s', async t => {
+  t.after(() => unskip(sw));
   await A.call('navigate', { url: `${base}/login.html` });
   const page = ctx.pages().find(p => p.url().includes('login.html'));
-  const t0 = Date.now();
   const pending = A.call('request_user', { reason: 'Sign in again', kind: 'login', timeout_s: 30 });
-  for (let i = 0; i < 9; i++) {                                         // the user moves around for ~18 s
-    await new Promise(r => setTimeout(r, 2000));
-    await page.mouse.move(100 + i * 20, 200);
-  }
+  let ended = false;
+  pending.then(() => { ended = true; }, () => { ended = true; });
+  await new Promise(r => setTimeout(r, 800));
+  await page.mouse.move(100, 200);                                      // the user is in the tab ...
+  await new Promise(r => setTimeout(r, 300));
+  await skip(sw, 16000);                                                // ... and 16 s go by (in the worker's clock: the wait is not made)
+  await new Promise(r => setTimeout(r, 2500));                          // it looks again whether anyone is there, once a second
+  assert.equal(ended, false, 'still waiting, 15 s on');
+  await unskip(sw);
   await userClicks('go');
   assert.match(text(await pending), /The user is done \("Sign in again"\)/);
-  assert.ok(Date.now() - t0 > 17000);
 });
 
 // The card for the user is exempt from the idle time (it stays as long as it waits), but what is left of the overlay when it goes away (the agent's outline, cursor and
@@ -157,9 +162,14 @@ test('when the user declines the card the rest of the overlay goes after the idl
 
 test('when the agent had stopped waiting, and the user is told so on the card and closes that, the rest of the overlay goes after the idle time, not never', async t => {
   await idleOf(t, 1500);
+  t.after(() => unskip(sw));
   await A.call('tabs_create', { url: `${base}/login.html?stopped` });
   const stopped = await tab('login.html?stopped');
-  assert.match(text(await A.call('request_user', { reason: 'Sign in', timeout_s: 50 })), /Nobody has come to the tab/);       // (after 15 s)
+  const asking = A.call('request_user', { reason: 'Sign in', timeout_s: 50 });
+  await sleep(600);
+  await skip(sw, 16000);                                                // nobody has come for 15 s
+  assert.match(text(await asking), /Nobody has come to the tab/);
+  await unskip(sw);
   await sleep(2200);                                                    // past the idle time, whose keep-up the card was given when the call ended: it does not take the card down
   assert.deepEqual([await overlayOn(stopped.id), (await button(stopped.id, 'go')).x > 0], [true, true], 'the card is still up');
   await press(stopped, 'go');

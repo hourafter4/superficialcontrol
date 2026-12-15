@@ -3,11 +3,13 @@ import os from 'node:os';
 // in the middle of a task. Now they stay up between calls, in a calm state (the dot a ring, the outline and cursor softer, the label saying that the pill waits
 // for the agent), and go only when no call of the session comes for a minute (shortened here: the worker takes `overlayIdle`, in ms, from storage), when the
 // agent lets go of the tab, or when the user pauses (the pause is what the pill says then). A call on any tab keeps the overlay up in all of the session's tabs.
-import { test, before, after } from 'node:test';
+import { before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { parts, suffix } from './part.js';
 
-const SC_HOME = `${os.tmpdir()}/sc-thinking`;
+const test = parts(2);                                                  // (a minute of waiting: under `npm test` thinking.2.test.js runs every other test of this file, in a browser of its own)
+const SC_HOME = `${os.tmpdir()}/sc-thinking${suffix}`;
 fs.rmSync(SC_HOME, { recursive: true, force: true });
 process.env.SC_HOME = SC_HOME;
 const { launch, EXT_ID } = await import('./launch.js');
@@ -31,7 +33,7 @@ async function until(probe, what, ms = 6000) {
 
 before(async () => {
   ({ srv, base } = await serve());
-  ({ ctx, sw } = await launch({ scHome: SC_HOME, profile: '.profiles/thinking' }));
+  ({ ctx, sw } = await launch({ scHome: SC_HOME, profile: `.profiles/thinking${suffix}` }));
   for (let i = 0; i < 50 && !(fs.existsSync(`${SC_HOME}/run`) && fs.readdirSync(`${SC_HOME}/run`).length); i++) await sleep(100);
   A = agent('thinker');
   ext = await ctx.newPage();
