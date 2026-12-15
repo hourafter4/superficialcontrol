@@ -144,7 +144,7 @@ async function loopAgent(job, deadline) {
   const { Client } = await import('@modelcontextprotocol/sdk/client/index.js');
   const { StdioClientTransport } = await import('@modelcontextprotocol/sdk/client/stdio.js');
   const mcp = new Client({ name: 'hard-bench', version: '0.1.0' });
-  await mcp.connect(new StdioClientTransport({ command: process.execPath, args: [path.join(ROOT, 'bridge/mcp.js')], env: { ...process.env, SC_NAME: job.model } }));
+  await mcp.connect(new StdioClientTransport({ command: process.execPath, args: [path.join(ROOT, 'bridge/mcp.js')], env: { ...process.env, SC_BROWSER: 'main', SC_NAME: job.model } }));
   const tools = (await mcp.listTools()).tools.map(t => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.inputSchema } }));
   const session = randomUUID();
   const messages = [{ role: 'system', content: SYSTEM }, { role: 'user', content: userPrompt(job) }];

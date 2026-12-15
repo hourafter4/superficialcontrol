@@ -42,8 +42,37 @@ test('parentCommand reads a live process and gives "" when ps cannot', () => {
   assert.equal(parentCommand(999999999), '');
 });
 
+// A host that is told "" takes its browser for the user's own Chrome for as long as it runs, so a ps that failed (no process could be made, say)
+// is asked again; a ps that answered is believed, whether or not the answer has the flag.
+test('parentCommand asks /bin/ps, asks once more when ps itself fails, and believes any answer', () => {
+  const ps = (...steps) => {
+    const calls = [];
+    const run = (file, argv) => { calls.push([file, ...argv]); const step = steps[calls.length - 1]; if (step instanceof Error) throw step; return step; };
+    return { run, calls };
+  };
+  const ask = ['/bin/ps', '-o', 'command=', '-p', '42'];
+  let t = ps(new Error('spawn EAGAIN'), '  /A/Google Chrome --user-data-dir=/h/agent-browser\n');
+  assert.equal(parentCommand(42, t.run), '/A/Google Chrome --user-data-dir=/h/agent-browser');
+  assert.deepEqual(t.calls, [ask, ask]);
+  t = ps(new Error('ps exited 1'), new Error('ps exited 1'), '/never asked a third time');
+  assert.equal(parentCommand(42, t.run), '');
+  assert.equal(t.calls.length, 2);
+  t = ps('/A/Google Chrome --no-first-run\n', '/never asked twice');
+  assert.equal(parentCommand(42, t.run), '/A/Google Chrome --no-first-run');
+  assert.deepEqual(t.calls, [ask]);
+});
+
 test('the command to start the agent browser names this repo\'s CLI by absolute path', () => {
-  assert.equal(browserCommand(), `node ${path.join(root, 'bridge/cli.js')} browser`);
+  assert.equal(browserCommand(), browserCommand(path.join(root, 'bridge/cli.js')));
+  assert.equal(browserCommand('/a/b/bridge/cli.js'), 'node /a/b/bridge/cli.js browser');
+});
+
+// It is typed into a shell, so a path with a space in it is quoted, the way JSON.stringify writes a string; one without is left as it is.
+test('the command to start the agent browser quotes the path only when it has whitespace', () => {
+  assert.equal(browserCommand('/Users/ann lee/sc/bridge/cli.js'), 'node "/Users/ann lee/sc/bridge/cli.js" browser');
+  assert.equal(browserCommand('/tmp/a\tb/bridge/cli.js'), `node ${JSON.stringify('/tmp/a\tb/bridge/cli.js')} browser`);
+  assert.equal(browserCommand('/My "Code"/bridge/cli.js'), 'node "/My \\"Code\\"/bridge/cli.js" browser');
+  assert.equal(browserCommand('/Users/ann/sc-1.0/bridge/cli.js'), 'node /Users/ann/sc-1.0/bridge/cli.js browser');
 });
 
 // ---- real hosts, with this test in Chrome's place ----

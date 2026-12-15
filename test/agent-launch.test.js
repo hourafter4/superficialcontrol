@@ -87,8 +87,8 @@ async function call(want) {
 const clean = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('SC_')));
 const fixture = path.join(import.meta.dirname, 'fixtures/launch-client.mjs');
 const cliJs = path.join(import.meta.dirname, '../bridge/cli.js');
-function child(...argv) {
-  const env = { ...clean, SC_HOME: HOME, SC_OPEN: STUB, SC_OSASCRIPT: OSA };
+function child(extra, ...argv) {
+  const env = { ...clean, ...extra, SC_HOME: HOME, SC_OPEN: STUB, SC_OSASCRIPT: OSA };
   assert.ok(env.SC_HOME.startsWith(os.tmpdir()) && env.SC_OPEN === STUB && env.SC_OSASCRIPT === OSA);
   const p = spawn(process.execPath, argv, { env, stdio: ['ignore', 'pipe', 'pipe'] });
   let out = '', err = '';
@@ -96,16 +96,19 @@ function child(...argv) {
   p.stderr.on('data', d => { err += d; });
   return new Promise(done => p.on('close', code => done({ code, out: out.trim(), err: err.trim() })));
 }
-const client = () => child(fixture);                       // as an agent's shim is
-const cli = (...args) => child(cliJs, ...args);
+const client = at => child({ LAUNCH_AT: at }, fixture);    // as an agent's shim is, calling at `at` (epoch ms) if given
+const cli = (...args) => child({}, cliJs, ...args);
 
-// Starts `n` clients, waits until the stub has been run (a client started the "browser"), then brings the agent host up.
-// Returns what the clients printed.
-async function runClients(n) {
+// Starts `n` clients, waits until the stub has been run (a client started the "browser"), waits `settle` ms more for any other
+// client that starts one as well, then brings the agent host up. Returns what the clients printed. With `together` they all make
+// their call at the same moment, a second after they were started: that is when the lock is contested.
+async function runClients(n, { settle = 0, together = false } = {}) {
   let ended = false;
-  const all = Promise.all(Array.from({ length: n }, client)).then(results => { ended = true; return results; });
+  const at = together ? Date.now() + 1000 : undefined;
+  const all = Promise.all(Array.from({ length: n }, () => client(at))).then(results => { ended = true; return results; });
   for (let i = 0; i < 750 && !ended && !fs.existsSync(CALLS); i++) await sleep(20);
   if (!fs.existsSync(CALLS)) assert.fail(`${ended ? 'every client ended' : 'nothing was launched'}: ${JSON.stringify(await all)}`);
+  await sleep(settle);
   const host = await fakeHost();
   try { return await all; } finally { host.stop(); }
 }
@@ -192,7 +195,7 @@ async function withOpen(file, fn) {
   try { return await fn(); } finally { process.env.SC_OPEN = STUB; }
 }
 
-test('launchAgentBrowser says false when Chrome was not started: `open` fails or is missing, or the host cannot be registered', async () => {
+test('launchAgentBrowser says false when Chrome was not started: `open` fails or is missing, or the profile cannot be made or the host registered in it', async () => {
   reset();
   fs.writeFileSync(OPEN_FAILS, '');
   assert.equal(launchAgentBrowser({ background: true }), false);        // open ran, and exited 1
@@ -203,6 +206,10 @@ test('launchAgentBrowser says false when Chrome was not started: `open` fails or
   fs.mkdirSync(AGENT_PROFILE);
   fs.writeFileSync(`${AGENT_PROFILE}/NativeMessagingHosts`, 'a file where install.js wants a folder');
   assert.equal(launchAgentBrowser({ background: true }), false);        // install.js fails: no "Command failed" thrown, and Chrome is not opened
+  assert.equal(fs.existsSync(CALLS), false);
+  reset();
+  fs.writeFileSync(AGENT_PROFILE, 'a file where the profile folder belongs');
+  assert.equal(launchAgentBrowser({ background: true }), false);        // the folder cannot be made: no EEXIST (or EACCES) thrown at the caller either
   assert.equal(fs.existsSync(CALLS), false);
 });
 
@@ -275,6 +282,61 @@ for (const [what, content] of [['a dead pid', '999999'], ['no pid in it', 'garba
     assert.equal(fs.existsSync(LOCK), false);
   });
 }
+
+// Clients that all judge the same lock stale each remove it and make their own, and one that removes another's new lock believes it holds
+// it too. A takeover therefore holds only if our pid is still in the file a moment later. The host is brought up after the clients have had
+// time to start a Chrome each, so one that wrongly thinks it holds the lock shows in the count.
+for (const [what, content] of [['no pid in it', 'garbage'], ['a dead pid', '999999']]) {
+  test(`stale lock (${what}) found by ten clients at once: one of them starts Chrome`, async () => {
+    reset();
+    install();
+    fs.writeFileSync(LOCK, content);
+    const t0 = Date.now();
+    const results = await runClients(10, { settle: 700, together: true });
+    assert.deepEqual(results.map(r => [r.code, r.out]), Array(10).fill([0, 'ok']), JSON.stringify(results));
+    assert.equal(calls().length, 1);
+    assert.equal(fs.existsSync(LOCK), false);
+    assert.ok(Date.now() - t0 < 10000, `took ${Date.now() - t0} ms`);
+  });
+}
+
+test('a client that takes over a stale lock, and then finds another client\'s pid in it, does not start Chrome', async () => {
+  reset();
+  install();
+  fs.writeFileSync(LOCK, '999999');
+  const rival = spawn('sleep', ['30'], { stdio: 'ignore' });          // a launcher that is alive
+  setTimeout(() => fs.writeFileSync(LOCK, String(rival.pid)), 30);    // it removes our new lock and makes its own, while we are still unsure of ours
+  let asked = 0;
+  try {
+    await ensureAgentBrowser({ ready: async () => ++asked > 6, timeoutMs: 3000, intervalMs: 40 });
+    assert.equal(fs.existsSync(CALLS), false);
+    assert.equal(fs.readFileSync(LOCK, 'utf8'), String(rival.pid));   // and the lock is theirs: we do not remove it
+  } finally { rival.kill(); }
+});
+
+test('a launcher that dies before it starts Chrome is replaced by a client that was waiting for it: one start, and no 30 s wait', async () => {
+  reset();
+  install();
+  const launcher = spawn('sleep', ['60'], { stdio: 'ignore' });       // holds the lock, alive, and starts nothing
+  fs.writeFileSync(LOCK, String(launcher.pid));
+  try {
+    const all = Promise.all(Array.from({ length: 3 }, () => client()));
+    await sleep(700);
+    assert.equal(fs.existsSync(CALLS), false);                        // it is alive: they wait for it
+    const t0 = Date.now();
+    launcher.kill('SIGKILL');
+    for (let i = 0; i < 400 && !fs.existsSync(CALLS); i++) await sleep(20);
+    assert.ok(fs.existsSync(CALLS), 'no client took over from the dead launcher');
+    await sleep(500);                                                 // time for any other that took it over too to start its own
+    const host = await fakeHost();
+    let results;
+    try { results = await all; } finally { host.stop(); }
+    assert.deepEqual(results.map(r => [r.code, r.out]), Array(3).fill([0, 'ok']), JSON.stringify(results));
+    assert.equal(calls().length, 1);
+    assert.equal(fs.existsSync(LOCK), false);
+    assert.ok(Date.now() - t0 < 10000, `took ${Date.now() - t0} ms`);
+  } finally { launcher.kill('SIGKILL'); }
+});
 
 test('a host that is already up when the lock is taken is used, not started over', async () => {
   reset();
@@ -398,6 +460,16 @@ test('sc browser says plainly when Chrome cannot be started, and exits 1', async
   assert.match(r.err, /^error: Could not start Google Chrome for the agent browser\./);
   assert.equal(r.out, '');                                         // no steps for a browser that is not there
   assert.equal(calls().length, 1);
+});
+
+test('sc browser says plainly when the profile folder cannot be made, and exits 1', async () => {
+  reset();
+  fs.writeFileSync(AGENT_PROFILE, 'a file where the profile folder belongs');
+  const r = await cli('browser');
+  assert.equal(r.code, 1, JSON.stringify(r));
+  assert.equal(r.err, `error: Could not start Google Chrome for the agent browser. Check that Google Chrome is installed and that ${AGENT_PROFILE} can be written to.`);
+  assert.equal(r.out, '');
+  assert.equal(fs.existsSync(CALLS), false);
 });
 
 test('sc browser with the agent browser running and no extension in it: asks that Chrome for chrome://extensions and prints the steps', async () => {

@@ -10,7 +10,7 @@ const maxSteps = Number(EVAL_MAX_STEPS);
 const T0 = Date.now();
 const { ctx } = await startBrowser();
 const mcp = new Client({ name: 'fastbrowse-eval', version: '0.1.0' });
-await mcp.connect(new StdioClientTransport({ command: process.execPath, args: [path.join(ROOT, 'bridge/mcp.js')], env: { ...process.env } }));
+await mcp.connect(new StdioClientTransport({ command: process.execPath, args: [path.join(ROOT, 'bridge/mcp.js')], env: { ...process.env, SC_BROWSER: 'main' } }));
 const tools = (await mcp.listTools()).tools.map(t => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.inputSchema } }));
 const text = r => (r.content ?? []).filter(c => c.type === 'text').map(c => c.text).join('\n');
 const call = async (name, args) => text(await mcp.callTool({ name, arguments: args })).slice(0, 20000);
