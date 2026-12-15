@@ -1,5 +1,5 @@
 import { runAgent, observePage, describe, refNames } from './agent.js';
-import { REPO, SETUP, bridgeStatus, copyOnClick, watchBridge } from './onboard.js';
+import { REPO, QUICK_SETUP, bridgeStatus, copyOnClick, watchBridge } from './onboard.js';
 import { PROVIDERS, byAddress, checkConnection, exchangeCode, newSession, openRouterAuthUrl, pkceChallenge, pkceVerifier, presetOf } from './providers.js';
 
 const $ = id => document.getElementById(id);
@@ -68,9 +68,9 @@ function renderHere() {
   $('hereLead').textContent = cfg.model ? 'Tell the agent what to do on the current tab.' : 'Use the agent here';
   $('hereSub').hidden = !!cfg.model;
 }
-$('cmd').textContent = SETUP;
+$('cmd').textContent = QUICK_SETUP;
 $('repo').href = REPO;
-copyOnClick($('copy'), SETUP);
+copyOnClick($('copy'), QUICK_SETUP);
 $('guide').onclick = e => { e.preventDefault(); chrome.tabs.create({ url: 'welcome.html' }); };
 $('addModel').onclick = () => { $('settings').hidden = false; ($('picks').hidden ? $('change') : $('picks').firstElementChild).focus(); };
 

@@ -45,9 +45,11 @@ BRING ANY MODEL TO THE SIDE PANEL
 The Ask view is a built-in chat agent. Click the toolbar icon, open the settings and press your provider: OpenRouter, OpenCode, Claude, ChatGPT models, DeepSeek, Gemini, Groq, Mistral, xAI, a model on your own computer through Ollama, or any other OpenAI-compatible or Anthropic address. Each one shows the few steps it needs: paste a key, or sign in with OpenRouter. Connect checks the model before it saves it. Your key stays in this browser profile and is sent only to the provider you chose; Disconnect removes it.
 
 CONNECT AN AGENT HARNESS
-Agent harnesses reach the extension through a free local bridge, installed from the GitHub repository. On install, a welcome page opens with the one command and shows "bridge connected" when it works:
+Agent harnesses reach the extension through a free local bridge. On install, a welcome page opens with the setup command and shows "bridge connected" when it works. One command, with Node.js 22 or later:
+  npx superficial-control setup
+Or, to set up from the source code on GitHub:
   git clone https://github.com/hourafter4/superficialcontrol && cd superficialcontrol && npm install --omit=dev && npm run setup
-Setup registers the bridge with Chrome and adds the "sc" MCP server to every agent it finds. Restart the browser once. The bridge needs Node.js 22 or later and talks to the extension over Chrome native messaging and a private Unix socket. It opens no network port.
+Setup registers the bridge with Chrome and adds the "sc" MCP server to every agent it finds. Restart the browser once. The bridge talks to the extension over Chrome native messaging and a private Unix socket. It opens no network port.
 
 PRIVACY
 LYSIU runs no servers and collects nothing: no analytics, no telemetry, no account. Page content goes only to the agent you connected or the model provider you configured, and only on sites you allowed. No code is loaded from the internet.

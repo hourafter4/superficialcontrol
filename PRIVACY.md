@@ -28,7 +28,7 @@ The extension sends nothing to LYSIU or to anyone else.
 ## What is stored, and where
 
 - **Side panel settings, including your API key**, are stored in `chrome.storage.local`, in this browser profile on this computer. They are not synced to your Google account. Removing the extension deletes them. A key made by Sign in with OpenRouter is stored the same way; it also appears under your OpenRouter account's keys, named "Superficial Control", where you can revoke it.
-- **The bridge** keeps a small log of its own start-up and errors in `~/.superficialcontrol/bridge.log` on your computer. It does not record page content.
+- **The bridge** keeps a small log of its own start-up and errors in `~/.superficialcontrol/bridge.log` on your computer. It does not record page content. The quick setup (`npx superficial-control setup`) also keeps a copy of the bridge program in `~/.superficialcontrol/bridge`.
 - Screenshots that an agent saves to a file (for example with `bridge/cli.js screenshot`) are saved where that agent puts them, on your computer.
 
 ## What the extension does not do
@@ -43,7 +43,7 @@ The extension sends nothing to LYSIU or to anyone else.
 - The first time an agent reads or acts on a site, the extension asks in its own window: "Always allow on this site", "Allow for this session" or "Don't allow". Nothing is read or sent from that site until you answer. You can remove allowed sites, or choose to be asked about every new site, in the side panel settings.
 - The side panel lists each agent that controls tabs, with its status, and lets you pause or resume it.
 - You can stop the side panel agent at any time, remove your API key and model with Disconnect in its settings, and uninstall the extension to delete everything it stored.
-- Run `npm run setup -- --remove` to take the bridge out of your agent programs.
+- Run `npx superficial-control setup --remove` (or `npm run setup -- --remove` if you set up from a clone) to take the bridge out of your agent programs.
 
 ## Changes and contact
 

@@ -19,7 +19,7 @@ Agents need to click, type, press keys, scroll and drag the way a person does. c
 ### nativeMessaging
 
 ```
-Agent programs on the user's computer (Claude Code, Codex, OpenCode, Cursor and others) connect to the extension through a local bridge that the user installs from the open-source repository. The extension reaches that bridge with chrome.runtime.connectNative("com.superficialcontrol.bridge"). The bridge only relays messages between the extension and agents on the same machine over a private Unix socket; it opens no network port and contacts no server.
+Agent programs on the user's computer (Claude Code, Codex, OpenCode, Cursor and others) connect to the extension through a local bridge that the user installs with one command from npm (the package superficial-control, which holds only the bridge's files from the open-source repository) or from the repository itself. The extension reaches that bridge with chrome.runtime.connectNative("com.superficialcontrol.bridge"). The bridge only relays messages between the extension and agents on the same machine over a private Unix socket; it opens no network port and contacts no server.
 ```
 
 ### scripting
@@ -119,9 +119,9 @@ Privacy policy URL: `https://github.com/hourafter4/superficialcontrol/blob/main/
 Put this in the **Test instructions** tab. Replace `<TEST KEY>` and `<MODEL ID>` with a low-limit key you can revoke after review (an OpenRouter key with a small credit cap works) and a fast model it can use. Without a key the reviewer can't run the side panel.
 
 ```
-No account is needed. Agent programs (Claude Code, Codex...) need a separate local bridge from the GitHub repository. Without it the extension can be tested on its own through the side panel's Ask view and any API key:
+No account is needed. Agent programs (Claude Code, Codex...) need a separate local bridge (the npm package superficial-control, or the GitHub repository). Without it the extension can be tested on its own through the side panel's Ask view and any API key:
 
-1. Install the extension. A welcome page opens. It shows the one setup command for the local bridge and a "bridge connected" status. Without the bridge it will say not connected. That is expected; you do not need the bridge for this test.
+1. Install the extension. A welcome page opens. It shows the two ways to set up the local bridge (a one-line npx command, or from source) and a "bridge connected" status. Without the bridge it will say not connected. That is expected; you do not need the bridge for this test.
 2. Click the Superficial Control toolbar icon. The side panel opens on the Agents dashboard (it lists agents controlling tabs; it is empty until one acts). Open the Ask view.
 3. Click the gear. Press "OpenRouter", then the link "or paste a key". Paste <TEST KEY> into "Paste the key". In "Pick a model" choose "Other…" and type <MODEL ID>. Press "Connect". The model is checked with one short test question, and the section turns into a row that names OpenRouter and the model. Nothing else needs saving. (For an Anthropic key press "Claude" instead; the steps are the same.) Site access is set to ask before an agent uses a new site; leave it.
 4. Open any page in the current tab, for example https://en.wikipedia.org/wiki/Web_browser .

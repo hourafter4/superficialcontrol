@@ -21,7 +21,7 @@ When it hits a sign-in page or a decision it shouldn't make, it hands the tab to
 
 ![Superficial driving a sign-up form and a catalogue search](docs/demo.gif)
 
-> **Status: early.** The core works on real sites: a 15-pattern real-site check passes, and Claude Code, Codex, OpenCode and omp have all driven it. It is not yet on the Chrome Web Store, and it doesn't yet confirm before sending or buying. Read [Security and limits](#security-and-limits) before pointing it at accounts you care about.
+> **Status: early.** The core works on real sites: a 15-pattern real-site check passes, and Claude Code, Codex, OpenCode and omp have all driven it. It doesn't yet confirm before sending or buying. Read [Security and limits](#security-and-limits) before pointing it at accounts you care about.
 
 ## Why
 
@@ -54,18 +54,30 @@ Claude in Chrome feels fast and smooth because of how it's built, not only becau
 
 ## Quick start
 
-You need Chrome, or another Chromium browser such as Edge, Brave, Arc or Vivaldi, and Node.js 22 or later.
+You need Chrome, or another Chromium browser such as Edge, Brave, Arc or Vivaldi, and Node.js 22 or later ([nodejs.org](https://nodejs.org)).
 
-**Install the extension from the [Chrome Web Store](https://chromewebstore.google.com/detail/superficial-control/febdmenhgffmgafdjbnnlkpdcpikcmhh).** You still need the bridge below so agents can reach it. To run the extension from this folder instead, load it unpacked (step 1 under the table).
+**Install the extension from the [Chrome Web Store](https://chromewebstore.google.com/detail/superficial-control/febdmenhgffmgafdjbnnlkpdcpikcmhh).** You still need the bridge below so agents can reach it. To run the extension from a clone instead, load it unpacked (step 1 under the table).
+
+Then connect your agents, in one of two ways. Both register the bridge with Chrome and add `sc` to every agent they find.
+
+**Quick setup** needs only Node.js, with no clone. In a terminal:
+
+```sh
+npx superficial-control setup
+```
+
+It copies the bridge to `~/.superficialcontrol/bridge`, a folder that stays, so that Chrome and your agents keep a path that does not change. Run `npx superficial-control@latest setup` any time to update the copy. If the terminal says `command not found`, install Node.js from [nodejs.org](https://nodejs.org) (the LTS version), open a new terminal window and run it again.
+
+**From source** is for people who want the code. It sets up from the clone, so keep the clone where it is:
 
 ```sh
 git clone https://github.com/hourafter4/superficialcontrol
 cd superficialcontrol
 npm install
-npm run setup               # registers the bridge with Chrome and adds "sc" to every agent it finds
+npm run setup
 ```
 
-`npm run setup` finds Claude Code, Codex (CLI and desktop app, which share one config), Claude Desktop, Cursor, VS Code, Windsurf, Antigravity, Kiro, LM Studio, Gemini CLI, OpenCode and omp, and adds the `sc` MCP server to each one:
+Setup finds Claude Code, Codex (CLI and desktop app, which share one config), Claude Desktop, Cursor, VS Code, Windsurf, Antigravity, Kiro, LM Studio, Gemini CLI, OpenCode and omp, and adds the `sc` MCP server to each one:
 
 - **Harnesses with their own `mcp add` command** are set up through that command.
 - **For the others**, setup merges the server into their JSON config. Your existing servers are kept and a `.bak` copy is written first.
@@ -74,20 +86,22 @@ npm run setup               # registers the bridge with Chrome and adds "sc" to 
 |---|---|
 | `--dry-run` | Preview the changes |
 | `--only claude,cursor` | Limit which agents are set up |
-| `--remove` | Undo the setup |
+| `--remove` | Undo the setup (the copy in `~/.superficialcontrol/bridge` stays until you delete that folder) |
+
+Put them after `npx superficial-control setup`, or after `--` with `npm run setup` (`npm run setup -- --dry-run`).
 
 1. Install the extension from the [Chrome Web Store](https://chromewebstore.google.com/detail/superficial-control/febdmenhgffmgafdjbnnlkpdcpikcmhh), or open `chrome://extensions`, turn on **Developer mode**, click **Load unpacked** and choose the `extension/` folder.
 2. **Restart the browser** once. Chrome only notices the bridge at startup.
 3. Check that it's connected:
 
    ```sh
-   node bridge/cli.js navigate example.com
+   node bridge/cli.js navigate example.com       # after Quick setup: node ~/.superficialcontrol/bridge/cli.js
    node bridge/cli.js read_page
    ```
 
 ### Connect your agent by hand
 
-`npm run setup` does this for you. To add it yourself: the bridge is a standard stdio MCP server, `node /path/to/superficialcontrol/bridge/mcp.js`.
+Setup does this for you. To add it yourself: the bridge is a standard stdio MCP server, `node /path/to/superficialcontrol/bridge/mcp.js` (after Quick setup, `node ~/.superficialcontrol/bridge/mcp.js`).
 
 | Harness | How to add it |
 |---|---|
@@ -241,7 +255,7 @@ Superficial lets software act in your signed-in browser. Treat it accordingly.
 
 ## Roadmap
 
-- **A packaged bridge installer**, so the store extension needs no clone and no Node.js.
+- **A bridge without Node.js.** `npx superficial-control setup` already needs no clone; a single native binary would need no Node.js either.
 - **More permission controls.** Confirmation for sending, buying and deleting, an egress guard, and gating for `file_upload`.
 - **Published scorecards.** Speed and success per harness and model, and how often each model gets hijacked by prompt injection.
 - **Later:** cross-origin iframe reading, Firefox support, and an end-to-end-encrypted relay for remote agents.

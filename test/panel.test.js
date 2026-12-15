@@ -27,7 +27,7 @@ test('panel agent fills and submits the form from a streamed command batch', asy
   const panel = await ctx.newPage();
   await panel.goto(`chrome-extension://${EXT_ID}/sidepanel.html?tab=${tabId}`);
   assert.equal(await panel.locator('#settings').isVisible(), false, 'first run shows setup help, not key fields');
-  assert.match(await panel.locator('#cmd').innerText(), /npm run setup/);
+  assert.equal(await panel.locator('#cmd').innerText(), 'npx superficial-control setup');
   assert.equal(await panel.locator('#agents').isVisible(), true, 'the panel opens on the Agents view');
   await panel.click('#viewAsk');
   await panel.click('#addModel');

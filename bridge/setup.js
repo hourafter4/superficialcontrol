@@ -1,28 +1,36 @@
 #!/usr/bin/env node
 // One-command setup: registers the browser bridge with Chrome, then adds the "sc" MCP server to every
 // agent harness found on this machine.
-//   npm run setup                      everything found
+//   npm run setup                      everything found, pointing at this clone
 //   npm run setup -- --dry-run         show what would change, change nothing
 //   npm run setup -- --only claude,codex
 //   npm run setup -- --remove          take "sc" out of every harness again
+//   npx superficial-control setup      the same, from npm (bridge/superficial-control.js adds --copy, below; same options)
 // Harnesses with their own `mcp add` command are configured through it; for the rest a JSON config is
 // merged (existing servers kept, a .bak copy written first).
+// --copy: npx runs from a cache that npm may empty, but Chrome and every agent need a path that lasts. So the bridge is first copied
+// to ~/.superficialcontrol/bridge (stage.js), and Chrome and the agents are pointed there. Run it again to update the copy.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { HOME_DIR } from './paths.js';
+import { stage } from './stage.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const NAME = 'sc';
+const STORE = 'https://chromewebstore.google.com/detail/superficial-control/febdmenhgffmgafdjbnnlkpdcpikcmhh';
 const NODE = process.execPath;                 // absolute: GUI apps start servers with a minimal PATH
-const MCP = path.join(here, 'mcp.js');
 const H = process.env.HOME || os.homedir();
 
 const args = process.argv.slice(2);
 const dry = args.includes('--dry-run');
 const remove = args.includes('--remove');
+const copy = args.includes('--copy');
 const only = args.includes('--only') ? args[args.indexOf('--only') + 1].split(',') : null;
+const BRIDGE = copy ? path.resolve(HOME_DIR, 'bridge') : here;     // where Chrome and the agents are pointed
+const MCP = path.join(BRIDGE, 'mcp.js');
 
 const has = bin => spawnSync('which', [bin], { encoding: 'utf8' }).status === 0;
 const run = (bin, argv) => {
@@ -86,9 +94,13 @@ const HARNESSES = [
 console.log(`${remove ? 'Removing' : 'Setting up'} Superficial${dry ? ' (dry run: nothing is changed)' : ''}\n`);
 
 if (!remove) {
+  if (copy) {
+    if (dry) console.log(`  bridge copy      would copy to ${BRIDGE}`);
+    else console.log(`  bridge copy      ${BRIDGE} (version ${stage(here, BRIDGE)})`);
+  }
   if (dry) console.log('  browser bridge   would register the native host with every Chromium browser found');
   else {
-    const out = execFileSync(NODE, [path.join(here, 'install.js')], { encoding: 'utf8' });
+    const out = execFileSync(NODE, [path.join(BRIDGE, 'install.js')], { encoding: 'utf8' });
     const n = out.split('\n').filter(l => l.startsWith('installed')).length;
     console.log(`  browser bridge   registered with ${n} browser profile dir(s); restart the browser once`);
   }
@@ -105,8 +117,12 @@ for (const h of HARNESSES) {
   console.log(['  ' + h.name.padEnd(16), status, r.note].filter(Boolean).join(' '));
 }
 
+const unpacked = path.resolve(here, '../extension');             // a clone has it; the npm package does not (the store has it)
 if (!remove && !dry) {
-  console.log(`\nNext: load the extension (chrome://extensions → Developer mode → Load unpacked → ${path.resolve(here, '../extension')}),`);
+  console.log(fs.existsSync(unpacked)
+    ? `\nNext: load the extension (chrome://extensions → Developer mode → Load unpacked → ${unpacked}),`
+    : `\nNext: install the extension from the Chrome Web Store (${STORE}),`);
   console.log('restart the browser, then ask any of these agents to "use the sc browser tools".');
 }
+if (remove && copy && fs.existsSync(BRIDGE)) console.log(`\nThe bridge copy is still in ${BRIDGE}. Delete that folder to remove it too.`);
 process.exitCode = failed ? 1 : 0;

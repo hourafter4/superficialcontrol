@@ -22,7 +22,7 @@ export class BrowserClient {
     for (const path of want ? socks.filter(p => p.includes(`/${want}.sock`)) : socks) {
       try { sock = await open(path); break; } catch { /* stale socket, try the next */ }
     }
-    if (!sock) throw new Error('No browser connected. Open Chrome with the Superficial Control extension (and run `npm run install-host` once).');
+    if (!sock) throw new Error('No browser connected. Open Chrome with the Superficial extension installed. If you have not run the setup yet, run `npx superficial-control setup` once (in a clone: `npm run setup`) and restart Chrome.');
     let buf = '';
     sock.on('data', d => {
       buf += d;
