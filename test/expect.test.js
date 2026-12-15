@@ -178,3 +178,40 @@ test('fields use the dropdown code of form_input: a dropdown the page draws is p
   const out = text(await A.call('form_input', { fields: [{ ref: ref(nav, /combobox "All time"/), value: 'Past Year' }, { ref: ref(nav, /combobox "Sort by"/), value: 'oldest' }] }));
   assert.equal(out, ['1. combobox "All time": picked "Past Year"; it shows "Past Year" now', '2. combobox "Sort by": picked "Oldest"; it shows "Oldest" now'].join('\n'));
 });
+
+// What a user sees: text in a shadow root inside a shadow root, text put directly under one, a frame's shadow root; and not the options a closed <select> is not showing,
+// nor text that is transparent, hidden, or put off the page (innerText has all of those, and the first it leaves out).
+const check = async expect => text(await A.call('computer', { action: 'wait', duration: 0.1, expect }));
+const seen = async () => { await A.call('navigate', { url: `${base}/seen.html` }); };
+
+test('expect text finds what is in a shadow root inside a shadow root, text directly under a shadow root, and a shadow root in a frame', async () => {
+  await seen();
+  for (const t of ['Order confirmed', 'Outer shadow text: Cart is empty', 'Saved', 'Frame plain text: Welcome', 'Receipt sent', 'Dispatch shipped today']) {
+    const r = await check({ text: t });
+    assert.match(r, new RegExp(`Expect (ok|not proven): text "${t}"`), t);
+    assert.doesNotMatch(r, /Expect failed/, t);
+  }
+  assert.match(await fails(A.call('computer', { action: 'wait', duration: 0.1, expect: { gone: 'Order confirmed' } })), /Expect failed after 3 s \(the action above was done\): "Order confirmed" is still on the page/, 'gone is not a pass for text that is there');
+  assert.match(await check({ gone: 'Hidden shadow text' }), /Expect ok: "Hidden shadow text" is gone/, 'what a shadow root hides is not shown');
+  assert.match(await check({ gone: 'p { margin' }), /Expect ok: "p \{ margin" is gone/, 'a style in a shadow root is not text');
+});
+
+test('the options of a closed select are not on the page, the one it shows is; a list box shows all of them', async () => {
+  await seen();
+  assert.match(await check({ gone: 'Enterprise' }), /Expect ok: "Enterprise" is gone/);
+  const at = ref(text(await A.call('read_page', { full: true })), /combobox "Plan"/);
+  const set = text(await A.call('form_input', { ref: at, value: 'Pro', expect: { text: 'Pro' } }));
+  assert.match(set, /Expect ok: text "Pro"/, 'what it shows now');
+  assert.match(await check({ gone: 'Free' }), /Expect ok: "Free" is gone/, 'and not the one it showed');
+  assert.match(await check({ text: 'Green' }), /Expect (ok|not proven): text "Green"/, 'a list box shows its options');
+});
+
+test('text that is transparent, hidden, off the page or pushed out of its box is not on the page; its visible part, and what a user can scroll to, is', async () => {
+  await seen();
+  for (const gone of ['Transparent words', 'Fading words', 'Hidden by visibility', 'Off the page words', 'Above the page words', 'Pushed away words', 'Inside the details']) {
+    assert.match(await check({ gone }), new RegExp(`Expect ok: "${gone}" is gone`), gone);
+  }
+  assert.match(await check({ text: 'Visible again' }), /Expect (ok|not proven): text "Visible again"/);
+  await A.call('computer', { action: 'left_click', ref: ref(text(await A.call('read_page', { full: true })), /button "More"/) });
+  assert.match(await check({ text: 'Inside the details' }), /Expect (ok|not proven): text "Inside the details"/, 'once it is open');
+});

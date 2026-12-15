@@ -1131,14 +1131,48 @@
   }
 
   // ---------- expect ----------
-  // The lines of text the page shows: the body's, and those of its open shadow roots and of frames of the same origin (innerText leaves them out of the host's).
+  // The lines of text the page shows, as a user reads them: what a block holds is a line, and a <br> ends one. Through open shadow roots, however deep (a slot has what is put in
+  // it), and frames of the same origin: innerText leaves out what a shadow root draws. Only what is seen: not text that is transparent, hidden or put off the page (where a user
+  // cannot scroll to it), and of a <select> the option it shows, not all of them (innerText has all of them, and the other two).
+  const UNREAD = new Set(['SCRIPT', 'STYLE', 'NOSCRIPT', 'TEMPLATE', 'HEAD', 'svg', 'INPUT', 'TEXTAREA', 'CANVAS', 'VIDEO', 'AUDIO', 'OBJECT', 'EMBED']);
   function pageLines() {
-    const parts = [document.body?.innerText || ''];
-    for (const e of document.querySelectorAll('*')) {
-      if (e.shadowRoot) parts.push(deepText(e.shadowRoot));
-      else if (e.tagName === 'IFRAME') { try { if (e.contentDocument?.body) parts.push(e.contentDocument.body.innerText); } catch { /* cross-origin */ } }
-    }
-    return parts.join('\n').split('\n').map(norm).filter(Boolean);
+    const lines = [];
+    let line = '';
+    const end = () => { const t = norm(line); if (t) lines.push(t); line = ''; };
+    const words = (n, cs) => {
+      if (!n.data.trim()) { line += ' '; return; }       // (the space between two inline things)
+      if (cs.visibility !== 'visible') return;
+      const doc = n.ownerDocument, win = doc.defaultView, rect = doc.createRange(), de = doc.documentElement;
+      rect.selectNodeContents(n);
+      const b = rect.getBoundingClientRect();
+      if (!(b.width || b.height) || b.bottom + win.scrollY <= 0 || b.right + win.scrollX <= (cs.direction === 'rtl' ? -(de.scrollWidth - de.clientWidth) : 0)) return;
+      if (/^pre|break-spaces/.test(cs.whiteSpace)) n.data.split('\n').forEach((part, i) => { if (i) end(); line += part; });       // (a <pre> has its lines)
+      else line += n.data;
+    };
+    const read = (nodes, cs) => { for (const n of nodes) { if (n.nodeType === 3) words(n, cs); else if (n.nodeType === 1) element(n); } };
+    const element = e => {
+      if (e === overlayHost || UNREAD.has(e.tagName)) return;
+      if (e.tagName === 'BR') { end(); return; }
+      const cs = e.ownerDocument.defaultView.getComputedStyle(e), contents = cs.display === 'contents';
+      if (cs.display === 'none' || (!contents && e.checkVisibility && !e.checkVisibility({ checkOpacity: true }))) return;
+      const block = !/^(inline|contents|table-cell|ruby)/.test(cs.display);
+      if (block) end();
+      let kids = e.tagName === 'SLOT' ? e.assignedNodes({ flatten: true }) : (e.shadowRoot || e).childNodes;
+      if (cs.contentVisibility === 'hidden') kids = [];                                                              // (what is in it is skipped)
+      else if (e.tagName === 'DETAILS' && !e.open) kids = [...e.children].filter(c => c.tagName === 'SUMMARY').slice(0, 1);       // (closed: only what it says it is)
+      if (e.tagName === 'SELECT') {
+        const list = e.multiple || e.size > 1;
+        for (const o of e.options) if (list || o.selected) { line += ` ${o.label} `; if (list) end(); }
+      } else if (e.tagName === 'IFRAME' || e.tagName === 'FRAME') {
+        let doc = null;
+        try { doc = e.contentDocument; } catch { /* another site's */ }
+        if (doc?.documentElement) element(doc.documentElement);
+      } else read(kids, cs);
+      if (block) end(); else if (cs.display === 'table-cell') line += ' ';
+    };
+    if (document.documentElement) element(document.documentElement);
+    end();
+    return lines;
   }
   // The same words (case, accents and spacing aside), or the same number ("27,500" and "27500": a page may write what it was given as it likes), or one of a list ("A, B").
   const number = t => /^[-+]?\d[\d,\s]*(?:\.\d+)?$/.test(norm(t)) ? Number(norm(t).replace(/[,\s]/g, '')) : NaN;

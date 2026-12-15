@@ -1,0 +1,22 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Seen</title>
+<style>body{font:16px system-ui;margin:20px}.off{position:absolute;left:-9999px}.top{position:absolute;top:-9999px}.indent{display:inline-block;width:80px;overflow:hidden;text-indent:-9999px;white-space:nowrap}</style></head>
+<body><h1>Seen</h1>
+<!-- Text a user sees, and text the page has and a user does not: expect reads the first. -->
+<label>Plan <select id="plan" aria-label="Plan"><option>Free</option><option>Pro</option><option>Enterprise</option></select></label>
+<select id="many" multiple size="2" aria-label="Pick many"><option>Red</option><option>Green</option></select>
+<div id="clear" style="opacity:0">Transparent words</div>
+<div id="fade" style="opacity:0"><div>Fading words</div></div>
+<div style="visibility:hidden">Hidden by visibility <span style="visibility:visible">Visible again</span></div>
+<div class="off">Off the page words</div><div class="top">Above the page words</div>
+<a href="#" class="indent">Pushed away words</a>
+<details><summary>More</summary>Inside the details</details>
+<p>Dispatch <b>shipped</b> today</p>
+<div id="host"></div><div id="bare"></div>
+<iframe id="frame" src="/seen-frame.html" width="400" height="100"></iframe>
+<script>
+const outer = host.attachShadow({ mode: 'open' });
+outer.innerHTML = '<style>p { margin: 0 }</style><p>Outer shadow text: Cart is empty</p><div id="inner"></div><button>Outer button</button>';
+const inner = outer.getElementById('inner').attachShadow({ mode: 'open' });
+inner.innerHTML = '<p>Nested shadow text: Order confirmed</p><p hidden>Hidden shadow text</p><button id="nb">Nested button</button>';
+bare.attachShadow({ mode: 'open' }).append('Bare shadow text: Saved');
+</script></body></html>
