@@ -84,6 +84,7 @@ test('expect is a few named keys on computer and on the batch and its items, for
   assert.deepEqual(form.fields.items.required, ['ref', 'value']);
   assert.equal(form.ref.type, 'string');
   assert.match((await tool('browser_batch')).description, /Add expect to an item to check its result in the same call: \{text: "Thank you"\} must be on the page \(gone, url, or ref with value work too\); if it does not hold, the batch stops there and says what the page shows\./);
+  assert.match((await tool('browser_batch')).description, /\(form_input, find and the other tools work too\)/);
   assert.match((await tool('form_input')).description, /Several fields in one call: fields \[\{ref, value\}, \.\.\.\]; each result is said, and it stops at the first that fails\.$/);
   const r = await call('computer', { action: 'left_click', ref: 'ref_1', expect: { title: 'x' } });
   assert.equal(r.isError, true);

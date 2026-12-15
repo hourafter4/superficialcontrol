@@ -91,7 +91,7 @@ const TOOLS = {
     inputSchema: { ref: ref.optional(), value: value.optional(), fields: z.preprocess(fieldsOf, z.array(z.object({ ref, value }))).optional(), tabId },
   },
   browser_batch: {
-    description: 'Run several actions in order in ONE call. Use it whenever you already know the next steps (e.g. fill several fields then click submit), which saves a model round trip per action. Stops at the first failure and reports which actions ran. Each item: {tool: "computer", args: {action: "left_click", ref: "ref_3"}}; args may be written inline, and a computer action may be the tool: {tool: "wait", duration: 1}. Add expect to an item to check its result in the same call: {text: "Thank you"} must be on the page (gone, url, or ref with value work too); if it does not hold, the batch stops there and says what the page shows. What is new or changed on the page is returned after the last action.',
+    description: 'Run several actions in order in ONE call. Use it whenever you already know the next steps (e.g. fill several fields then click submit), which saves a model round trip per action. Stops at the first failure and reports which actions ran. Each item: {tool: "computer", args: {action: "left_click", ref: "ref_3"}} (form_input, find and the other tools work too); args may be written inline, and a computer action may be the tool: {tool: "wait", duration: 1}. Add expect to an item to check its result in the same call: {text: "Thank you"} must be on the page (gone, url, or ref with value work too); if it does not hold, the batch stops there and says what the page shows. What is new or changed on the page is returned after the last action.',
     inputSchema: {
       actions: z.array(z.object({
         tool: z.string(),

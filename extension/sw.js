@@ -314,14 +314,14 @@ async function closedUnder(e, tab) {
 // What the call said must be true (expect), checked after the action: said after its own reply when it holds. When it does not: an Unmet, whose message is the reply, that the
 // action was done, and what the page shows instead (a batch stops there, and the agent need not read the page to find out what happened).
 class Unmet extends Error {}
-async function expected(s, args, r, before) {
+async function expected(s, args, r, before) {                  // before: { tab, held }: what already held, in the tab the call began in
   const tabId = args.tabId ?? s.tabId, said = typeof r === 'string' ? r : r.text;
   const add = extra => typeof r === 'string' ? `${r} ${extra}` : { ...r, text: `${r.text} ${extra}` };
   if (tabId == null || !s.tabs.has(tabId)) return r;
   if (dialogOf(tabId)) return add('Expect not checked: the page is waiting on that dialog.');
   let got;
   const done = await drawing(tabId, await chrome.tabs.get(tabId));          // (a tab nobody is looking at draws nothing, and the page cannot answer late there: it is drawn while it is waited for)
-  try { got = await verify(tabId, expectOf(args.expect), before); } catch (e) { if (e instanceof DialogOpen) return add('Expect not checked: the page is waiting on that dialog.'); throw e; } finally { done(); }
+  try { got = await verify(tabId, expectOf(args.expect), before.tab === tabId ? before.held : new Set()); } catch (e) { if (e instanceof DialogOpen) return add('Expect not checked: the page is waiting on that dialog.'); throw e; } finally { done(); }
   if (got.ok) return add(`Expect ok: ${got.met.join('; ')}.`);
   throw new Unmet(`${said} Expect failed after ${EXPECT_MS / 1000} s (the action above was done): ${got.bad.join('; ')}.${got.seen ? ` ${got.seen}` : ''}`);
 }
@@ -337,7 +337,7 @@ async function dispatch(s, name, args = {}) {
   const working = s.tabs.has(args.tabId ?? s.tabId) ? args.tabId ?? s.tabId : null;       // the tab this call is about, if the session has it
   try {
     const own = args.expect != null && name !== 'browser_batch';                              // (a batch's own is its last action's)
-    const mine = args.tabId ?? s.tabId, before = own && !expectProblem(args.expect) && mine != null && s.tabs.has(mine) && !dialogOf(mine) && !busy(mine) ? await beforehand(mine, expectOf(args.expect)) : new Set();
+    const mine = args.tabId ?? s.tabId, before = { tab: mine, held: own && !expectProblem(args.expect) && mine != null && s.tabs.has(mine) && !dialogOf(mine) && !busy(mine) ? await beforehand(mine, expectOf(args.expect)) : new Set() };
     let r = await dispatchTool(s, name, args);
     if (own) r = await expected(s, args, r, before);
     s.error = null;
