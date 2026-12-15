@@ -1,7 +1,34 @@
 // Connects a harness shim to the running native host (one per browser that has the extension).
+// SC_BROWSER says which browser: unset or "agent" is the agent browser (started if it is not up), "main" the user's own Chrome,
+// a number that host's pid.
 import net from 'node:net';
 import fs from 'node:fs';
-import { RUN_DIR } from './paths.js';
+import { RUN_DIR, parseSock } from './paths.js';
+import { ensureAgentBrowser } from './agent-browser.js';
+
+// The sockets SC_BROWSER allows, newest first, as full paths. `entries` is what RUN_DIR holds, each with its age.
+export function chooseSockets(entries, want = process.env.SC_BROWSER) {
+  const pid = /^\d+$/.test(want || '') ? Number(want) : null;
+  if (want && want !== 'agent' && want !== 'main' && pid === null) throw new Error('SC_BROWSER must be "agent", "main" or a host pid');
+  const role = want === 'main' ? 'main' : 'agent';
+  return entries
+    .filter(e => { const s = parseSock(e.name); return s && (pid === null ? s.role === role : s.pid === pid); })
+    .sort((a, b) => b.mtimeMs - a.mtimeMs)
+    .map(e => `${RUN_DIR}/${e.name}`);
+}
+
+// What RUN_DIR holds now (a file that goes while we look, as a host's socket does, is left out).
+const listRun = () => (fs.existsSync(RUN_DIR) ? fs.readdirSync(RUN_DIR) : []).flatMap(name => {
+  try { return [{ name, mtimeMs: fs.statSync(`${RUN_DIR}/${name}`).mtimeMs }]; } catch { return []; }
+});
+
+// The first socket SC_BROWSER allows that answers; null if none does.
+async function openFirst(want) {
+  for (const path of chooseSockets(listRun(), want)) {
+    try { return await open(path); } catch { /* stale socket, try the next */ }
+  }
+  return null;
+}
 
 export class BrowserClient {
   constructor(name, session, who) { this.name = name; this.session = session; this.who = who; this.sock = null; this.next = 0; this.waiting = new Map(); }
@@ -13,16 +40,11 @@ export class BrowserClient {
   }
 
   async openSocket() {
-    const socks = fs.existsSync(RUN_DIR)
-      ? fs.readdirSync(RUN_DIR).filter(f => f.endsWith('.sock'))
-        .map(f => `${RUN_DIR}/${f}`).sort((a, b) => fs.statSync(b).mtimeMs - fs.statSync(a).mtimeMs)
-      : [];
-    let sock;
-    const want = process.env.SC_BROWSER;   // optional: pin to a host pid
-    for (const path of want ? socks.filter(p => p.includes(`/${want}.sock`)) : socks) {
-      try { sock = await open(path); break; } catch { /* stale socket, try the next */ }
-    }
-    if (!sock) throw new Error('No browser connected. Open Chrome with the Superficial Control extension (and run `npm run install-host` once).');
+    const want = process.env.SC_BROWSER;   // read per call, not when this file loads: tests and scripts set it after importing it
+    let sock = await openFirst(want);
+    // Nothing to talk to. Starting the agent browser is ours to do (once, under a lock); the user's own Chrome we leave alone.
+    if (!sock && (!want || want === 'agent')) await ensureAgentBrowser({ ready: async () => !!(sock = await openFirst(want)) });
+    if (!sock) throw new Error(`${want === 'main' ? 'No main Chrome connected.' : `No browser with host pid ${want}.`} No browser connected. Open Chrome with the Superficial Control extension (and run \`npm run install-host\` once).`);
     let buf = '';
     sock.on('data', d => {
       buf += d;

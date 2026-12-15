@@ -87,7 +87,7 @@ const clean = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^
 const seen = [];                                        // messages the extension would get
 let host;
 before(async () => {
-  host = spawn(process.execPath, [path.join(root, 'bridge/host.js')], { env: { ...clean, SC_HOME }, stdio: ['pipe', 'pipe', 'inherit'] });
+  host = spawn(process.execPath, [path.join(root, 'bridge/host.js')], { env: { ...clean, SC_HOME, SC_BROWSER: 'main' }, stdio: ['pipe', 'pipe', 'inherit'] });
   let buf = Buffer.alloc(0);
   await new Promise(ready => host.stdout.on('data', d => {
     buf = Buffer.concat([buf, d]);
@@ -109,7 +109,7 @@ after(() => { host.kill(); fs.rmSync(SC_HOME, { recursive: true, force: true });
 async function cli({ env = {}, argv0 = 'sh', times = 1, cwd = root }) {
   const from = seen.length;
   const one = `"${process.execPath}" "${path.join(root, 'bridge/cli.js')}" tabs_context`;
-  const p = spawn('/bin/sh', ['-c', `${Array(times).fill(one).join(' && ')}; exit $?`], { argv0, cwd, env: { ...clean, SC_HOME, ...env }, stdio: 'ignore' });
+  const p = spawn('/bin/sh', ['-c', `${Array(times).fill(one).join(' && ')}; exit $?`], { argv0, cwd, env: { ...clean, SC_HOME, SC_BROWSER: 'main', ...env }, stdio: 'ignore' });
   assert.equal(await new Promise(r => p.on('close', r)), 0);
   return seen.slice(from);
 }
@@ -138,7 +138,7 @@ test('the host forwards who; SC_* variables fill it in and override', async () =
 
 test('the MCP server names the harness and passes task and model through', async () => {
   const client = new Client({ name: 'claude-code', version: '0' });
-  await client.connect(new StdioClientTransport({ command: process.execPath, args: [path.join(root, 'bridge/mcp.js')], env: { ...clean, SC_HOME }, cwd: '/' }));
+  await client.connect(new StdioClientTransport({ command: process.execPath, args: [path.join(root, 'bridge/mcp.js')], env: { ...clean, SC_HOME, SC_BROWSER: 'main' }, cwd: '/' }));
   try {
     assert.match(client.getInstructions(), /task and model/);
     const { tools } = await client.listTools();
@@ -162,6 +162,7 @@ test('a client from before "who" still works', async () => {
 
 test('calls made in parallel before the connection is up share one session', async () => {
   process.env.SC_HOME = SC_HOME;
+  process.env.SC_BROWSER = 'main';
   const { BrowserClient } = await import('../bridge/client.js');
   const c = new BrowserClient('Parallel');
   const from = seen.length;

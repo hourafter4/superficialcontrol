@@ -8,6 +8,9 @@ import { fileURLToPath } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 export const EXT_ID = 'gpphbacnojlglabncfbmmcinlnhghbfb';
+// The browser started here is a "main" one (its host is not on the agent profile): a client of these tests must not go looking for,
+// or start, the agent browser.
+process.env.SC_BROWSER ||= 'main';
 
 export async function launch({ profile = '.profiles/test', scHome, video, headless = true, ext: extDir, animate = 'fast', permMode = 'act' } = {}) {
   const dir = path.resolve(root, profile);

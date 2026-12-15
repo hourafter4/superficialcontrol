@@ -36,7 +36,7 @@ const sent = () => got.filter(c => !(c.tool === 'tabs_context' && c.args.caps));
 before(async () => {
   await new Promise(r => server.listen(`${SC_HOME}/run/${process.pid}.sock`, r));
   client = new Client({ name: 'compat-test', version: '0' });
-  await client.connect(new StdioClientTransport({ command: process.execPath, args: ['bridge/mcp.js'], env: { ...process.env, SC_HOME } }));
+  await client.connect(new StdioClientTransport({ command: process.execPath, args: ['bridge/mcp.js'], env: { ...process.env, SC_HOME, SC_BROWSER: 'main' } }));   // the stand-in is on a main socket
 });
 after(async () => { await client?.close(); server.close(); });
 

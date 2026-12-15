@@ -10,6 +10,8 @@ import { fileURLToPath } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const sleep = ms => new Promise(r => setTimeout(r, ms));
+// As in launch.js: this browser is a "main" one, so a client of these tests must not go looking for, or start, the agent browser.
+process.env.SC_BROWSER ||= 'main';
 
 // One DevTools websocket to a target, with evaluate().
 async function connect(url) {

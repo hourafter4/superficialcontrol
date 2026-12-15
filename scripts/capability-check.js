@@ -2,7 +2,8 @@
 // and checks the outcome on the page. Deterministic (no LLM): tells us what the tools can and can't do.
 //   node scripts/capability-check.js [only-case-id ...]
 // The first visit asks you to allow the-internet.herokuapp.com: choose "Always allow" once.
-import { BrowserClient } from '../bridge/client.js';
+process.env.SC_BROWSER ||= 'main';      // your own Chrome, as before: not the agent browser
+const { BrowserClient } = await import('../bridge/client.js');
 
 const T = 'https://the-internet.herokuapp.com';
 const b = new BrowserClient('capability-check', process.env.SC_SESSION || 'capability');

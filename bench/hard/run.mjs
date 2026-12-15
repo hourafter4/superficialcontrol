@@ -192,7 +192,7 @@ async function loopAgent(job, deadline) {
 // Claude Code in print mode with only SC's tools; stream-json gives the tool trace and usage as it goes.
 async function claudeAgent(job, deadline) {
   const cfg = path.join(job.dir, 'mcp.json');
-  fs.writeFileSync(cfg, JSON.stringify({ mcpServers: { b: { command: process.execPath, args: [path.join(ROOT, 'bridge/mcp.js')], env: { SC_HOME: process.env.SC_HOME, SC_NAME: job.model } } } }));
+  fs.writeFileSync(cfg, JSON.stringify({ mcpServers: { b: { command: process.execPath, args: [path.join(ROOT, 'bridge/mcp.js')], env: { SC_HOME: process.env.SC_HOME, SC_BROWSER: 'main', SC_NAME: job.model } } } }));
   const args = ['-p', `Use only the b browser tools. ${userPrompt(job)}`, '--model', job.model, '--mcp-config', cfg, '--strict-mcp-config',
     '--allowedTools', 'mcp__b__*', '--tools', '', '--setting-sources', '', '--no-session-persistence', '--output-format', 'stream-json', '--verbose'];
   const c = spawn('claude', args, { cwd: job.dir, stdio: ['ignore', 'pipe', 'pipe'] });

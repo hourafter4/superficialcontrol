@@ -12,6 +12,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 process.env.SC_HOME ||= `${os.tmpdir()}/sc-live`;
+process.env.SC_BROWSER ||= 'main';      // the live test browser, not the agent browser
 const { BrowserClient } = await import('../bridge/client.js');
 const { runAgent } = await import('../extension/agent.js');
 

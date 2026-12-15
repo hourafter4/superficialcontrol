@@ -17,7 +17,7 @@ const work = `${os.tmpdir()}/sc-bench`;
 fs.mkdirSync(work, { recursive: true });
 
 const SERVERS = {
-  superficial: { command: process.execPath, args: [path.join(root, 'bridge/mcp.js')], env: { SC_HOME, SC_NAME: 'bench' } },
+  superficial: { command: process.execPath, args: [path.join(root, 'bridge/mcp.js')], env: { SC_HOME, SC_BROWSER: 'main', SC_NAME: 'bench' } },
   playwright: { command: process.execPath, args: [path.join(root, 'node_modules/@playwright/mcp/cli.js'), '--headless', '--isolated'] },
 };
 
