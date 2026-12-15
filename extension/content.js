@@ -782,9 +782,12 @@
   }
   const inSection = e => { const s = sectionOf(e); return s ? ` (in ${JSON.stringify(s)})` : ''; };
 
-  // `w` begins a word of `text` (both folded): "term" is in "terms" and not in "predetermined", "2" is in "20" and not in "12".
-  const starts = (text, w) => {
-    for (let i = text.indexOf(w); i >= 0; i = text.indexOf(w, i + 1)) if (i === 0 || !/[\p{L}\p{N}]/u.test(text[i - 1])) return true;
+  // `w` begins a word of `text` (both folded): "term" is in "terms" and not in "predetermined", "2" is in "20" and not in "12"; with `whole`, it ends one too ("3.9.1" is in
+  // "Python 3.9.1" and not in "Python 3.9.19"). Scripts that are written without spaces (Chinese, Japanese, Thai) have no word to begin or end: "登录" is in "请登录".
+  const SPACELESS = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}]/u;
+  const inWord = c => /[\p{L}\p{N}]/u.test(c ?? '') && !SPACELESS.test(c);
+  const starts = (text, w, whole = false) => {
+    for (let i = text.indexOf(w); i >= 0; i = text.indexOf(w, i + 1)) if (!inWord(text[i - 1]) && (!whole || !inWord(text[i + w.length]))) return true;
     return false;
   };
 
@@ -818,28 +821,34 @@
         continue;
       }
       if (!visible(e)) { hidden++; continue; }
-      hits.push({ e, r, n, st, rank });
+      hits.push({ e, r, n, st, rank, cover: words.filter(w => starts(fn, w)).length, whole: words.filter(w => starts(fn, w, true)).length });
     }
     // Only the best kind of hit: all the words in the control's own, else some in it and the rest in its row, else all in its row (what Alice's row has, with no word of it
-    // in the control). Within a kind, controls before headings (they are what is acted on), a name that is the query, then one that has it whole, then the rest, in page order.
+    // in the control). Within a kind, controls before headings (they are what is acted on), a name that is the query, then one that has it whole, then the one whose name says
+    // most of the words ("add to cart macbook": the button called "Add to cart", not the link of the row), then the one that has them as whole words ("3.9.1", not "3.9.19");
+    // the rest in page order.
     const kind = h => Math.max(0, h.rank - 2), best = hits.reduce((m, h) => Math.min(m, kind(h)), Infinity);
-    hits = hits.filter(h => kind(h) === best).sort((a, b) => (a.r === 'heading') - (b.r === 'heading') || a.rank - b.rank);
+    hits = hits.filter(h => kind(h) === best).sort((a, b) => (a.r === 'heading') - (b.r === 'heading') || a.rank - b.rank || b.cover - a.cover || b.whole - a.whole);
     // A hit as read_page lists it, and where it is: what its row says besides the control itself, else its section.
+    let placed = false;
     const line = h => {
       const row = h.e.closest('tr,[role=row],li'), rest = row && row.textContent.length <= ROW_MAX * 4 ? restOf(row, h.e) : '';
-      return `${h.r}${h.n ? ' ' + JSON.stringify(h.n) : ''} [${refFor(h.e)}]${h.st ? ' ' + h.st : ''}${rest ? ` (row ${JSON.stringify(clip(rest, 60))})` : inSection(h.e)}`;
+      const where = rest ? ` (row ${JSON.stringify(clip(rest, 60))})` : inSection(h.e);
+      placed ||= !!where;
+      return `${h.r}${h.n ? ' ' + JSON.stringify(h.n) : ''} [${refFor(h.e)}]${h.st ? ' ' + h.st : ''}${where}`;
     };
     const total = hits.length;
     if (total) {
+      const lines = hits.slice(0, FIND_MAX).map(line);
       return [total === 1 ? `1 match for ${asked}:`
         : total > FIND_MAX ? `${FIND_MAX} of ${total} matches for ${asked} (add words to narrow it):`
-        : `${total} matches for ${asked} (several: choose by the row or section each is in):`, ...hits.slice(0, FIND_MAX).map(line)].join('\n');
+        : `${total} matches for ${asked} (several: ${placed ? 'choose by the row or section each is in' : 'nothing on the page tells them apart'}):`, ...lines].join('\n');
     }
     // No control or heading has the words: the lines of the page's text that have the phrase. No refs: text is not something to click, and the line may say which control is near it.
     const texts = [], told = new Set();
     for (const place of places(said)) {
       if (!spots(place).length || !visible(place.e)) { hidden++; continue; }
-      if (/[\p{L}\p{N}]/u.test(place.range.startContainer.data?.[place.range.startOffset - 1] ?? '')) continue;          // (the phrase is the end of a longer word: not what was asked)
+      if (inWord(place.range.startContainer.data?.[place.range.startOffset - 1])) continue;          // (the phrase is the end of a longer word: not what was asked)
       const fits = b => b && norm(b.innerText).length > 0 && norm(b.innerText).length <= 200;
       const block = [place.e.closest('tr,[role=row]'), place.e.closest('li,dd,dt,p,blockquote,figcaption,h1,h2,h3,h4,h5,h6'), place.e].find(fits) || place.e;
       let t = norm(block.innerText || block.textContent);

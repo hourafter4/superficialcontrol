@@ -85,7 +85,7 @@ test('an exact name comes before one that only has the words', async () => {
 test('more than 20 matches: 20 are listed, and it says how many there are and to narrow the words', async () => {
   await A.call('navigate', { url: `${base}/find.html` });
   const r = await find('item 2');
-  assert.equal(r.split('\n')[0], '7 matches for "item 2" (several: choose by the row or section each is in):');      // Item 2 and 20..25, not 12: a word of the query begins a word
+  assert.equal(r.split('\n')[0], '7 matches for "item 2" (several: nothing on the page tells them apart):');      // Item 2 and 20..25, not 12: a word of the query begins a word
   assert.equal(r.split('\n').length, 1 + 7);
   assert.match(r.split('\n')[1], /^link "Item 2" \[ref_\d+\]$/);
   const many = await find('item');
@@ -199,4 +199,32 @@ test('a control the page gave no name is called what its row says, and controls 
   assert.match(second, /^heading "Loan amount" \[ref_\d+\] level=3$/);
   const term = await find('loan term');
   assert.match(term, /^textbox \[ref_\d+\] \(row "Loan term years months"\)$/m);
+});
+
+test('the control that says most of the words comes first: the button of the row, not the link of it, nor the twin of another row; the name that is the query before one that has it', async () => {
+  await A.call('navigate', { url: `${base}/shop.html` });
+  const r = await find('add to cart macbook');
+  assert.match(r, /^3 matches for "add to cart macbook" \(several: choose by the row or section each is in\):\n/);
+  const lines = r.split('\n').slice(1);
+  assert.match(lines[0], /^button "Add to cart" \[ref_\d+\] \(row "MacBook Pro 14 \$1999 Add to wishlist"\)$/, '3 of the 4 words are the control\'s own');
+  assert.match(lines[1], /^button "Add to wishlist" \[ref_\d+\] \(row "MacBook Pro 14 \$1999 Add to cart"\)$/, '2 of 4');
+  assert.match(lines[2], /^link "MacBook Pro 14" \[ref_\d+\]/, '1 of 4');
+  const cart = (await find('cart')).split('\n');
+  assert.match(cart[1], /^link "Cart" \[ref_\d+\]$/, 'the name that is the query first');
+  assert.match(cart[2], /^button "Add to cart"/);
+});
+
+test('a number is the whole number first: "3.9.1" before the "3.9.19" that was listed above it', async () => {
+  await A.call('navigate', { url: `${base}/shop.html` });
+  const [head, first, second] = (await find('3.9.1')).split('\n');
+  assert.match(head, /^11 matches for "3\.9\.1" /);
+  assert.match(first, /^link "Python 3\.9\.1" \[ref_\d+\]/);
+  assert.match(second, /^link "Python 3\.9\.19" \[ref_\d+\]/, 'the rest as the page has them');
+});
+
+test('a script written without spaces has no word to begin: "登录" finds "请登录", "订单" finds "提交订单"', async () => {
+  await A.call('navigate', { url: `${base}/shop.html` });
+  assert.match(await find('登录'), /^1 match for "登录":\nbutton "请登录" \[ref_\d+\]$/);
+  assert.match(await find('订单'), /^1 match for "订单":\nbutton "提交订单" \[ref_\d+\]$/);
+  assert.match(await find('注册 用户'), /^1 match for "注册 用户":\nbutton "用户注册"/, 'two words, in either order');
 });
