@@ -133,10 +133,12 @@
     }
     if (el.labels && el.labels.length) return clip(el.labels[0].innerText);
     if (el.tagName === 'INPUT' && ['button', 'submit', 'reset'].includes(el.type)) return clip(el.value);
-    if (el.placeholder) return clip(el.placeholder);
+    // (A <form> answers el.title, el.alt and el.placeholder with its own field of that name: Wikipedia's search form has name="title".)
+    const own = k => typeof el[k] === 'string' ? el[k] : '';
+    if (own('placeholder')) return clip(el.placeholder);
     if (el.type === 'file') return 'Choose file' + (el.multiple ? 's' : '');
-    if (el.alt) return clip(el.alt);
-    if (el.title) return clip(el.title);
+    if (own('alt')) return clip(el.alt);
+    if (own('title')) return clip(el.title);
     if (['textbox', 'searchbox', 'combobox', 'listbox', 'spinbutton', 'slider'].includes(r)) return nearby(el);
     // Unlabelled checkboxes/radios (custom-styled lists, e.g. a todo row): use the row's text.
     if (r === 'checkbox' || r === 'radio') {

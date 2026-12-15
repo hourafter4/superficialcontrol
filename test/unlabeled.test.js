@@ -73,3 +73,11 @@ test('a ref of such a field works like any other, and what the page said next to
   const next = text(await A.call('navigate', { url: `${base}/form.html` }));
   assert.ok(Math.max(...[...next.matchAll(/\[ref_(\d+)\]/g)].map(m => Number(m[1]))) < 10000, 'the next page was not numbered from what the page said');
 });
+
+// Wikipedia's search form has <input name="title">, and form.title is that input: the name of the form was read from it, and read_page "all" failed on the page.
+test('read_page "all" lists a form that has a field called title, alt or placeholder, and names it by its text', async () => {
+  await A.call('navigate', { url: `${base}/formname.html` });
+  const tree = text(await A.call('read_page', { filter: 'all', full: true }));
+  assert.match(tree, /^ *form "[^"]*Go" \[ref_\d+\]$/m);
+  assert.match(tree, /searchbox "Search the wiki" \[ref_\d+\]/);
+});
