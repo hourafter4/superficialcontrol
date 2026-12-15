@@ -53,7 +53,7 @@ async function look(page) {
       const css = (sel, prop) => getComputedStyle(sh.querySelector(sel))[prop];
       const pz = sh.querySelector('.pz').getBoundingClientRect();
       return { classes: [...root.classList], pill: sh.querySelector('.txt').textContent, cursor: +css('.cur', 'opacity'), ring: +css('.ring', 'opacity'),
-        dot: css('.pill .dot', 'backgroundColor'), pause: { label: sh.querySelector('.pz').textContent, pointer: css('.pz', 'pointerEvents'), x: pz.left + pz.width / 2, y: pz.top + pz.height / 2 } };
+        dot: css('.pill .dot', 'backgroundColor'), dotRing: { width: css('.pill .dot', 'borderTopWidth'), style: css('.pill .dot', 'borderTopStyle'), color: css('.pill .dot', 'borderTopColor') }, dotShadow: css('.pill .dot', 'boxShadow'), dotBox: [sh.querySelector('.pill .dot').offsetWidth, sh.querySelector('.pill .dot').offsetHeight], pause: { label: sh.querySelector('.pz').textContent, pointer: css('.pz', 'pointerEvents'), x: pz.left + pz.width / 2, y: pz.top + pz.height / 2 } };
     }
   } }), id);
   return result;
@@ -84,7 +84,10 @@ test('the pill, outline and cursor stay up past the 4 s they used to go after, c
   assert.equal(later.pill, first.pill, 'the label is still what the last action said');
   assert.ok(later.cursor > 0.3 && later.cursor < 0.9, `the cursor is softer, not gone: ${later.cursor}`);
   assert.ok(later.ring > 0.3 && later.ring < 0.9, `so is the outline: ${later.ring}`);
-  assert.equal(later.dot, 'rgba(0, 0, 0, 0)', 'the dot is a ring');
+  assert.equal(later.dot, 'rgba(0, 0, 0, 0)', 'the dot is a ring: not filled');
+  assert.deepEqual([later.dotRing.width, later.dotRing.style, later.dotShadow], ['2px', 'solid', 'none'], 'its ring is a border (the style has no coloured or glowing shadow)');
+  assert.notEqual(later.dotRing.color, 'rgba(0, 0, 0, 0)', 'in the agent colour');
+  assert.deepEqual(later.dotBox, [8, 8], 'and the dot is the size it was');
   assert.deepEqual([later.pause.label, later.pause.pointer], ['Pause', 'auto'], 'the user can pause the agent while it thinks');
 });
 
@@ -123,6 +126,7 @@ test('a call ends the calm state at once; a card that waits for the user and a p
   await sleep(700);
   let c = await classes();
   assert.deepEqual([c.includes('on'), c.includes('think')], [true, false], 'show() took the calm state and its timer off');
+  assert.deepEqual(await look(page).then(l => [l.dot !== 'rgba(0, 0, 0, 0)', l.dotRing.color, l.dotBox]), [true, 'rgba(0, 0, 0, 0)', [8, 8]], 'and the dot is solid again, the same size');
   await inOverlay(page, () => { window.__sc.overlay.ask('Agent', 'Sign in', '#8958FE'); window.__sc.overlay.rest(300); });
   await sleep(600);
   c = await classes();

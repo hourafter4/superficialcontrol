@@ -814,10 +814,10 @@
       .pill .txt{overflow:hidden;text-overflow:ellipsis}
       /* Between two calls the agent is thinking, and a slow model takes a while: the outline, cursor and pill stay up, softer, the dot a ring. The change waits a
          second, so that calls that follow each other quickly do not make it blink. Nothing loops. */
-      .pill .dot{transition:background-color .3s var(--ease),box-shadow .3s var(--ease)}
+      .pill .dot{box-sizing:border-box;border:2px solid transparent;transition:background-color .3s var(--ease),border-color .3s var(--ease)}
       .on.think .ring{opacity:.5;transition-delay:1s}
       .on.think .cur{opacity:.6;transition-delay:1s}
-      .think .pill .dot{background:transparent;box-shadow:inset 0 0 0 2px var(--c);transition-delay:1s}
+      .think .pill .dot{background:transparent;border-color:var(--c);transition-delay:1s}
       .pz{pointer-events:none;visibility:hidden;flex:none;font:600 12px/1 var(--sans);color:#f4f4f5;background:rgba(255,255,255,.14);border:0;border-radius:999px;padding:4px 10px;margin:-4px -6px -4px 4px;cursor:pointer;
         transition:background-color .15s var(--ease),transform .15s var(--ease)}
       .on .pz{pointer-events:auto;visibility:inherit}   /* not "visible": the host is hidden while a screenshot is taken for the model */
