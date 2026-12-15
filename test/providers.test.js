@@ -351,7 +351,7 @@ test('Other shows the raw fields, filled from what is saved, and no steps of a k
   assert.equal(await numbered(page), false, 'plain fields carry no numbers');
 });
 
-test('Connect checks first, then saves the model and shows "<Name> · <model>" with a Change button', async t => {
+test('Connect checks first, then saves the model and shows "<Name> over <model>" with a Change button', async t => {
   const page = await openPanel(t);
   await page.click('#gear');
   await pick(page, 'other');
@@ -366,7 +366,7 @@ test('Connect checks first, then saves the model and shows "<Name> · <model>" w
   assert.equal(stub[0].headers.authorization, 'Bearer good-key');
   assert.deepEqual(stub[0].body, { model: 'stub-model', messages: [{ role: 'user', content: 'Reply with OK' }], max_tokens: 5, stream: false });
   assert.deepEqual(await saved(), { provider: 'openai', baseUrl: `${base}/llm/v1`, apiKey: 'good-key', model: 'stub-model', preset: 'other' });
-  assert.equal(await page.innerText('#currentText'), 'Other · stub-model');
+  assert.equal(await page.innerText('#currentText'), 'Other\nstub-model');
   assert.equal(await page.locator('#card').isVisible(), false, 'the section collapsed to the row');
   assert.equal(await page.locator('#picks').isVisible(), false);
   assert.equal(await page.innerText('#change'), 'Change');
@@ -380,14 +380,14 @@ test('Connect checks first, then saves the model and shows "<Name> · <model>" w
   assert.equal(await page.evaluate(() => document.activeElement.dataset.provider), 'other');
   await page.keyboard.press('Escape');                       // closing without choosing leaves what is connected
   await page.click('#gear');
-  assert.equal(await page.innerText('#currentText'), 'Other · stub-model');
+  assert.equal(await page.innerText('#currentText'), 'Other\nstub-model');
   assert.deepEqual(await saved(), { provider: 'openai', baseUrl: `${base}/llm/v1`, apiKey: 'good-key', model: 'stub-model', preset: 'other' });
 });
 
 test('a refused key says so, keeps what was saved, offers Save anyway, and editing takes the message away', async t => {
   const page = await openPanel(t, OTHER);
   await page.click('#gear');
-  assert.equal(await page.innerText('#currentText'), 'Other · saved-model');
+  assert.equal(await page.innerText('#currentText'), 'Other\nsaved-model');
   await page.click('#change');
   await pick(page, 'other');
   assert.equal(await page.inputValue('#apiKey'), 'sk-saved', 'coming back to the connected provider starts from what is saved');
@@ -412,7 +412,7 @@ test('a refused key says so, keeps what was saved, offers Save anyway, and editi
   await page.click('#saveAnyway');                           // the user knows better: no check
   await page.locator('#current').waitFor();
   assert.deepEqual(await saved(), { provider: 'openai', baseUrl: `${base}/llm/v1`, apiKey: 'bad-key-2', model: 'stub-model', preset: 'other' });
-  assert.equal(await page.innerText('#currentText'), 'Other · stub-model');
+  assert.equal(await page.innerText('#currentText'), 'Other\nstub-model');
 });
 
 test('an unknown model, and no connection, each say so in a plain line with the provider\'s name', async t => {
@@ -450,7 +450,7 @@ test('OpenCode Go: Connect sends the key and a session id, saves the preset, and
   assert.match(calls[0].headers['x-opencode-session'], /^ses_[0-9a-f]+$/);
   assert.equal(calls[0].body.model, 'deepseek-v4.1-flash');
   assert.deepEqual(await saved(), { ...GO, apiKey: 'oc_sk_test' });
-  assert.equal(await page.innerText('#currentText'), 'OpenCode Go · deepseek-v4.1-flash');
+  assert.equal(await page.innerText('#currentText'), 'OpenCode Go\ndeepseek-v4.1-flash');
 });
 
 test('Connect with a step missing says which, under the button, and checks nothing', async t => {
@@ -483,13 +483,13 @@ test('Connect with a step missing says which, under the button, and checks nothi
 test('a model saved before the picker shows under the name of its provider', async t => {
   let page = await openPanel(t, { provider: 'openai', baseUrl: 'https://openrouter.ai/api/v1', apiKey: 'sk-or-v1-x', model: 'google/gemini-3.6-flash' });
   await page.click('#gear');
-  assert.equal(await page.innerText('#currentText'), 'OpenRouter · google/gemini-3.6-flash');
+  assert.equal(await page.innerText('#currentText'), 'OpenRouter\ngoogle/gemini-3.6-flash');
   page = await openPanel(t, { provider: 'anthropic', baseUrl: '', apiKey: 'sk-ant-x', model: 'claude-sonnet-5-5' });
   await page.click('#gear');
-  assert.equal(await page.innerText('#currentText'), 'Claude · claude-sonnet-5-5');
+  assert.equal(await page.innerText('#currentText'), 'Claude\nclaude-sonnet-5-5');
   page = await openPanel(t, OTHER);
   await page.click('#gear');
-  assert.equal(await page.innerText('#currentText'), 'Other · saved-model');
+  assert.equal(await page.innerText('#currentText'), 'Other\nsaved-model');
 });
 
 test('Change to the connected provider starts from its key and model; the model that is not suggested is shown as typed', async t => {
@@ -527,7 +527,7 @@ test('On this Mac: the command to start Ollama with a Copy button, no key, a mod
   await page.locator('#current').waitFor();
   assert.equal('authorization' in calls[0].headers, false, 'no key to send');
   assert.deepEqual(await saved(), { provider: 'openai', baseUrl: 'http://localhost:11434/v1', apiKey: '', model: 'gpt-oss:20b', preset: 'ollama' });
-  assert.equal(await page.innerText('#currentText'), 'On this Mac · gpt-oss:20b');
+  assert.equal(await page.innerText('#currentText'), 'On this Mac\ngpt-oss:20b');
 });
 
 test('Claude is checked on the native path with the key in x-api-key', async t => {
@@ -558,7 +558,7 @@ test('Other with Anthropic and no address is checked at api.anthropic.com, and s
   await page.locator('#current').waitFor();
   assert.equal(calls.length, 1);
   assert.deepEqual(await saved(), { provider: 'anthropic', baseUrl: '', apiKey: 'sk-ant-x', model: 'claude-x', preset: 'other' });
-  assert.equal(await page.innerText('#currentText'), 'Other · claude-x');
+  assert.equal(await page.innerText('#currentText'), 'Other\nclaude-x');
 });
 
 // ---------- Sign in with OpenRouter ----------
@@ -618,7 +618,7 @@ test('OpenRouter: one button signs in, the key comes back, then a model and Conn
   await page.locator('#current').waitFor();
   assert.equal(checked[0].headers.authorization, 'Bearer sk-or-v1-signedin');
   assert.deepEqual(await saved(), { provider: 'openai', baseUrl: 'https://openrouter.ai/api/v1', apiKey: 'sk-or-v1-signedin', model: 'deepseek/deepseek-v4.1-flash-1214', preset: 'openrouter' });
-  assert.equal(await page.innerText('#currentText'), 'OpenRouter · deepseek/deepseek-v4.1-flash-1214');
+  assert.equal(await page.innerText('#currentText'), 'OpenRouter\ndeepseek/deepseek-v4.1-flash-1214');
   assert.deepEqual(outside, []);
 });
 
@@ -697,7 +697,7 @@ test('OpenRouter: "or paste a key" shows the steps of a key, and "or sign in wit
 test('Change to OpenRouter with a key already saved starts in the key steps, with the sign-in one link away', async t => {
   const page = await openPanel(t, { provider: 'openai', baseUrl: 'https://openrouter.ai/api/v1', apiKey: 'sk-or-v1-saved', model: '~anthropic/claude-sonnet-latest', preset: 'openrouter' });
   await page.click('#gear');
-  assert.equal(await page.innerText('#currentText'), 'OpenRouter · ~anthropic/claude-sonnet-latest');
+  assert.equal(await page.innerText('#currentText'), 'OpenRouter\n~anthropic/claude-sonnet-latest');
   await page.click('#change');
   await pick(page, 'openrouter');
   assert.deepEqual(await stepTitles(page), ['Create a key', 'Paste the key', 'Pick a model']);
