@@ -1,7 +1,6 @@
 // Launch Playwright's bundled Chromium with the extension loaded and the native host registered
 // in a throwaway profile. Never touches the user's real browser profiles.
 import { chromium } from 'playwright';
-import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -9,11 +8,25 @@ import { fileURLToPath } from 'node:url';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 export const EXT_ID = 'gpphbacnojlglabncfbmmcinlnhghbfb';
 
+// Where a profile lives. Under `npm test` (isolate.js) it is in the process's own folder, so that no other file or run can clear it; else where the caller says.
+export const profileDir = profile => process.env.SC_TEST_DIR ? path.join(process.env.SC_TEST_DIR, path.basename(profile)) : path.resolve(root, profile);
+
+// What `node bridge/install.js --profile DIR` does, with a wrapper of the profile's own. install.js's is bridge/host.sh: one file for every call (and the one the
+// user's own browser starts), emptied and written again by each, and a browser that starts the host in that moment runs nothing. (setup.test.js tests install.js.)
+export function registerHost(dir) {
+  const wrapper = path.join(dir, 'host.sh');
+  fs.writeFileSync(wrapper, `#!/bin/sh\nexec "${process.execPath}" "${path.join(root, 'bridge/host.js')}" "$@"\n`, { mode: 0o755 });
+  fs.mkdirSync(path.join(dir, 'NativeMessagingHosts'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'NativeMessagingHosts/com.superficialcontrol.bridge.json'), JSON.stringify({
+    name: 'com.superficialcontrol.bridge', description: 'Superficial Control bridge', path: wrapper, type: 'stdio', allowed_origins: [`chrome-extension://${EXT_ID}/`],
+  }, null, 2));
+}
+
 export async function launch({ profile = '.profiles/test', scHome, video, headless = true, ext: extDir, animate = 'fast', permMode = 'act' } = {}) {
-  const dir = path.resolve(root, profile);
+  const dir = profileDir(profile);
   fs.rmSync(dir, { recursive: true, force: true });
   fs.mkdirSync(dir, { recursive: true });
-  execFileSync(process.execPath, [path.join(root, 'bridge/install.js'), '--profile', dir]);
+  registerHost(dir);
   const ext = extDir || path.join(root, 'extension');
   const ctx = await chromium.launchPersistentContext(dir, {
     channel: 'chromium',

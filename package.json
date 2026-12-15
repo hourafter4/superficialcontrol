@@ -10,7 +10,7 @@
   },
   "scripts": {
     "install-host": "node bridge/install.js",
-    "test": "node --test --test-timeout=60000 --test-concurrency=1 test/*.test.js",
+    "test": "SC_PARTS=1 node --import ./test/isolate.js --test --test-timeout=120000 --test-concurrency=8 test/*.test.js",
     "setup": "node bridge/setup.js",
     "package": "node scripts/package.js"
   },

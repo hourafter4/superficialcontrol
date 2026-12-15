@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
+import { EXT_ID } from './launch.js';
 
 const root = path.resolve(import.meta.dirname, '..');
 function sandbox() {
@@ -82,4 +83,19 @@ test('adds sc to VS Code, LM Studio, Antigravity and Kiro in their own config sh
   assert.equal(read(`${s.home}/.kiro/settings/mcp.json`).mcpServers.sc.args[0], mcp);
   s.run('--remove');
   assert.deepEqual(Object.keys(read(`${vscode}/mcp.json`).servers), ['other']);
+});
+
+// The browser tests register the host themselves (launch.js: the wrapper install.js writes is one file that every call rewrites), so this is where install.js is run.
+// On a copy of bridge/: install.js writes its wrapper next to itself, and bridge/host.sh is the one the user's own browser starts.
+test('install.js registers the host for the extension in a profile, with a wrapper that starts the bridge with this node', () => {
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'sc-install-')));        // (install.js is run by its real path)
+  fs.cpSync(path.join(root, 'bridge'), path.join(dir, 'bridge'), { recursive: true });
+  const r = spawnSync(process.execPath, [path.join(dir, 'bridge/install.js'), '--profile', path.join(dir, 'profile')], { encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  const manifest = JSON.parse(fs.readFileSync(path.join(dir, 'profile/NativeMessagingHosts/com.superficialcontrol.bridge.json'), 'utf8'));
+  assert.deepEqual([manifest.name, manifest.type, manifest.allowed_origins], ['com.superficialcontrol.bridge', 'stdio', [`chrome-extension://${EXT_ID}/`]]);
+  assert.equal(manifest.path, path.join(dir, 'bridge/host.sh'));
+  assert.equal(fs.readFileSync(manifest.path, 'utf8'), `#!/bin/sh\nexec "${process.execPath}" "${path.join(dir, 'bridge/host.js')}" "$@"\n`);
+  assert.ok(fs.statSync(manifest.path).mode & 0o100, 'the wrapper can be run');
+  fs.rmSync(dir, { recursive: true, force: true });
 });

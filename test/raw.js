@@ -3,10 +3,11 @@
 // extension opens in the background is never hidden there. Here it is (document.visibilityState === 'hidden'), as in the user's Chrome.
 // dpr: the display's scale factor (2 for a Retina display).
 import { chromium } from 'playwright';
-import { spawn, execFileSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { profileDir, registerHost } from './launch.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -35,10 +36,10 @@ async function connect(url) {
 }
 
 export async function launchRaw({ profile = '.profiles/raw', scHome, dpr = 1, permMode = 'act' } = {}) {
-  const dir = path.resolve(root, profile);
+  const dir = profileDir(profile);
   fs.rmSync(dir, { recursive: true, force: true });
   fs.mkdirSync(dir, { recursive: true });
-  execFileSync(process.execPath, [path.join(root, 'bridge/install.js'), '--profile', dir], { stdio: 'ignore' });
+  registerHost(dir);
   const ext = path.join(root, 'extension');
   const proc = spawn(chromium.executablePath(), [`--user-data-dir=${dir}`, '--remote-debugging-port=0', '--headless=new', '--window-size=1280,800',
     '--no-first-run', '--no-default-browser-check', '--use-mock-keychain', '--password-store=basic',
