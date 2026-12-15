@@ -1140,7 +1140,7 @@
     let e;
     try { e = ref ? el(ref) : focused(); } catch { return false; }
     if (!e || (ref && !editable(e))) return false;
-    const t = typing = { e, ref: !!ref, got: false, focus: ref ? focused() === e : true, added: [] };
+    const t = typing = { e, got: false, focus: ref ? focused() === e : true, added: [], stop() {} };
     const hear = () => { t.got = true; };
     const watcher = new MutationObserver(records => {
       for (const r of records) {
