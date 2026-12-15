@@ -124,3 +124,18 @@ test('typing into a box in a closed shadow root, with no ref, goes in and does n
   assert.equal(text(await A.call('computer', { action: 'type', text: 'hi there' })), 'Typed 8 chars.');
   assert.equal(await page.evaluate(() => window.__peek()), 'hi there');
 });
+
+test('a link that wraps is clicked on the part of it that is the link, whatever the width of its paragraph; an ancestor on top of the middle of its box is not the link', async () => {
+  await A.call('navigate', { url: `${base}/wrapped.html` });
+  const links = (await tree()).split('\n').filter(l => /^link "how prices changed/.test(l)).map(l => l.match(/\[(ref_\d+)\]/)[1]);
+  assert.equal(links.length, 23);
+  for (const l of links) assert.match(text(await A.call('computer', { action: 'left_click', ref: l })), /^Clicked link "how prices changed/);
+  const clicked = (await pageText()).match(/a\d+/g) || [];
+  assert.deepEqual(clicked, Array.from({ length: 23 }, (_, i) => `a${200 + i * 10}`), 'each click reached its link');
+});
+
+test('a box in a frame of the same site, with a word drawn over its middle, takes the click and the typing as it does in the page', async () => {
+  const nav = text(await A.call('navigate', { url: `${base}/covered-in-frame.html` }));
+  assert.equal(text(await A.call('computer', { action: 'type', ref: ref(nav, /^textbox .*value="10"/), text: '4', clear: true })), 'Typed 1 chars.');
+  assert.match(await tree(), /^textbox .*\[ref_\d+\] value="4"/m);
+});

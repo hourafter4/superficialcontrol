@@ -664,19 +664,28 @@
     return { x: at.x, y: at.y, off: disabled(e), submits: !!e.form && (e.type === 'submit' || e.type === 'image'),
       rect: { x: b.left, y: b.top, w: b.width, h: b.height }, desc: `${r || e.tagName.toLowerCase()} ${JSON.stringify(name(e, r))}` };
   }
-  // Where to click e: the middle of its box, or, when something else is on top of the middle, the point of the box nearest the middle where e, what is in it, or its label is on
-  // top. (calculator.net draws the word "years" over the middle of its Loan Term box: a click there lands on the word, the box never has the focus, and what is typed goes nowhere.)
-  // The middle again when there is no such point (a dialog over all of it): the click goes where a user's would.
+  // Where to click e: the middle of its largest line box (one box for most elements; a link that wraps has a box for each of its lines, and the middle of the box around them
+  // is on the text beside it), or, when something else is on top of that, the point of its boxes nearest the middle where e, what is in it, or (for a control) its label is on
+  // top. Not where an ancestor is on top: that is the text around e, or a box that e is a part of, and a click there is not on e (unless e takes no clicks: pointer-events
+  // none). (calculator.net draws the word "years" over the middle of its Loan Term box: a click there lands on the word, the box never has the focus, and what is typed goes
+  // nowhere.) The middle again when there is no such point (a dialog over all of it): the click goes where a user's would. Worked out in the window e is in (a frame's, too).
   function clickPoint(e, b) {
-    const mid = { x: b.x + b.w / 2, y: b.y + b.h / 2 }, root = e.getRootNode();
-    if (e.ownerDocument !== document || !root.elementFromPoint) return mid;
-    const takes = p => { const t = root.elementFromPoint(p.x, p.y); return !!t && (e.contains(t) || t.contains(e) || t.closest('label')?.control === e); };
-    if (takes(mid)) return mid;
-    const [x0, x1, y0, y1] = [Math.max(b.x, 0) + 1, Math.min(b.x + b.w, innerWidth) - 1, Math.max(b.y, 0) + 1, Math.min(b.y + b.h, innerHeight) - 1];
-    if (x1 < x0 || y1 < y0) return mid;
-    const grid = [];
-    for (let i = 0; i <= 8; i++) for (let j = 0; j <= 4; j++) grid.push({ x: x0 + (x1 - x0) * i / 8, y: y0 + (y1 - y0) * j / 4 });
-    return grid.sort((p, q) => Math.hypot(p.x - mid.x, p.y - mid.y) - Math.hypot(q.x - mid.x, q.y - mid.y)).find(takes) || mid;
+    const win = e.ownerDocument.defaultView, root = e.getRootNode(), o = framed(win);
+    const edge = { left: 1, top: 1, right: win.innerWidth - 1, bottom: win.innerHeight - 1 };       // (what of a box a click can reach)
+    const boxes = [...e.getClientRects()].map(r => ({ x0: Math.max(r.left, edge.left), x1: Math.min(r.right, edge.right), y0: Math.max(r.top, edge.top), y1: Math.min(r.bottom, edge.bottom) }))
+      .filter(r => r.x1 > r.x0 && r.y1 > r.y0).sort((p, q) => (q.x1 - q.x0) * (q.y1 - q.y0) - (p.x1 - p.x0) * (p.y1 - p.y0));
+    const middle = r => ({ x: (r.x0 + r.x1) / 2, y: (r.y0 + r.y1) / 2 }), out = p => ({ x: p.x + o.x, y: p.y + o.y });
+    if (!boxes.length || !root.elementFromPoint) return { x: b.x + b.w / 2, y: b.y + b.h / 2 };
+    const through = win.getComputedStyle(e).pointerEvents === 'none';
+    const takes = p => { const t = root.elementFromPoint(p.x, p.y); return !!t && (e.contains(t) || t.closest('label')?.control === e || (through && t.contains(e))); };
+    if (takes(middle(boxes[0]))) return out(middle(boxes[0]));
+    for (const r of boxes) {
+      const [mid, grid] = [middle(r), []];
+      for (let i = 0; i <= 8; i++) for (let j = 0; j <= 4; j++) grid.push({ x: r.x0 + (r.x1 - r.x0) * i / 8, y: r.y0 + (r.y1 - r.y0) * j / 4 });
+      const at = grid.sort((p, q) => Math.hypot(p.x - mid.x, p.y - mid.y) - Math.hypot(q.x - mid.x, q.y - mid.y)).find(takes);
+      if (at) return out(at);
+    }
+    return out(middle(boxes[0]));
   }
   const disabled = e => e.matches(':disabled') || e.getAttribute('aria-disabled') === 'true';
   // Is the control the agent clicked disabled now? A page that has taken a click as the start of work (a search, a submit) disables its button until the work is done.
