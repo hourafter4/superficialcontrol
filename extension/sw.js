@@ -461,7 +461,7 @@ async function dispatchTool(s, name, args) {
       if (last && !both) a.expect = args.expect;
       const act = actionOf({ action: tool });
       if (ACTIONS.includes(act)) { a = { action: act, ...a }; tool = 'computer'; }
-        // What a list of results (find's matches, each field of form_input) or an expect says reads as the item's own: under it.
+      // What a list of results (find's matches, each field of form_input) or an expect says reads as the item's own: under it.
       const nest = t => tool === 'find' || (tool === 'form_input' && a.fields != null) || a.expect != null ? t.replace(/\n/g, '\n   ') : t;
       try {
         const before = both ? await holding(s, a, tool, args.expect) : null;
