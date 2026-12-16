@@ -311,7 +311,7 @@ async function begin(tabId, session, status) {
 // with the next call.
 export function keepUp(session) {
   if (session.ended) return;
-  const here = pillIn.get(session);
+  const p = pillIn.get(session), here = session.tabs.has(p) ? p : session.tabId;   // the pill tab was closed or handed over: the tab the session works in takes it
   for (const [id, was] of lit) if (was.session === session && session.tabs.has(id)) ov(id, 'rest', [idle, id === here]).then(up => { if (up === false && lit.get(id) === was) lit.delete(id); });
 }
 

@@ -402,7 +402,7 @@
   const PUZZLE = /^https?:\/\/(www\.)?(google\.com|recaptcha\.net)\/recaptcha\/(api2|enterprise)\/bframe|^https?:\/\/([\w-]+\.)*hcaptcha\.com\/.*[#&]frame=challenge|^https?:\/\/([\w-]+\.)*(arkoselabs\.com|funcaptcha\.com|captcha-delivery\.com)\//i;
   const WIDGET = /^https?:\/\/(www\.)?(google\.com|recaptcha\.net)\/recaptcha\/(api2|enterprise)\/anchor|^https?:\/\/([\w-]+\.)*(challenges\.cloudflare\.com|hcaptcha\.com)\//i;
   const CHECK_PARTS = 'script[src*="/cdn-cgi/challenge-platform/"][src*="/orchestrate/"],form[action*="__cf_chl_"],form[action*="/cdn-cgi/l/chk_jschl"],#cf-challenge-running,#cf-hcaptcha-container,script[src*=".captcha-delivery.com/"],#px-captcha';
-  const CHECK_WORDS = /^(just a moment|attention required|checking your browser|checking if the site connection is secure|performing security verification|verif(y|ying) (that )?you are (a )?human|(confirm|prove) you are (a )?human|human verification|are you a (robot|human))/i;
+  const CHECK_WORDS = /^(just a moment|attention required|checking your browser|checking if the site connection is secure|performing security verification|verif(y|ying) (that )?you are (a )?human|(confirm|prove) you are (a )?human|human verification|are you a (robot|human)|our systems have detected unusual traffic)/i;
   const FILLABLE = 'input:not([type=hidden],[type=submit],[type=button],[type=reset],[type=image],[type=checkbox],[type=radio]),textarea,select,[contenteditable=""],[contenteditable=true],[role=textbox],[role=searchbox],[role=combobox]';
   function botCheck() {
     const frames = [...document.querySelectorAll('iframe[src]')].filter(visible).map(f => f.src);
@@ -1476,6 +1476,7 @@
       const u = ensureOverlay();
       if (!overlayHost.isConnected) document.documentElement.appendChild(overlayHost);
       clearTimeout(resumeTimer); clearTimeout(idleTimer); clearTimeout(neutralTimer);
+      restHere = true;          // an action shows the pill here: a card closed later rests with it
       pauseLabel();
       paint(color);
       if (start) { pos.x = start.x; pos.y = start.y; u.cur.style.transform = `translate(${pos.x}px,${pos.y}px)`; }
