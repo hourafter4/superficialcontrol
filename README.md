@@ -209,13 +209,31 @@ Each line runs as soon as it arrives. A failed command stops the rest of the bat
 
 ## How it compares
 
-| | Superficial | Claude in Chrome | Playwright MCP |
-|---|---|---|---|
-| Browser | your Chrome profile | your Chrome profile | its own browser |
-| Who decides each step | the harness's own model, or any model in the panel | Claude | the harness's model |
-| Works with | any MCP harness, CLI, any model | Claude only | any MCP harness |
-| Shows actions on screen | yes, coloured per agent | yes | no |
-| Hands over for sign-in and CAPTCHA | yes (`request_user`) | yes | no |
+| | Superficial | Claude in Chrome | Playwright MCP | Chrome DevTools MCP |
+|---|---|---|---|---|
+| Browser | your Chrome profile | your Chrome profile | its own browser, or yours through its extension | its own profile, or your Chrome with `--autoConnect` |
+| Who decides each step | the harness's own model, or any model in the panel | Claude | the harness's model | the harness's model |
+| Works with | any MCP harness, CLI, any model | Claude only | any MCP harness | any MCP harness |
+| Shows actions on screen | yes, coloured per agent | yes | no | no |
+| Hands over for sign-in and CAPTCHA | yes (`request_user`) | yes | no | no |
+
+### Measured head to head
+
+Same model (DeepSeek V4.1 Flash), same loop, prompt, caps and checkers, the same 10 real-site tasks 3 times each; only the MCP server changes. All rows ran at the same time on 2026-12-16, so they saw the same API speed. Method, caveats and traces: [bench/real/COMPARISON.md](bench/real/COMPARISON.md).
+
+| server | passed | median calls | total calls | input tokens | median time | list cost |
+|---|---|---|---|---|---|---|
+| **Superficial 0.3.1** | 30/30 | 6.5 | 233 | 2.40M | 25.4 s | $0.17 |
+| Playwright MCP 0.0.87 | 30/30 | 8.5 | 331 | 6.12M | 40.6 s | $0.31 |
+| Chrome DevTools MCP 1.16.0 | 29/30 | 7.5 | 333 | 10.09M | 32.2 s | $0.39 |
+| Chrome DevTools MCP `--slim` | 30/30 | 9 | 319 | 2.25M | 37.9 s | $0.16 |
+| browser-use 1.0.12 (MCP server) | 30/30 | 9.5 | 336 | 1.86M | 45.3 s | $0.16 |
+| Browser MCP 2.5.0 | 29/30 | 8 | 345 | 3.85M | 33.3 s | $0.19 |
+
+- Every server finishes 29 or 30 of 30: on these tasks, capability doesn't separate them.
+- Superficial needs the fewest model calls (the others need 37% to 48% more) and the least time, because each action's reply already shows the page.
+- It is not the cheapest in tokens: browser-use and DevTools `--slim` send fewer, with tiny prompts and page reads done by JavaScript the model writes.
+- Superficial was tuned on these same ten tasks, so read its row as a best case for sites it hasn't seen.
 
 ## Evaluation
 
