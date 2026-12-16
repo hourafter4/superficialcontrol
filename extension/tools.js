@@ -972,6 +972,38 @@ async function shut(tabId, a, look, s) {
   return true;
 }
 
+// A slider that the page draws (a div with role=slider, a year on a chart) is moved as a person moves it with the keyboard: it has the focus, Home or End when the value is one of its ends,
+// else the arrow keys, as many as it takes, looking at what it says its value is as it goes (a step may be 1, or 10, or the page may count the other way). The number is the first in
+// what was asked ("1960", "year 1960"); min and max are its ends.
+async function slide(tabId, a, loc) {
+  const asked = String(a.value), words = asked.trim().toLowerCase();
+  const read = () => call(tabId, 'sliderNow', [a.ref]);
+  let at = await read();
+  const to = ['min', 'minimum', 'lowest'].includes(words) ? at.min : ['max', 'maximum', 'highest'].includes(words) ? at.max : Number(/[-+]?\d+(?:\.\d+)?/.exec(asked)?.[0]);
+  if (!Number.isFinite(to)) throw new Error(`${loc.desc}: give a number${Number.isFinite(at.min) && Number.isFinite(at.max) ? ` from ${at.min} to ${at.max}` : ''}, or min or max`);
+  const say = () => `value set to ${at.now}${at.text && at.text !== String(at.now) ? `; it shows ${JSON.stringify(shortly(at.text, 40))}` : ''}`;
+  if (at.now === to) return `already ${at.now}`;
+  if (!await call(tabId, 'focusOn', [a.ref])) throw new Error(`${loc.desc} did not take the focus: click it, then use the arrow keys`);
+  if (to <= at.min) await pressKey(tabId, 'Home'); else if (to >= at.max) await pressKey(tabId, 'End');
+  at = await read();
+  for (let round = 0; round < 5 && at.now !== to; round++) {
+    let way = to > at.now ? 'ArrowRight' : 'ArrowLeft';
+    const first = at.now;
+    await pressKey(tabId, way);                                          // (one key first: how far it moves, and which way, is the page's)
+    await sleep(40);
+    at = await read();
+    const step = at.now - first;
+    if (!step) throw new Error(`${loc.desc} stays at ${first} when its arrow key is pressed: it is moved some other way (click it, or drag it)`);
+    way = (to - at.now) * step > 0 ? way : way === 'ArrowRight' ? 'ArrowLeft' : 'ArrowRight';
+    const n = Math.min(150, Math.floor(Math.abs(to - at.now) / Math.abs(step)));
+    for (let left = n; left > 0; left -= 50) await Promise.all(Array.from({ length: Math.min(50, left) }, () => pressKey(tabId, way)));
+    await sleep(40);
+    at = await read();
+  }
+  if (at.now !== to) throw new Error(`${loc.desc} is at ${at.now} after the arrow keys, not ${to}${at.now < to ? ' (it may stop short of it)' : ''}`);
+  return say();
+}
+
 // One field of form_input: where it is, what the page says when it is set (a dropdown the page draws is picked with clicks). With more to do after it (the next field, the next
 // action of a batch), text typed into a box that offers a list is not a choice made: that is a failure, so that they are not done on it.
 async function setField(tabId, a, s, more = false, looked = false) {
@@ -981,6 +1013,7 @@ async function setField(tabId, a, s, more = false, looked = false) {
   if (!looked) await gate(s, tabId, { act: 'set', ref: a.ref, ...(loc.seen !== undefined ? { seen: [loc.seen], seenAt } : {}) });       // (looked: the fields of a list were all looked at before the first was set)
   let r = await orDialog(tabId, call(tabId, 'setValue', [a.ref, a.value])) ?? 'the page opened a dialog';
   if (r?.pick) r = await pick(tabId, a, loc, s);
+  else if (r?.slide) r = await slide(tabId, a, loc);
   ov(tabId, 'ripple', [loc.x, loc.y]);
   ov(tabId, 'highlight', [null]);
   if (more && /\(typed only: pick an option/.test(r)) throw new Error(`${loc.desc}: the text is typed, but no option is picked: click an option of its list`);

@@ -21,7 +21,8 @@
     const r = el.getAttribute('role');
     // Whatever the page made it of (a button, a div), a control that opens a list of choices is a combobox: it shows one, and it has options.
     if (el.getAttribute('aria-haspopup') === 'listbox' && (!r || r === 'button') && !['SELECT', 'INPUT', 'TEXTAREA'].includes(el.tagName)) return 'combobox';
-    if (r) return r.split(' ')[0];
+    // A range is a slider, whatever role the page gave it (store.steampowered.com's price range says role=button: it was a nameless button with no value, minimum or maximum).
+    if (r) return el.tagName === 'INPUT' && el.type === 'range' ? 'slider' : r.split(' ')[0];
     const tag = el.tagName.toLowerCase();
     switch (tag) {
       case 'a': return el.hasAttribute('href') ? 'link' : null;
@@ -186,7 +187,7 @@
     if (el.type === 'file') return 'Choose file' + (el.multiple ? 's' : '');
     if (own('alt')) return clip(el.alt);
     if (own('title')) return clip(el.title);
-    if (['textbox', 'searchbox', 'combobox', 'listbox', 'spinbutton', 'slider'].includes(r)) return nearby(el);
+    if (['textbox', 'searchbox', 'combobox', 'listbox', 'spinbutton', 'slider'].includes(r)) return nearby(el) || (r === 'slider' ? headerOf(el) : '');
     // Unlabelled checkboxes/radios (custom-styled lists, e.g. a todo row): use the row's text.
     if (r === 'checkbox' || r === 'radio') {
       const p = el.parentElement;
@@ -216,6 +217,38 @@
     return '';
   }
 
+  // What the heading of the box a control is in says, for one that nothing else names (a slider in a panel whose header says "Narrow by Price"): the box before the one the control is in,
+  // up to four boxes out, when it is a heading or the header of a section (a button that opens and shuts it too) and says a few words.
+  function headerOf(el) {
+    const HEADER = HEADS + ',legend,summary,[role=button],[aria-expanded]';
+    for (let box = el, up = 0; box && up < 4 && !box.matches(GROUPS); box = box.parentElement, up++) {
+      const p = box.previousElementSibling;
+      if (!p || !shown(p)) continue;
+      if (p.matches(HEADER) || /head|title|caption/i.test(p.getAttribute('class') || '')) { const t = norm(p.innerText); return !t || t.length > 40 || p.querySelector(CONTROLS) ? '' : t; }
+    }
+    return '';
+  }
+  // What a slider says its value is, in words: its aria-valuetext, an <output> for it, or the box the page writes it in right after it ("Free", "Under 10 €"): short, and no control.
+  function sliderText(e) {
+    const said = norm(e.getAttribute('aria-valuetext'));
+    if (said) return said;
+    if (e.id) { const o = e.ownerDocument.querySelector(`output[for~="${CSS.escape(e.id)}"]`); if (o && norm(o.value || o.textContent)) return norm(o.value || o.textContent); }
+    for (let box = e, up = 0; box && up < 3; box = box.parentElement, up++) {
+      const n = box.nextElementSibling;
+      if (n && /display|value|label|output|readout|text/i.test(`${n.id} ${n.getAttribute('class') || ''}`) && !n.matches(OTHERS) && !n.querySelector(CONTROLS)) {
+        const t = norm(n.innerText);
+        if (t && t.length <= 30) return t;
+      }
+    }
+    return '';
+  }
+  // A slider's own numbers: an <input type=range>'s value, minimum and maximum (a missing one is what the browser makes of it), a widget's aria-valuenow, aria-valuemin, aria-valuemax.
+  function sliderNumbers(e) {
+    const range = e.tagName === 'INPUT';
+    const get = (prop, attr, dflt) => (range ? e[prop] || dflt : e.getAttribute(attr)) ?? dflt;
+    return { now: get('value', 'aria-valuenow', null), min: get('min', 'aria-valuemin', range ? '0' : null), max: get('max', 'aria-valuemax', range ? '100' : null) };
+  }
+
   function state(el, r, n) {
     const s = [];
     if (['checkbox', 'radio', 'switch', 'menuitemradio', 'menuitemcheckbox'].includes(r)) {
@@ -228,7 +261,13 @@
     else if (r === 'combobox') {                      // one the page draws: what it shows, unless that is its name already (a label that says the choice)
       const v = shows(el);
       if (v && clip(v) !== n) s.push('value=' + JSON.stringify(clip(v, 40)));
-    } else if (['textbox', 'searchbox', 'spinbutton', 'slider'].includes(r)) {
+    } else if (r === 'slider') {
+      const { now, min, max } = sliderNumbers(el), text = sliderText(el);
+      if (now != null) s.push('value=' + clip(now, 20));
+      if (min != null) s.push('min=' + clip(min, 20));
+      if (max != null) s.push('max=' + clip(max, 20));
+      if (text && text !== now) s.push('shows=' + JSON.stringify(clip(text, 30)));
+    } else if (['textbox', 'searchbox', 'spinbutton'].includes(r)) {
       const v = el.isContentEditable ? el.innerText : el.value;
       if (v && el.type === 'password') s.push('filled');       // never send a password to the agent
       else if (v) s.push('value=' + JSON.stringify(clip(v, 60)));
@@ -1125,6 +1164,7 @@
     const e = el(ref), id = refOf.get(e), r = role(e);
     if (e.matches(':disabled') || e.getAttribute('aria-disabled') === 'true') throw new Error(`${id} is disabled: the page has to enable it first (another control may do that)`);
     if (e.readOnly || e.getAttribute('aria-readonly') === 'true') throw new Error(`${id} is read-only; the page sets it through its own control (e.g. a date picker): use that`);
+    if (r === 'slider') return setSlider(e, value);
     const field = e.tagName === 'SELECT' || e.tagName === 'TEXTAREA' || e.isContentEditable ||
       (e.tagName === 'INPUT' && !['button', 'submit', 'reset', 'image'].includes(e.type));
     if (!field) {
@@ -1136,7 +1176,7 @@
         return on() === want ? `checked=${on()}` : `clicked, but it still says checked=${on()} (the page may update it later)`;
       }
       if (r === 'combobox' || r === 'listbox') return { pick: true };       // a dropdown the page draws: chosen by opening it and clicking the option (pick, in tools.js)
-      throw new Error(`${id} is a ${r || e.tagName.toLowerCase()}, not a form field: click it instead`);
+      throw new Error(`${id} is a ${r || e.tagName.toLowerCase()}, not a form field: click it instead`);       // (a slider is set: setSlider)
     }
     if (e.tagName === 'SELECT') {
       const opt = [...e.options].find(o => o.value === String(value) || o.text.trim() === String(value));
@@ -1166,6 +1206,37 @@
     }
     return r === 'combobox' && e.tagName !== 'SELECT' ? 'value set (typed only: pick an option from the list)' : 'value set';       // (a box that offers a list: the text is not a choice)
   }
+
+  // A slider is set to a number between its ends ("min" and "max" too), or to the words the page shows for a value ("Free", "Under 10 €"). An <input type=range> by its value and the events a
+  // page listens to (input, and change when it has settled); the words are found by trying each step and reading what the page shows then, and the slider is put back if none says them.
+  // A widget made of divs (role=slider) is moved with the keys of the slider pattern, by the service worker (slide in tools.js).
+  function setSlider(e, value) {
+    if (e.tagName !== 'INPUT') return { slide: true };
+    const who = `slider ${JSON.stringify(name(e, 'slider'))}`, min = Number(e.min || 0), max = Number(e.max || 100), step = Number(e.step) > 0 ? Number(e.step) : 1;
+    const W = e.ownerDocument.defaultView, put = v => Object.getOwnPropertyDescriptor(W.HTMLInputElement.prototype, 'value').set.call(e, String(v));
+    const fire = (...types) => { for (const t of types) e.dispatchEvent(new Event(t, { bubbles: true })); };
+    const words = fold(String(value)), steps = [];
+    for (let v = min; v <= max + 1e-9 && steps.length <= 100; v += step) steps.push(+v.toFixed(6));
+    let to = /^[-+]?\d+(?:\.\d+)?$/.test(words) ? Number(words) : ['min', 'minimum', 'lowest'].includes(words) ? min : ['max', 'maximum', 'highest'].includes(words) ? max : null;
+    if (to == null) {
+      const was = e.value, shown = steps.length <= 60 ? steps.map(v => { put(v); fire('input'); return [v, sliderText(e)]; }) : [];
+      put(was); fire('input');
+      const exact = shown.filter(([, t]) => t && fold(t) === words), loose = shown.filter(([, t]) => t && words.length >= 2 && fold(t).includes(words));
+      const hit = exact.length === 1 ? exact : exact.length ? [] : loose.length === 1 ? loose : [];
+      if (!hit.length) throw new Error(`${who}: ${shown.some(([, t]) => t) ? `no value of it shows ${JSON.stringify(clip(String(value), 30))}; it shows ${shown.slice(0, 16).map(([v, t]) => `${v}: ${JSON.stringify(clip(t, 24))}`).join(', ')}${shown.length > 16 ? ', …' : ''}` : `give a number from ${min} to ${max}, or min or max`}`);
+      to = hit[0][0];
+    }
+    put(Math.min(max, Math.max(min, to)));
+    fire('input', 'change');
+    const text = sliderText(e);
+    return `value set to ${e.value}${Number(e.value) !== to ? ` (it goes from ${min} to ${max}${step !== 1 ? ` in steps of ${step}` : ''})` : ''}${text ? `; it shows ${JSON.stringify(clip(text, 40))}` : ''}`;
+  }
+  // For the service worker, which moves a slider that is made of divs with the keys: what it says its value and ends are now (numbers), and the focus on it.
+  function sliderNow(ref) {
+    const e = el(ref), n = sliderNumbers(e);
+    return { now: Number(n.now), min: Number(n.min), max: Number(n.max), text: sliderText(e) };
+  }
+  function focusOn(ref) { const e = el(ref); e.focus({ preventScroll: true }); return document.activeElement === e || e.contains(document.activeElement); }
 
   // The lists a dropdown the page draws opens: those it points to, those inside it, and the choices right after it. What a list offers: its options, else what it is made of.
   function popupsOf(e) {
@@ -1827,5 +1898,5 @@
   // and each lookup by coordinates is given the first number to use, from a range of its own (a number below the counter changes nothing).
   // `floors` says so: a script without it is seeded once by the service worker that injects it.
   const seed = n => { if (n > nextRef) nextRef = n; };
-  window.__sc = { readPage, find, expects, glance, watch: watchSeen, landed, locate, setValue, choices, locked, view, pageText, overlay, seed, markFileInput, unmark, scrollAt, hit, hitSeen, aim, seek, settled, frameInfo, frameBox, wideFrames, floors: true };
+  window.__sc = { readPage, find, expects, glance, watch: watchSeen, landed, locate, setValue, choices, locked, view, pageText, overlay, seed, markFileInput, unmark, scrollAt, hit, hitSeen, aim, seek, settled, frameInfo, frameBox, wideFrames, sliderNow, focusOn, floors: true };
 })();

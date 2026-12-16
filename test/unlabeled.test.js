@@ -47,7 +47,7 @@ test('a field with no name of its own is called what the page says next to it; o
     'textbox [ref]',                                           // what describes it is not its name
     'textbox [ref] invalid',                                   // not by its own error message, which is listed as one
     'textbox "Notes" [ref] value="draft"',                     // a custom widget
-    'slider "Volume" [ref] value="50"',
+    'slider "Volume" [ref] value=50 min=0 max=100',
     'textbox "Aria wins" [ref]',                               // had a name: not "Salary"
     'textbox "Search jobs" [ref]',                             // a placeholder: not "Query"
     'textbox "First" [ref]',
