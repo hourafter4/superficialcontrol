@@ -1,5 +1,5 @@
 import os from 'node:os';
-// The tools that came with find, expect and fields, as the MCP shim lists and sends them: the schema says them in few words, and an extension that is older than the
+// The tools that came with find, expect, fields and download, as the MCP shim lists and sends them: the schema says them in few words, and an extension that is older than the
 // shim (reloaded later) is not sent what it would ignore or refuse in a way the agent cannot read. The extension here is a stand-in on the host's socket (as in
 // compat.test.js): no browser is needed.
 import { test, before, after } from 'node:test';
@@ -70,6 +70,39 @@ async function fresh(run) {
   try { return await run(c); } finally { await c.close(); }
 }
 
+test('download takes a url, a ref or an id, with none of them required by the schema, and its description is short and says what comes back', async () => {
+  const dl = await tool('download');
+  assert.deepEqual(dl.inputSchema.required ?? [], [], 'the extension says which one is missing');
+  assert.deepEqual(Object.keys(dl.inputSchema.properties).sort(), ['filename', 'id', 'ref', 'tabId', 'timeout_s', 'url']);
+  assert.equal(dl.inputSchema.properties.id.type, 'number');
+  assert.equal(dl.inputSchema.properties.ref.type, 'string');
+  assert.ok(dl.description.length < 420, `${dl.description.length} characters`);
+  assert.match(dl.description, /^Download a file with the user's browser \(their sign-ins apply\) and get its path on disk: url \(a link's address\), ref \(click what starts the download\), or id \(wait for one a click started; replies say when a click starts one\)\. Waits up to 50 s, then says to call again with id\. filename \(with url\) names it inside the Downloads folder\.$/);
+});
+
+test('download, alone or in a batch, is not sent to an extension that does not say it has it; once it does, it is, as the extension takes it', async () => {
+  caps = null; got = [];
+  await fresh(async c => {
+    const r = await c.callTool({ name: 'download', arguments: { url: 'https://example.com/a.zip' } });
+    assert.equal(r.isError, true);
+    assert.equal(r.content[0].text, "this browser's Superficial Control is older than this tool: reload the extension to use download");
+    const b = await c.callTool({ name: 'browser_batch', arguments: { actions: [{ tool: 'computer', args: { action: 'left_click', ref: 'ref_1' } }, { tool: 'download', args: { id: 3 } }] } });
+    assert.equal(b.isError, true);
+    assert.deepEqual(sent(), [], 'nothing was sent, not even the first action of the batch');
+    caps = ['download']; got = [];                             // the extension is reloaded
+    await c.callTool({ name: 'download', arguments: { ref: 7 } });
+    await c.callTool({ name: 'download', arguments: { url: 'https://example.com/a.zip', filename: 'reports/a.zip', timeout_s: 5, tabId: 4 } });
+    await c.callTool({ name: 'download', arguments: { id: 12 } });
+    await c.callTool({ name: 'browser_batch', arguments: { actions: [{ tool: 'download', ref: '[ref_4]' }] } });
+    assert.deepEqual(sent().map(c => [c.tool, c.args]), [
+      ['download', { ref: 'ref_7' }],
+      ['download', { url: 'https://example.com/a.zip', filename: 'reports/a.zip', timeout_s: 5, tabId: 4 }],
+      ['download', { id: 12 }],
+      ['browser_batch', { actions: [{ tool: 'download', args: { ref: 'ref_4' } }] }],
+    ]);
+  });
+});
+
 test('expect is a few named keys on computer and on the batch and its items, form_input takes fields, and a key the schema has not is refused, not ignored', async () => {
   const props = async name => (await tool(name)).inputSchema.properties;
   const shape = { type: 'object', properties: { text: { type: 'string' }, gone: { type: 'string' }, url: { type: 'string', description: 'The address contains this, in its origin, path or hash (in the query string only if this has ? = or &)' }, ref: { type: 'string' }, value: { type: ['string', 'boolean', 'number'] } }, additionalProperties: false };
@@ -138,7 +171,7 @@ test('fields may be written as an object of refs and values, as models do; witho
 test('a key that a tool has not is refused on every tool, not dropped: find, read_page and the others are told so, and nothing is sent', async () => {
   caps = ['find', 'expect', 'fields']; got = [];
   const valid = { navigate: { url: 'https://example.com' }, read_page: {}, get_page_text: {}, find: { query: 'x' }, computer: { action: 'wait' }, file_upload: { ref: 'ref_1', paths: ['/x'] },
-    form_input: { ref: 'ref_1', value: 'x' }, browser_batch: { actions: [{ tool: 'wait' }] }, request_user: {}, tabs_context: {}, tabs_close: {}, tabs_create: {} };
+    download: { url: 'https://example.com/a.zip' }, form_input: { ref: 'ref_1', value: 'x' }, browser_batch: { actions: [{ tool: 'wait' }] }, request_user: {}, tabs_context: {}, tabs_close: {}, tabs_create: {} };
   const names = (await client.listTools()).tools.map(t => t.name);
   assert.deepEqual(names.sort(), Object.keys(valid).sort(), 'every tool is checked here');
   await fresh(async c => {
@@ -147,7 +180,7 @@ test('a key that a tool has not is refused on every tool, not dropped: find, rea
       assert.equal(r.isError, true, name);
       assert.match(r.content[0].text, /Unrecognized key: "junk"/, name);
     }
-    for (const name of ['find', 'read_page', 'get_page_text', 'file_upload', 'tabs_close']) {
+    for (const name of ['find', 'read_page', 'get_page_text', 'file_upload', 'download', 'tabs_close']) {
       const r = await c.callTool({ name, arguments: { ...valid[name], expect: { text: 'x' } } });
       assert.equal(r.isError, true, `${name} takes no expect`);
       assert.match(r.content[0].text, /Unrecognized key: "expect"/, name);

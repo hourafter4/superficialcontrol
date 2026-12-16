@@ -135,7 +135,7 @@ test('computer takes click, double-click and Right Click for the actions they me
 });
 
 test('tabs_context says what the extension can do when asked, for the bridge to know what it may send', async () => {
-  assert.equal(text(await A.call('tabs_context', { caps: true })), 'sc-caps {"caps":["to_text","find","expect","fields"]}');
+  assert.equal(text(await A.call('tabs_context', { caps: true })), 'sc-caps {"caps":["to_text","find","expect","fields","download"]}');
 });
 
 test('a click by coordinates says what it hit: the nearest listed element with its ref, else its tag and text', async () => {

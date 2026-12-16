@@ -1,6 +1,7 @@
 // Tool executor. Every action goes: locate target -> animate overlay -> trusted CDP input -> wait for page to settle.
 // Tool names and argument shapes follow Claude's published browser toolset where it makes sense,
 // so prompts and skills written for Claude in Chrome carry over.
+import { filenameProblem } from './downloads.js';
 
 const attached = new Map();   // tabId -> { mainFrame, loading, waiters: [] }
 const lastPos = new Map();    // tabId -> {x, y}   cursor position survives navigations
@@ -600,6 +601,14 @@ export function usage(name, a) {
   switch (name) {
     case 'navigate': return a.url ? null : 'navigate needs url, e.g. {url: "https://example.com"} (or "back", "forward")';
     case 'find': return String(a.query ?? '').trim() ? null : 'find needs query, e.g. {query: "Add to cart"}';
+    case 'download': {
+      const given = ['url', 'ref', 'id'].filter(k => a[k] != null);
+      if (given.length !== 1) return given.length ? `download takes one of url, ref or id, not ${given.join(' and ')}` : 'download needs url, ref or id, e.g. {url: "https://example.com/report.pdf"}, {ref: "ref_3"} (clicks what starts the download) or {id: 12} (waits for a download that a click started)';
+      if (a.url != null && (typeof a.url !== 'string' || !a.url.trim())) return 'download url is an address, e.g. {url: "https://example.com/report.pdf"}';
+      if (a.id != null && !Number.isInteger(Number(a.id))) return 'download id is the number that a reply gave, e.g. {id: 12}';
+      if (a.filename == null) return null;
+      return a.url == null ? 'download takes filename only with url, e.g. {url: "https://example.com/q3.csv", filename: "reports/q3.csv"}' : filenameProblem(a.filename);
+    }
     case 'form_input': {
       if (a.fields == null) return a.ref && a.value != null ? null : 'form_input needs ref and value, e.g. {ref: "ref_3", value: "text"}';
       const list = fieldsOf(a.fields);
@@ -804,6 +813,7 @@ export const tools = {
     } else {
       const full = /^[a-z]+:/i.test(url) ? url : 'https://' + url;
       const r = await inTime(cdp(tabId, 'Page.navigate', { url: full }));
+      if (r.isDownload) return `${full} is a file, not a page: Chrome downloads it instead of opening it, and this tab stays on ${await pageInfo(tabId)}`;       // (the browser answers net::ERR_ABORTED)
       if (r.errorText) throw new Error(`navigation failed: ${r.errorText}`);
     }
     await settle(tabId, 150, 15000);

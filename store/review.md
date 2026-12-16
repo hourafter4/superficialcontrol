@@ -1,6 +1,6 @@
 # Chrome Web Store review answers
 
-Paste these into the item's **Privacy practices** tab (and **Test instructions**). They match `extension/manifest.json` as of version 0.2.0 (permissions: alarms, notifications, debugger, tabs, tabGroups, scripting, sidePanel, nativeMessaging, storage, identity; host permission <all_urls>). If a permission is added or removed, update this file before submitting.
+Paste these into the item's **Privacy practices** tab (and **Test instructions**). They match `extension/manifest.json` as of version 0.2.0 (permissions: alarms, notifications, debugger, tabs, tabGroups, scripting, sidePanel, nativeMessaging, storage, identity, downloads; host permission <all_urls>). If a permission is added or removed, update this file before submitting.
 
 ## Single purpose
 
@@ -68,6 +68,12 @@ When an agent reaches a sign-in, 2FA, a CAPTCHA or a decision it should not make
 
 ```
 The side panel's built-in agent can use OpenRouter without the user pasting a key. "Sign in with OpenRouter" opens OpenRouter's own sign-in page in a small window (chrome.identity.launchWebAuthFlow), reads the one-time code from the address it comes back to (chrome.identity.getRedirectURL), and exchanges that code with OpenRouter for the user's own API key, which is stored like any other key the user enters. Nothing else uses this permission, and it does not read the user's browser or Google account.
+```
+
+### downloads
+
+```
+Agents download files for the user (a report, an invoice, an export) and need to know where the file was saved, so that an agent on the user's computer can read it. The extension starts the download in the user's own browser, so the user's sign-ins apply (chrome.downloads.download, http(s) and data: addresses only, after the site has been allowed), catches the download that an agent's own click starts (chrome.downloads.onCreated, only while that agent's action is on the page), and reads that download's progress and final path (chrome.downloads.search with its id). An agent is told about, and can ask about, only the downloads it started itself; the extension never reads or reports the user's other downloads, never opens a file, and does not accept a file that Chrome flags as dangerous.
 ```
 
 ### Host permission: <all_urls>

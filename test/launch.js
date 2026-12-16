@@ -22,11 +22,17 @@ export function registerHost(dir) {
   }, null, 2));
 }
 
-export async function launch({ profile = '.profiles/test', scHome, video, headless = true, ext: extDir, animate = 'fast', permMode = 'act' } = {}) {
+export async function launch({ profile = '.profiles/test', scHome, video, headless = true, ext: extDir, animate = 'fast', permMode = 'act', downloads } = {}) {
   const dir = profileDir(profile);
   fs.rmSync(dir, { recursive: true, force: true });
   fs.mkdirSync(dir, { recursive: true });
   registerHost(dir);
+  // downloads: a folder that the browser saves its files in, as the user's setting for "Downloads" would say (and no question asked where to save): never the user's own folder.
+  if (downloads) {
+    fs.mkdirSync(downloads, { recursive: true });
+    fs.mkdirSync(path.join(dir, 'Default'), { recursive: true });
+    fs.writeFileSync(path.join(dir, 'Default/Preferences'), JSON.stringify({ download: { default_directory: fs.realpathSync(downloads), prompt_for_download: false } }));
+  }
   const ext = extDir || path.join(root, 'extension');
   const ctx = await chromium.launchPersistentContext(dir, {
     channel: 'chromium',
@@ -42,5 +48,23 @@ export async function launch({ profile = '.profiles/test', scHome, video, headle
   // Automation skips the site-permission prompt unless a test asks for it (permMode: 'ask').
   await sw.evaluate(m => chrome.storage.local.set({ permMode: m }), permMode);
   if (animate !== 'fast') await sw.evaluate(v => chrome.storage.local.set({ animate: v }), animate === true ? 'smooth' : animate);
+  if (downloads) await saveIn(ctx, sw, downloads);
   return { ctx, sw };
+}
+
+// Playwright takes every download for itself (named by a GUID, in its own folder); that is lifted, so that Chrome names, numbers and places a file as it does for a user, in the folder
+// the profile says. Proved by a download of its own: one that landed anywhere else is removed again and the test stops, so that nothing is left in the user's Downloads.
+async function saveIn(ctx, sw, folder) {
+  await (await ctx.browser().newBrowserCDPSession()).send('Browser.setDownloadBehavior', { behavior: 'default' });
+  const item = await sw.evaluate(async () => {
+    const id = await chrome.downloads.download({ url: 'data:text/plain,where', saveAs: false, conflictAction: 'uniquify' });
+    for (let i = 0; i < 100; i++) {
+      const [d] = await chrome.downloads.search({ id });
+      if (d?.state !== 'in_progress') return d;
+      await new Promise(r => setTimeout(r, 50));
+    }
+  });
+  const inside = item?.state === 'complete' && path.dirname(fs.realpathSync(item.filename)) === fs.realpathSync(folder);
+  if (item?.filename) fs.rmSync(item.filename, { force: true });
+  if (!inside) throw new Error(`a test download landed in ${item?.filename ?? 'no file'}, not in ${folder}`);
 }

@@ -65,7 +65,7 @@ export function fix(tool, args = {}) {
 // Arguments only a newer extension understands. One that does not would ignore the argument and say it did the job (to_text on an older
 // one just scrolls a screen), so they are sent only to an extension that says it has them: `tabs_context` with caps: true answers
 // "sc-caps {...}" from a newer one, and with its list of tabs from an older one.
-const needs = (tool, a) => [...(tool === 'computer' && a.to_text != null ? ['to_text'] : []), ...(tool === 'find' ? ['find'] : []),
+const needs = (tool, a) => [...(tool === 'computer' && a.to_text != null ? ['to_text'] : []), ...(tool === 'find' ? ['find'] : []), ...(tool === 'download' ? ['download'] : []),
   ...(a.expect != null ? ['expect'] : []), ...(tool === 'form_input' && a.fields != null ? ['fields'] : [])];
 async function abilities(client) {
   if (client.caps?.length) return client.caps;                 // asked once when it said something; an older one is asked again: it may have been reloaded

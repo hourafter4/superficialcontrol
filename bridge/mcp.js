@@ -86,6 +86,10 @@ const TOOLS = {
     description: 'Attach local files to a file input. ref can be the input ("Choose file" button), its label, a wrapper around it, or any button that opens a file picker (e.g. an "Upload" button whose input only exists after the click); the picker never shows, the files go straight in. paths are absolute paths on this machine.',
     inputSchema: { ref, paths: z.array(z.string()).min(1), tabId },
   },
+  download: {
+    description: 'Download a file with the user\'s browser (their sign-ins apply) and get its path on disk: url (a link\'s address), ref (click what starts the download), or id (wait for one a click started; replies say when a click starts one). Waits up to 50 s, then says to call again with id. filename (with url) names it inside the Downloads folder.',
+    inputSchema: { url: z.string().optional(), ref: ref.optional(), id: z.number().optional(), filename: z.string().optional(), timeout_s: z.number().optional().describe('Wait at most this many seconds (1-50, default 50)'), tabId },
+  },
   form_input: {
     description: 'Set a form control by ref: select option (value or visible text), checkbox/radio/switch (true/false) or text. Also a dropdown the page draws itself (listed as combobox, with its value): pass the visible text of the option, all of it as the listing says it (a part of it is refused, with the options); it opens the list, picks the option, checks that the page took it and says what the control shows now. A box you type in that offers a list takes the text only: pick an option by clicking it. Faster than typing for selects and checkboxes. Refuses read-only and disabled fields: use the page\'s own control (a date picker). Several fields in one call: fields [{ref, value}, ...]; each result is said, and it stops at the first that fails.',
     inputSchema: { ref: ref.optional(), value: value.optional(), fields: z.preprocess(fieldsOf, z.array(z.object({ ref, value }))).optional(), expect, tabId },

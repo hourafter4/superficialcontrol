@@ -1,4 +1,4 @@
-// Tiny static server for fixture pages, plus a stand-in model provider under /llm/ for the side panel's connection check.
+// Tiny static server for fixture pages, plus a stand-in model provider under /llm/ for the side panel's connection check, and files to download under /files/.
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -23,10 +23,27 @@ async function llm(req, res, calls) {
   send(200, pathname.endsWith('/messages') ? { content: [{ type: 'text', text: 'OK' }] } : { choices: [{ message: { content: 'OK' } }] });
 }
 
+// GET /files/<name>: report.csv is a small CSV; invoice says its own name (invoice-007.pdf) in Content-Disposition; slow.bin is 1000 bytes that take about 2.5 s to arrive;
+// private.zip is refused (403) and anything else is not there (404).
+function files(req, res) {
+  const name = decodeURIComponent(new URL(req.url, 'http://x').pathname.slice('/files/'.length));
+  if (name === 'report.csv') { res.writeHead(200, { 'content-type': 'text/csv' }); return res.end('name,qty\nwidget,3\n'); }
+  if (name === 'invoice') { res.writeHead(200, { 'content-type': 'application/pdf', 'content-disposition': 'attachment; filename="invoice-007.pdf"' }); return res.end('%PDF-1.4 invoice 007'); }
+  if (name === 'slow.bin') {
+    res.writeHead(200, { 'content-type': 'application/octet-stream', 'content-length': 1000 });
+    let n = 0;
+    const t = setInterval(() => { res.write(Buffer.alloc(100, 65)); if (++n === 10) { clearInterval(t); res.end(); } }, 250);
+    return void res.on('close', () => clearInterval(t));
+  }
+  res.writeHead(name === 'private.zip' ? 403 : 404, { 'content-type': 'text/plain' });
+  res.end('no');
+}
+
 export function serve(port = 0) {
   const calls = [];
   const srv = http.createServer((req, res) => {
     if (req.url.startsWith('/llm/')) return llm(req, res, calls);
+    if (req.url.startsWith('/files/')) return files(req, res);
     const f = path.join(dir, path.normalize(new URL(req.url, 'http://x').pathname).replace(/^\/+/, '') || 'form.html');
     if (!f.startsWith(dir) || !fs.existsSync(f)) { res.writeHead(404); return res.end('not found'); }
     res.writeHead(200, { 'content-type': f.endsWith('.png') ? 'image/png' : 'text/html; charset=utf-8' });

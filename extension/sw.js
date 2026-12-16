@@ -1,12 +1,13 @@
 // Service worker: sessions, tab ownership, and the two ways in —
 // the native bridge (external harnesses via MCP/CLI) and the side panel (built-in agent).
 import { tools, notes, note, call, ov, pageOpener, busy, keepUp, lights, pillTab, ACTIONS, actionOf, urlOf, usage, bind, foreign, dialogOf, dialogLine, answers, release, drawing, stayed, DialogOpen, expectOf, expectProblem, beforehand, verify, verdict, EXPECT_MS } from './tools.js';
+import { downloadSays, downloadUrl, nameOf, related } from './downloads.js';
 
 const HOST = 'com.superficialcontrol.bridge';
 const COLORS = [['#8958FE', 'purple'], ['#2F6FEB', 'blue'], ['#0D9488', 'cyan'], ['#D97706', 'yellow'], ['#DB2777', 'pink']];   // an agent's colour and the tab group colour that matches it
 // What this extension does that an older one does not, for the bridge to ask for (tabs_context with caps: true) before it sends an argument
 // that needs it: an older extension would ignore the argument and report success (bridge/compat.js).
-const CAPS = ['to_text', 'find', 'expect', 'fields'];
+const CAPS = ['to_text', 'find', 'expect', 'fields', 'download'];
 const sessions = new Map();   // id -> { id, label, title, color, groupColor, tabs:Set, tabId, groupId }
 let colorIdx = 0;
 
@@ -20,6 +21,7 @@ function session(id, label) {
       busy: 0, actions: 0, activity: '', activityAt: 0, error: null, stopped: false, since: Date.now(),
       opened: new Set(), pageOpened: new Map(), grouped: new Set(), kept: new Set(), named: '', collapsed: false,   // see "the end of a session"
       tabsTold: new Set(),                                          // the tabs whose id the agent has been told (see mention)
+      downloads: new Set(), acting: new Map(), catching: null,      // see "downloads"
       onActivity: pushStatus };   // tools.js calls it when `activity` changes
     sessions.set(id, s);
   }
@@ -426,6 +428,116 @@ async function closeOwn(s) {
   return [closed.length ? `Closed ${closed.map(id => `tabId=${id}`).join(', ')}. Current tab: ${s.tabId ?? 'none'}` : 'Closed no tabs.', ...left].join('\n');
 }
 
+// ---------- downloads ----------
+// download: a file that the browser fetches for an agent (the user's sign-ins and cookies apply) and the absolute path it is saved at, so that an agent that can read the disk can use it.
+// A session sees only the downloads it started, by id: with a url, by the click of a ref, or by an action of its own that started one (ownerOf). The user's other downloads are never listed
+// to an agent, and a file that Chrome flags as dangerous is left for the user to keep or not (downloadSays).
+const ACT_MS = 3000;           // a download that starts while a call acts on a tab, or this long after it did, is that call's
+const CATCH_MS = 5000;         // how long download with a ref waits for its click to start one
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const starting = new Set();    // { url } of each download that the tool is starting: the item that opens for it is its own, not an action's (its event comes before the answer)
+const attributing = new Set(); // downloads that are being traced to a session: a call that ends waits for them, so that its result has the note
+
+// The calls that act on a tab (all but the reads), and when the last one on it ended. The built-in agent has no download tool to ask about one.
+function acts(s, tabId, name) {
+  if (READ_ONLY.has(name) || s.id === 'panel') return () => {};
+  const a = s.acting.get(tabId) ?? s.acting.set(tabId, { n: 0, end: 0 }).get(tabId);
+  a.n++;
+  return () => { a.n--; a.end = Date.now(); };
+}
+
+// The session that started a download nobody asked for by name: the one with a call that acts, or acted a moment ago (ACT_MS), on a tab of the page it came from (or on any tab, when it
+// says nothing of its page). Of two such sessions, the one that is waiting for a download (download with a ref) has it; else, and when there is none: nobody's, and not told to anyone.
+async function ownerOf(item) {
+  const now = Date.now(), found = [];
+  for (const s of sessions.values()) {
+    if (s.id === 'panel') continue;
+    const tabs = new Set([...s.acting].filter(([, a]) => a.n > 0 || now - a.end < ACT_MS).map(([id]) => id));
+    if (s.catching?.tabId != null) tabs.add(s.catching.tabId);
+    for (const id of tabs) {
+      const t = await chrome.tabs.get(id).catch(() => null);
+      if (t && related(item, t.url)) { found.push({ s, tabId: id }); break; }
+    }
+  }
+  const waiting = found.filter(f => f.s.catching), pick = waiting.length ? waiting : found;
+  return pick.length === 1 ? pick[0] : null;
+}
+
+// Its name, for the note: a download has none for a moment (Chrome names it once it has the headers), so it is given a few tenths of a second.
+async function named(item) {
+  let now = item;
+  for (let i = 0; i < 6 && !now?.filename; i++) { await sleep(50); [now] = await chrome.downloads.search({ id: item.id }); }
+  return nameOf(now ?? item);
+}
+
+// A download has started: if an action of a session started it, the session has it (download with a ref is waiting for exactly this), else its next result says so.
+async function attribute(item) {
+  if ([...starting].some(m => m.url === item.url) || [...sessions.values()].some(x => x.downloads.has(item.id))) return;      // the tool's own
+  const owner = await ownerOf(item);
+  if (!owner) return;                                          // the user's or another program's
+  const { s, tabId } = owner;
+  s.downloads.add(item.id);
+  if (s.catching) { s.catching.res(item); return; }
+  note(tabId, `A download started: ${await named(item)} (id ${item.id}). Call download with id: ${item.id} to wait for it and get its path.`);
+}
+chrome.downloads.onCreated.addListener(item => {
+  const p = attribute(item).catch(() => {}).finally(() => attributing.delete(p));
+  attributing.add(p);
+});
+
+// download with a url: relative to the session's page, http(s) or data: only, and the site is allowed first, as for navigate. Chrome saves it in the Downloads folder (named by `filename`
+// there, when given, and never over a file: it adds a number).
+async function fetchDownload(s, args) {
+  const no = offLimits(args.url);
+  if (no) throw new Error(no);
+  if (args.tabId != null && !s.tabs.has(args.tabId)) throw new Error(`tab ${args.tabId} is not in this session; call tabs_context`);
+  const tab = args.tabId ?? s.tabId;
+  const got = downloadUrl(args.url, tab != null && s.tabs.has(tab) ? (await chrome.tabs.get(tab).catch(() => null))?.url : undefined);
+  if (got.error) throw new Error(got.error);
+  await checkSite(s, got.url);
+  const mark = { url: got.url };
+  starting.add(mark);
+  try {
+    const id = await chrome.downloads.download({ url: got.url, saveAs: false, conflictAction: 'uniquify', ...(args.filename ? { filename: args.filename } : {}) });
+    s.downloads.add(id);
+    return id;
+  } catch (e) {
+    throw new Error(`Chrome would not start the download: ${e.message}`);
+  } finally { starting.delete(mark); }
+}
+
+// download with a ref: the click is the computer tool's own, and the download it starts is the one that attribute() hands over, within CATCH_MS of the click.
+async function clickDownload(s, args) {
+  let found;
+  const caught = new Promise(res => { found = res; });
+  s.catching = { tabId: args.tabId ?? s.tabId, res: found };
+  try {
+    const said = await dispatch(s, 'computer', { action: 'left_click', ref: args.ref, tabId: args.tabId });
+    const item = await Promise.race([caught, sleep(CATCH_MS)]);
+    if (!item) throw new Error(`The click was done, but no download started within ${CATCH_MS / 1000} s of it. The click said: ${said}`);
+    return item.id;
+  } finally { s.catching = null; }
+}
+
+// Wait in chunks, as request_user does: some harnesses time a call out at 60 s, and the download goes on in Chrome between calls. The wait is counted from the start of the call,
+// which may have waited for the user to allow the site, or for a click.
+async function download(s, args) {
+  const secs = Number(args.timeout_s ?? 50), ms = (Number.isFinite(secs) ? Math.min(Math.max(1, secs), 50) : 50) * 1000, start = Date.now();
+  let id;
+  if (args.id != null) {
+    id = Number(args.id);
+    if (!s.downloads.has(id)) throw new Error(`download ${id} is not a download of this session`);
+  } else id = args.url != null ? await fetchDownload(s, args) : await clickDownload(s, args);
+  s.activity = 'Waiting for a download';
+  s.activityAt = Date.now();
+  pushStatus();
+  for (;;) {
+    const said = downloadSays((await chrome.downloads.search({ id }))[0]);
+    if (said.end || Date.now() - start >= ms) return said.text;
+    await sleep(250);
+  }
+}
+
 async function dispatchTool(s, name, args) {
   const hint = usage(name, args);
   if (hint) throw new Error(hint);
@@ -491,6 +603,7 @@ async function dispatchTool(s, name, args) {
     return lines.join('\n');
   }
   if (name === 'request_user') return requestUser(s, await resolveTab(s, args), args);
+  if (name === 'download') return download(s, args);
   const fn = Object.hasOwn(tools, name) && tools[name];       // not a name every object has
   if (!fn) throw new Error(`unknown tool "${name}"`);
   const no = name === 'navigate' && offLimits(args.url || '');
@@ -508,8 +621,10 @@ async function dispatchTool(s, name, args) {
     ? 'The user has answered your request_user in the browser. Call request_user to get their answer and the page they ended on.'
     : 'The user is handling this tab (request_user is pending). Call request_user again to wait for them, or with user_done: true if they told you they are finished.');
   const done = asked ? () => {} : await drawing(tabId, tab);       // (a page held by a dialog answers nothing but the dialog's answer, and the switch would wait for it)
+  const over = acts(s, tabId, name);
   let r;
-  try { r = await fn(tabId, args, s); } catch (e) { if (e instanceof DialogOpen) return dialogLine(e.dialog); throw e; } finally { done(); }       // the page opened a dialog meanwhile: that is the result
+  try { r = await fn(tabId, args, s); } catch (e) { if (e instanceof DialogOpen) return dialogLine(e.dialog); throw e; } finally { done(); over(); }       // the page opened a dialog meanwhile: that is the result
+  await Promise.all(attributing);                      // a download that this call started is told in its result (attribute)
   if (mayOpenTab(name, args)) await new Promise(res => setTimeout(res, 50));   // let tabs.onCreated land for popups
   r = mention(s, tabId, r);
   const extra = [...(notes.get(tabId) || []), ...(s.tabId !== tabId ? notes.get(s.tabId) || [] : [])];
