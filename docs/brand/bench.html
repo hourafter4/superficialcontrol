@@ -1,0 +1,66 @@
+<!doctype html>
+<!-- Head-to-head chart for the README and social posts. Render with: node docs/brand/render-bench.mjs  (1600x900 @2x -> bench.png).
+     Numbers: bench/real/COMPARISON.md (2026-12-16, all rows run concurrently). Same order in both panels (by median time). -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Superficial head to head</title>
+<style>
+  :root {
+    --paper: #fafafa; --text: #18181b; --text-secondary: #52525b; --text-muted: #6c6c75; --grid: #e4e4e7;
+    --sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    --hero: #8958FE; --other: #a1a1aa;
+  }
+  * { box-sizing: border-box; margin: 0; }
+  html, body { width: 1600px; height: 900px; overflow: hidden; background: var(--paper); font-family: var(--sans); color: var(--text); -webkit-font-smoothing: antialiased; }
+  .wrap { position: absolute; inset: 64px 80px 56px; display: flex; flex-direction: column; }
+  .brand { display: flex; align-items: center; gap: 12px; font-size: 20px; color: var(--text-secondary); }
+  .brand img { width: 40px; height: 40px; }
+  h1 { margin-top: 26px; font-size: 52px; line-height: 1.08; font-weight: 600; letter-spacing: -.025em; }
+  .sub { margin-top: 14px; font-size: 22px; line-height: 1.4; color: var(--text-secondary); }
+  .panels { margin-top: 48px; display: grid; grid-template-columns: 1fr 1fr; gap: 72px; flex: 1; }
+  h2 { font-size: 22px; font-weight: 600; margin-bottom: 4px; }
+  .unit { font-size: 17px; color: var(--text-muted); margin-bottom: 22px; }
+  .row { display: grid; grid-template-columns: 250px 1fr; align-items: center; height: 50px; }
+  .name { font-size: 19px; color: var(--text-secondary); white-space: nowrap; }
+  .name small { font-size: 15px; color: var(--text-muted); margin-left: 6px; }
+  .row.hero .name { color: var(--text); font-weight: 600; }
+  .track { position: relative; height: 26px; }
+  .bar { position: absolute; left: 0; top: 0; height: 26px; background: var(--other); border-radius: 0 4px 4px 0; }
+  .row.hero .bar { background: var(--hero); }
+  .val { position: absolute; top: 0; line-height: 26px; font-size: 19px; font-variant-numeric: tabular-nums; color: var(--text-secondary); padding-left: 10px; white-space: nowrap; }
+  .row.hero .val { color: var(--text); font-weight: 600; }
+  .foot { font-size: 16px; line-height: 1.5; color: var(--text-muted); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="brand"><img src="icon.svg" alt="">Superficial</div>
+  <h1>Same model, same 10 real websites.<br>Only the browser tool changes.</h1>
+  <p class="sub">DeepSeek V4.1 Flash, 3 runs per task. Every tool finished 29 or 30 of 30.</p>
+  <div class="panels">
+    <section><h2>Median time per task</h2><div class="unit">seconds, lower is better</div><div id="time"></div></section>
+    <section><h2>Model calls for all 30 runs</h2><div class="unit">total, lower is better</div><div id="calls"></div></section>
+  </div>
+  <p class="foot">All tools ran at the same time on 2026-12-16. Superficial was tuned on these tasks, so treat its row as a best case.
+    Not cheapest in tokens: browser-use and DevTools --slim send fewer. Method and traces: github.com/hourafter4/superficialcontrol, bench/real/COMPARISON.md</p>
+</div>
+<script>
+  const rows = [   // name, version note, median wall s, total model calls
+    ['Superficial', '', 25.4, 233, true],
+    ['Chrome DevTools MCP', '', 32.2, 333],
+    ['Browser MCP', '', 33.3, 345],
+    ['DevTools MCP', '--slim', 37.9, 319],
+    ['Playwright MCP', '', 40.6, 331],
+    ['browser-use', 'MCP', 45.3, 336],
+  ];
+  const panel = (id, col, max, fmt) => document.getElementById(id).innerHTML = rows.map(r => {
+    const w = r[col] / max * 100;
+    return `<div class="row${r[4] ? ' hero' : ''}"><div class="name">${r[0]}${r[1] ? `<small>${r[1]}</small>` : ''}</div>
+      <div class="track"><div class="bar" style="width:${w}%"></div><div class="val" style="left:${w}%">${fmt(r[col])}</div></div></div>`;
+  }).join('');
+  panel('time', 2, 56, v => v.toFixed(1) + ' s');
+  panel('calls', 3, 420, v => v);
+</script>
+</body>
+</html>

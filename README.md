@@ -221,6 +221,8 @@ Each line runs as soon as it arrives. A failed command stops the rest of the bat
 
 Same model (DeepSeek V4.1 Flash), same loop, prompt, caps and checkers, the same 10 real-site tasks 3 times each; only the MCP server changes. All rows ran at the same time on 2026-12-16, so they saw the same API speed. Method, caveats and traces: [bench/real/COMPARISON.md](bench/real/COMPARISON.md).
 
+![Median time per task and model calls, Superficial against five other browser MCP servers](docs/brand/bench.png)
+
 | server | passed | median calls | total calls | input tokens | median time | list cost |
 |---|---|---|---|---|---|---|
 | **Superficial 0.3.1** | 30/30 | 6.5 | 233 | 2.40M | 25.4 s | $0.17 |
