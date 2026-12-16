@@ -943,7 +943,7 @@ test('Disconnect removes the key and the model, brings the grid back, and leaves
   await page.keyboard.press('Escape');
   await page.click('#gear');
   await page.click('#disconnect');
-  assert.equal(await page.locator('#picks').isVisible(), true);
+  await page.locator('#picks').waitFor();                     // the click returns before storage has removed the key; the grid is what says it is done
   assert.equal(await page.locator('#current').isVisible(), false);
   assert.equal(await page.locator('#disconnect').isVisible(), false);
   assert.equal(await page.evaluate(() => document.activeElement.dataset.provider), 'openrouter', 'the focus went to the grid');
