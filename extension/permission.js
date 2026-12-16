@@ -1,15 +1,30 @@
-// Site-permission prompt, opened by the service worker in its own window. Only trusted clicks answer it.
+// The prompt of the extension, opened by the service worker in its own window: a site that an agent wants to use, or a password, card or code that it wants to type (and the site
+// with it). Only trusted clicks answer it. What is said about a page (its host) is the page's, and is only ever set as text.
 const id = new URLSearchParams(location.search).get('id');
+const $ = x => document.getElementById(x);
+const bold = (id, text) => { const b = document.createElement('b'); b.id = id; b.textContent = text; return b; };
+
+// The window shows nothing until it knows what it asks: no flash of a question that is not this one, with buttons that are not this one's.
 chrome.runtime.sendMessage({ sc: 'perm-info', id }, info => {
+  document.body.hidden = false;
   if (!info) { document.body.textContent = 'This request has expired.'; return; }
-  document.getElementById('who').textContent = info.panel ? 'Side panel agent' : info.label;
-  document.getElementById('label').textContent = info.label;
-  document.getElementById('host').textContent = info.host;
+  const agent = info.label;
+  $('who').textContent = info.panel ? 'Side panel agent' : agent;
   document.documentElement.style.setProperty('--c', info.color);
-  document.title = `Allow ${info.label} on ${info.host}?`;
+  if (info.kind === 'site') {
+    $('label').textContent = agent;
+    $('host').textContent = info.host;
+    if (info.why) $('note').textContent = `Asked because this looks like ${info.why}. It will see the pages and can click, type and submit forms there. You can remove sites later in the side panel settings.`;
+    document.title = `Allow ${agent} on ${info.host}?`;
+  } else {
+    // "<agent> wants to type into a password field on example.com"
+    $('title').replaceChildren(`${agent} wants to `, bold('what', info.what), ' on ', bold('host', info.host));
+    document.title = `Allow ${info.what} on ${info.host}?`;
+    $('note').textContent = 'Allowing it lets the agent read and act on this site, not only type here. You can remove sites later in the side panel settings.';
+  }
 });
 for (const choice of ['always', 'session', 'deny']) {
-  document.getElementById(choice).addEventListener('click', e => {
+  $(choice).addEventListener('click', e => {
     if (e.isTrusted) chrome.runtime.sendMessage({ sc: 'perm', id, choice });
   });
 }

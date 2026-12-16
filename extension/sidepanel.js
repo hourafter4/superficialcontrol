@@ -20,7 +20,7 @@ async function loadSettings() {
     cfg.preset = found;
     await chrome.storage.local.set({ preset: found });
   }
-  savedFields = { ...modelFields(cfg), animate: s.animate === false ? 'off' : s.animate === 'smooth' ? 'smooth' : 'fast', permMode: s.permMode === 'act' ? 'act' : 'ask',
+  savedFields = { ...modelFields(cfg), animate: s.animate === false ? 'off' : s.animate === 'smooth' ? 'smooth' : 'fast', permMode: ['act', 'sensitive'].includes(s.permMode) ? s.permMode : 'ask',
     askWait: ['0', '2', '5', '10', '30'].includes(String(s.askWait)) ? String(s.askWait) : '10' };
   fillFields();
   renderSites(s.sites || {});

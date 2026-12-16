@@ -8,7 +8,7 @@
   body { padding: 20px; gap: 12px; justify-content: center; overflow-y: auto; }
   .who { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--text-secondary); }
   .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--c); flex: none; }
-  h1 { margin: 0; font: 600 15px/1.4 var(--sans); }
+  h1 { margin: 0; font: 600 15px/1.4 var(--sans); word-break: break-word; }
   h1 b { font: 600 13px/1.4 var(--mono); word-break: break-all; }
   p { margin: 0; color: var(--text-secondary); font-size: 12px; }
   .row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 4px; }
@@ -16,10 +16,10 @@
   .row button { width: 100%; padding: 8px 12px; }
 </style>
 </head>
-<body>
+<body hidden>
   <div class="who"><span class="dot"></span><span id="who">Agent</span></div>
-  <h1>Let <span id="label">the agent</span> read and act on <b id="host">this site</b>?</h1>
-  <p>It will see the pages and can click, type and submit forms there. You can remove sites later in the side panel settings.</p>
+  <h1 id="title">Let <span id="label">the agent</span> read and act on <b id="host">this site</b>?</h1>
+  <p id="note">It will see the pages and can click, type and submit forms there. You can remove sites later in the side panel settings.</p>
   <div class="row">
     <button id="always" class="primary">Always allow on this site</button>
     <button id="session">Allow for this session</button>

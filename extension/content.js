@@ -727,10 +727,10 @@
 
   // What a click at (x, y) lands on, for a click by coordinates to say what it hit: the nearest listed element around the point,
   // with its ref (which is then good to use), else its tag and text.
-  function hit(x, y, floor) {
-    seed(floor);
+  // The element at a point of the top viewport, down into same-origin frames and open shadow roots (an iframe of another site is the element: its page is not ours to read).
+  function under(x, y) {
     let e = document.elementFromPoint(x, y);
-    for (let i = 0; e && i < 5; i++) {                  // down into same-origin frames and open shadow roots
+    for (let i = 0; e && i < 5; i++) {
       let inner = null;
       if (e.shadowRoot) inner = e.shadowRoot.elementFromPoint(x, y);
       else if (e.tagName === 'IFRAME' && e.contentDocument) {
@@ -741,6 +741,11 @@
       if (!inner || inner === e) break;
       e = inner;
     }
+    return e;
+  }
+  function hit(x, y, floor) {
+    seed(floor);
+    const e = under(x, y);
     if (!e) return null;
     for (let p = e; p; p = p.parentElement || p.getRootNode().host || p.ownerDocument.defaultView.frameElement) {
       const r = role(p);
@@ -1203,6 +1208,71 @@
     return { note: `${shows}${t.added.length ? `; new on the page: ${t.added.map(a => JSON.stringify(a)).join(', ')}` : ''}` };
   }
 
+  // ---------- what an action is about to touch ----------
+  // Asked by the service worker before it clicks, types or presses a key (guard in sw.js), to decide whether the user is asked first: what the action will reach, by ref, by
+  // point, or (neither given) what has the focus; whether it is a field that holds a secret (a password, a card, a one-time code); whether it is a field that Enter in submits, or a
+  // button that submits; and whether the form it is in has such a field. It only reads: nothing is scrolled, drawn or clicked, and no value is said.
+  const word = src => new RegExp(`(?<![a-z])(?:${src})(?![a-z])`, 'i');
+  // What a checkout or a sign-in calls its fields, when it does not say with autocomplete: a card number, its security code, its expiry; a code that is sent or generated.
+  const CARD = word(String.raw`card[\s_-]*(?:num(?:ber)?|no|nr|security|verification)|cc[\s_-]*(?:num(?:ber)?|no|exp|csc|cvc|cvv)|cardnumber|ccnum|cvv2?|cvc2?|cvn|csc|credit[\s_-]*card|debit[\s_-]*card|expir(?:y|ation)|exp[\s_-]*(?:date|month|year)|mm[\s_/-]*yy|kortel\w*[\s_-]*numer\w*|kartennummer|kreditkarte|num[eé]ro[\s_-]*de[\s_-]*carte|n[uú]mero[\s_-]*(?:de|do|da)[\s_-]*(?:tarjeta|cart[aã]o)`);
+  const OTP = word(String.raw`otp|totp|one[\s_-]*time|2fa|mfa|two[\s_-]*factor|verification[\s_-]*code|security[\s_-]*code|auth(?:entication|enticator)?[\s_-]*code|sms[\s_-]*code|passcode|authenticator|vienkartin\w*|patvirtinimo[\s_-]*kod\w*|verifizierungscode|best[aä]tigungscode|code[\s_-]*de[\s_-]*v[eé]rification|c[oó]digo[\s_-]*de[\s_-]*(?:verificaci[oó]n|seguridad|verifica[cç][aã]o)`);
+  const PASSWORD = word(String.raw`password|passwd|pwd|slapta[zž]od\w*|passwort|mot[\s_-]*de[\s_-]*passe|contrase[nñ]a|senha`);
+  const NOT_A_PASSWORD = /hint|forgot|reset|rule|requirement|strength|manager|show|reveal|toggle/i;
+  // 'password', 'card', 'otp', or '' for a field that is none of them (and for what is not a field).
+  function secretKind(e) {
+    if (!editable(e)) return '';
+    if (e.type === 'password') return 'password';
+    const tokens = (e.getAttribute('autocomplete') || '').toLowerCase().split(/\s+/);
+    if (tokens.some(k => k === 'current-password' || k === 'new-password')) return 'password';
+    if (tokens.some(k => k.startsWith('cc-'))) return 'card';
+    if (tokens.includes('one-time-code')) return 'otp';
+    if (e.isContentEditable || e.tagName === 'TEXTAREA') return '';
+    const said = [e.name, e.id, e.getAttribute('aria-label'), e.placeholder, name(e, role(e))].filter(v => typeof v === 'string').join(' ');
+    if (CARD.test(said)) return 'card';
+    if (OTP.test(said)) return 'otp';
+    // A password the page shows (a "show password" switch makes it a text box): still called one, and autocomplete says so more often than not.
+    if (['text', ''].includes(e.type) && PASSWORD.test(said) && !NOT_A_PASSWORD.test(said)) return 'password';
+    return '';
+  }
+  // An iframe of another site that holds a payment field (Stripe, Braintree and Adyen draw the card number in one): the field itself cannot be read, its frame says what it is.
+  const PAYMENT_FRAME = /card|cvc|cvv|expir|payment|stripe|braintree|adyen|checkout|secure/i;
+  const secretFrame = f => f.tagName === 'IFRAME' && PAYMENT_FRAME.test(`${f.title} ${f.name} ${f.src}`);
+
+  const SUBMITS = e => (e.tagName === 'BUTTON' && e.type === 'submit') || (e.tagName === 'INPUT' && (e.type === 'submit' || e.type === 'image'));
+  // The box that a control's form is: its <form>, or, on a page that has none round its fields, the nearest box up to four levels that holds a secret field and not many controls.
+  function formOf(e) {
+    if (e.form) return e.form;
+    let box = e.parentElement;
+    for (let up = 0; box && box !== document.body && up < 4; box = box.parentElement, up++) {
+      const fields = [...box.querySelectorAll('input,textarea,select')];
+      if (fields.length <= 14 && fields.some(f => visible(f) && secretKind(f))) return box;
+    }
+    return null;
+  }
+  const controlsOf = f => f.elements ? [...f.elements] : [...f.querySelectorAll('input,textarea,select,button')];
+  const secretIn = f => { for (const c of controlsOf(f)) if (visible(c) && secretKind(c)) return secretKind(c); return ''; };
+
+  function aim(ref, at) {
+    const e = ref ? el(ref) : at ? under(at[0], at[1]) : focused() ?? document.activeElement;
+    if (!e || e === document.body || e === document.documentElement) return null;
+    let t = e;
+    if (at && !ref) {                                       // a click lands on text or an icon inside the button: the button is what it presses
+      for (let p = e; p; p = p.parentElement || p.getRootNode().host || p.ownerDocument.defaultView.frameElement) {
+        const r = role(p);
+        if (r && INTERACTIVE.has(r) && visible(p)) { t = p; break; }
+      }
+    }
+    const r = role(t);
+    const field = secretKind(t) || (secretFrame(e) ? 'card' : '');
+    const f = t.tagName === 'IFRAME' ? null : formOf(t);
+    return {
+      field,
+      input: t.tagName === 'INPUT' && editable(t),                        // Enter in it submits its form
+      submits: t.form ? SUBMITS(t) : !!f && r === 'button',                     // (a page with no form round its fields: any button in the box that holds a secret field)
+      form: f ? { field: secretIn(f) } : null,
+    };
+  }
+
   // ---------- expect ----------
   // The lines of text the page shows, as a user reads them: what a block holds is a line, and a <br> ends one. Through open shadow roots, however deep (a slot has what is put in
   // it), and frames of the same origin: innerText leaves out what a shadow root draws. Only what is seen: not text that is transparent, hidden or put off the page (where a user
@@ -1593,5 +1663,5 @@
   // and each lookup by coordinates is given the first number to use, from a range of its own (a number below the counter changes nothing).
   // `floors` says so: a script without it is seeded once by the service worker that injects it.
   const seed = n => { if (n > nextRef) nextRef = n; };
-  window.__sc = { readPage, find, expects, glance, watch, landed, locate, setValue, choices, locked, view, pageText, overlay, seed, markFileInput, unmark, scrollAt, hit, seek, settled, floors: true };
+  window.__sc = { readPage, find, expects, glance, watch, landed, locate, setValue, choices, locked, view, pageText, overlay, seed, markFileInput, unmark, scrollAt, hit, aim, seek, settled, floors: true };
 })();

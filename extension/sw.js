@@ -1,7 +1,8 @@
 // Service worker: sessions, tab ownership, and the two ways in —
 // the native bridge (external harnesses via MCP/CLI) and the side panel (built-in agent).
-import { tools, notes, note, call, ov, pageOpener, busy, keepUp, lights, pillTab, ACTIONS, actionOf, urlOf, usage, bind, foreign, dialogOf, dialogLine, answers, release, drawing, stayed, DialogOpen, expectOf, expectProblem, beforehand, verify, verdict, EXPECT_MS } from './tools.js';
+import { tools, notes, note, call, ov, pageOpener, busy, keepUp, lights, pillTab, ACTIONS, actionOf, urlOf, usage, bind, foreign, dialogOf, dialogLine, answers, release, drawing, stayed, DialogOpen, expectOf, expectProblem, beforehand, verify, verdict, fieldsOf, EXPECT_MS } from './tools.js';
 import { downloadSays, downloadUrl, nameOf, related } from './downloads.js';
+import { sensitiveUrl } from './sensitive.js';
 
 const HOST = 'com.superficialcontrol.bridge';
 const COLORS = [['#8958FE', 'purple'], ['#2F6FEB', 'blue'], ['#0D9488', 'cyan'], ['#D97706', 'yellow'], ['#DB2777', 'pink']];   // an agent's colour and the tab group colour that matches it
@@ -259,10 +260,14 @@ async function requestUser(s, tabId, args) {
 // Like Claude in Chrome: before an agent first reads or acts on a site, the user allows it (for this agent's
 // session, or always) or says no. The prompt is an extension window: page scripts can't reach it, and agents
 // can't either (it isn't in any session, and the window id is checked).
-const prompts = new Map();   // id -> { id, key, host, s, windowId, choice, waiters: Set<fn> }
+// Settings, "Site access": ask for every new site ('ask'), ask only for a sensitive one (sensitive.js) and before the agent types a password, a card or a one-time code, or presses the
+// submit of a form that has one, on a site that is not allowed yet ('sensitive'; see guard), or never ('act').
+const prompts = new Map();   // id -> { id, key, kind, host, line, what, why, s, windowId, choice, fresh, taken, waiters: Set<fn> }
 const hostOf = url => { try { const u = new URL(url); return /^https?:$/.test(u.protocol) ? u.host : null; } catch { return null; } };
 const fullUrl = url => /^[a-z][a-z0-9+.-]*:/i.test(url) ? url : 'https://' + url;
 const settle1s = p => new Promise(res => { const t = setTimeout(done, 1000); function done() { clearTimeout(t); p.waiters.delete(done); res(); } p.waiters.add(done); });
+const ANSWERS = { site: ['session', 'always', 'deny'], field: ['session', 'always', 'deny'] };
+const KEEP_ANSWER_MS = 120000;   // an answer that its call did not wait for (the agent gave up at 45 s) is kept this long for the call that comes again
 
 // The mode and the always-allowed sites are read from storage once and kept current by onChanged,
 // so checkSite doesn't wait on a storage read in front of every tool call. A read that fails is not kept:
@@ -279,6 +284,7 @@ chrome.storage.onChanged.addListener(c => {
 function answer(p, choice) {
   if (p.choice) return;
   p.choice = choice;
+  p.fresh = Date.now() + KEEP_ANSWER_MS;
   if (choice !== 'deny') (p.s.allowed ||= new Set()).add(p.host);
   if (choice === 'always') chrome.storage.local.get('sites').then(v => chrome.storage.local.set({ sites: { ...v.sites, [p.host]: true } }));
   for (const w of p.waiters) w();
@@ -286,27 +292,45 @@ function answer(p, choice) {
   if (p.windowId != null) chrome.windows.remove(p.windowId).catch(() => {});
 }
 
-async function checkSite(s, url) {
+// One window for each question, shared by the calls that ask it (an agent that gave up waiting calls again and finds it, answered or not), and the answer of a call that waited.
+// Up to 45 s per call: harnesses time out tool calls at about 60 s, and the prompt stays open if this call gives up first. spec: { kind, key, host, line, what, why, waiting, no }.
+async function askUser(s, spec) {
+  for (const [id, x] of prompts) if (x.choice && Date.now() >= x.fresh) prompts.delete(id);       // (an answer that nobody came back for)
+  let p = [...prompts.values()].find(x => x.key === spec.key && !x.taken && (!x.choice || Date.now() < x.fresh));
+  if (!p) {
+    p = { id: crypto.randomUUID(), ...spec, s, windowId: null, choice: null, waiters: new Set() };
+    prompts.set(p.id, p);
+    pushStatus();
+    const w = await chrome.windows.create({ url: `permission.html?id=${p.id}`, type: 'popup', width: 440, height: 360, focused: true });
+    p.windowId = w.id;
+    pushStatus();
+  }
+  const until = Date.now() + 45000;
+  while (!p.choice && Date.now() < until) await settle1s(p);
+  if (!p.choice) throw new Error(spec.waiting);
+  p.taken = true;
+  prompts.delete(p.id);
+  if (p.choice === 'deny') throw new Error(spec.no);
+}
+
+// before: set when the call is about a field or a form that 'sensitive' mode asks about even on a site that is not sensitive: what the agent is about to do ("type into a password field").
+async function checkSite(s, url, before) {
   const host = hostOf(url);
   if (!host || s.allowed?.has(host)) return;
   await loadPerms();
   if (permMode === 'act' || sites[host]) return;
-  const key = `${s.id}|${host}`;
-  let p = [...prompts.values()].find(x => x.key === key && !x.choice);
-  if (!p) {
-    p = { id: crypto.randomUUID(), key, host, s, windowId: null, choice: null, waiters: new Set() };
-    prompts.set(p.id, p);
-    pushStatus();
-    const w = await chrome.windows.create({ url: `permission.html?id=${p.id}`, type: 'popup', width: 440, height: 340, focused: true });
-    p.windowId = w.id;
-    pushStatus();
+  let why = '';
+  if (permMode === 'sensitive') {
+    const sens = sensitiveUrl(url);
+    if (!sens.sensitive && !before) return;
+    why = sens.sensitive ? sens.why : '';
   }
-  // Harnesses time out tool calls at about 60 s; the prompt stays open if this call gives up first.
-  const until = Date.now() + 45000;
-  while (!p.choice && Date.now() < until) await settle1s(p);
-  if (!p.choice) throw new Error(`Waiting for the user to allow ${s.label} on ${host}: a prompt is open in the browser. Tell the user, or call again to keep waiting.`);
-  prompts.delete(p.id);
-  if (p.choice === 'deny') throw new Error(`The user did not allow ${s.label} on ${host}. Don't retry; tell the user what you couldn't do.`);
+  const doing = before ? ` to ${before}` : '';
+  await askUser(s, {
+    kind: before && !why ? 'field' : 'site', key: `${s.id}|${host}`, host, why, what: before || '', line: before ? `${before} on ${host}` : host,
+    waiting: `Waiting for the user to allow ${s.label}${doing} on ${host}: a prompt is open in the browser. Tell the user, or call again to keep waiting.`,
+    no: `The user did not allow ${s.label}${doing} on ${host}. Don't retry; tell the user what you couldn't do.`,
+  });
 }
 
 chrome.windows.onRemoved.addListener(id => {
@@ -315,9 +339,48 @@ chrome.windows.onRemoved.addListener(id => {
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   const p = msg?.sc?.startsWith?.('perm') && prompts.get(msg.id);
   if (!p || sender.id !== chrome.runtime.id || sender.tab?.windowId !== p.windowId) return;   // only the prompt window itself
-  if (msg.sc === 'perm-info') reply({ host: p.host, label: p.s.label, color: p.s.color, panel: p.s.id === 'panel' });
-  if (msg.sc === 'perm' && ['session', 'always', 'deny'].includes(msg.choice)) answer(p, msg.choice);
+  if (msg.sc === 'perm-info') reply({ kind: p.kind, host: p.host, why: p.why, what: p.what, label: p.s.label, color: p.s.color, panel: p.s.id === 'panel' });
+  if (msg.sc === 'perm' && ANSWERS[p.kind].includes(msg.choice)) answer(p, msg.choice);
 });
+
+// ---------- asking before a secret is typed ----------
+// 'sensitive' site access asks before an agent types into a password, a card or a one-time-code field, or presses the submit of a form that has one, on a site that is not allowed yet.
+// guard runs before a click, a typed text, a key or a form field is set, with the page it is on. What the action reaches is asked of the page just before (aim in content.js), so a
+// field is what is on the page now. It is a safety net on field types, not a fence. A key sequence cannot be looked at key by key, so Enter and Space are pressed in a call of their own.
+const CLICKS = new Set(['left_click', 'double_click', 'triple_click', 'right_click']);
+const lastOf = k => String(k).split('+').pop();                                  // "shift+Enter" is an Enter
+const isEnter = k => /^(?:enter|return)$/i.test(lastOf(k));
+const isSpace = k => /^(?:space|spacebar)$/i.test(lastOf(k));
+const isTyped = k => /^.$/u.test(k) || /^(?:space|spacebar)$/i.test(k);          // a character, as typed: not a combination with ctrl or cmd
+const FIELD_NAMES = { password: 'a password', card: 'a card', otp: 'a one-time code' };
+
+async function guard(s, name, args, tabId, url) {
+  const act = name === 'computer' ? actionOf(args) : name;
+  if (!CLICKS.has(act) && !['type', 'key', 'form_input'].includes(act)) return;
+  await loadPerms();
+  const host = hostOf(url);
+  if (permMode !== 'sensitive' || !host || s.allowed?.has(host) || sites[host]) return;         // only on a site that is not allowed yet
+  const keys = act === 'key' ? String(args.text ?? args.value ?? args.key ?? '').trim().split(/\s+/) : [];
+  if (act === 'key' && !keys.some(k => isEnter(k) || isSpace(k) || isTyped(k))) return;
+  if (keys.slice(1).some(k => isEnter(k) || isSpace(k))) {
+    throw new Error('Press Enter and Space in a call of their own (or a batch item of their own): the user is asked before an agent submits a form that has a password or a card, and what has the focus can only be looked at when the call starts.');
+  }
+  // What it reaches: for form_input each of its fields; for a click or typing its ref or point; for a key what has the focus.
+  const refs = act === 'form_input' ? (args.fields != null ? fieldsOf(args.fields).map(f => f?.ref) : [args.ref]) : [args.ref ?? null];
+  for (const ref of refs) {
+    let seen;
+    try { seen = await call(tabId, 'aim', [ref ?? null, ref ? null : args.coordinate ?? null]); } catch (e) {
+      if (/not a function/.test(e.message)) throw new Error('the check before an action needs this page reloaded: it was open before the extension was updated');
+      return;                                                    // a ref that is stale, a page that cannot be scripted: the action says so itself
+    }
+    if (!seen) continue;
+    const key = keys[0] ?? '';
+    const typing = act === 'type' || act === 'form_input' || (act === 'key' && isTyped(key));
+    const submitting = (CLICKS.has(act) && seen.submits) || (act === 'key' && ((isEnter(key) && (seen.input || seen.submits)) || (isSpace(key) && seen.submits)));
+    if (typing && seen.field) await checkSite(s, url, `type into ${FIELD_NAMES[seen.field] ?? 'a secret'} field`);
+    else if (submitting && seen.form?.field) await checkSite(s, url, `submit a form that has ${FIELD_NAMES[seen.form.field] ?? 'a secret'} field`);
+  }
+}
 
 // A tab that closes while a call is working on it (the user closed it, or pressed Close tabs) fails the call with whatever the browser says at that moment:
 // "No tab with id: 41157742", "Frame with ID 0 was removed.", "No tab with given id 41157742.", "Detached while handling command.". Say what happened instead:
@@ -621,6 +684,7 @@ async function dispatchTool(s, name, args) {
   if (asks.has(tabId) && !READ_ONLY.has(name)) throw new Error(asks.get(tabId).result
     ? 'The user has answered your request_user in the browser. Call request_user to get their answer and the page they ended on.'
     : 'The user is handling this tab (request_user is pending). Call request_user again to wait for them, or with user_done: true if they told you they are finished.');
+  if (!asked) await guard(s, name, args, tabId, tab.url);          // (the key that answers a page's confirm is not a press of a button)
   const done = asked ? () => {} : await drawing(tabId, tab);       // (a page held by a dialog answers nothing but the dialog's answer, and the switch would wait for it)
   const over = acts(s, tabId, name);
   let r;
@@ -745,7 +809,7 @@ async function wrapUp(s) {
   persist();
   pushStatus();
   for (const tabId of s.tabs) dropAsk(tabId);
-  for (const p of [...prompts.values()]) if (p.s === s && !p.choice) answer(p, 'deny');
+  for (const p of [...prompts.values()]) if (p.s === s) { if (!p.choice) answer(p, 'deny'); prompts.delete(p.id); }
   await tidy(s);
   pushStatus();
 }
@@ -852,7 +916,7 @@ async function sessionInfo(s) {
   const tabs = (await Promise.all([...s.tabs].map(id => chrome.tabs.get(id).catch(() => null)))).filter(Boolean)
     .map(t => ({ id: t.id, windowId: t.windowId, title: t.title, url: t.url, icon: t.favIconUrl, current: t.id === s.tabId, loading: t.status === 'loading' }));
   const state = ask || perm ? 'waiting' : s.stopped ? 'paused' : s.busy ? 'working' : 'idle';
-  const activity = ask ? `Waiting for you: ${ask.why}` : perm ? `Waiting for you to allow ${perm.host}` : s.activity;
+  const activity = ask ? `Waiting for you: ${ask.why}` : perm ? `Waiting for you to allow ${perm.line}` : s.activity;
   return { id: s.id, label: s.label, title: s.title, task: known(s, 'task'), project: known(s, 'project'),
     model: s.id === 'panel' ? s.label : known(s, 'model'), via: s.who.via, color: s.color, panel: s.id === 'panel', state, activity, activityAt: s.activityAt,
     actions: s.actions, error: s.error, since: s.since, paused: s.stopped, tabs, waitTab: ask ? [...asks].find(([, a]) => a === ask)?.[0] ?? null : null, permWindow: perm?.windowId ?? null };

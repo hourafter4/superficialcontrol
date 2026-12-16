@@ -276,7 +276,10 @@ A larger comparison, scored by each task site's own server rather than the agent
 
 Superficial lets software act in your signed-in browser. Treat it accordingly.
 
-- **Site permissions.** The first time an agent reads or acts on a site, a prompt window asks you: **Always allow on this site**, **Allow for this session**, or **Don't allow**. Pages and agents can't answer it. Manage the allowed sites, or turn the prompt off, in the side panel settings.
+- **Site permissions.** The first time an agent reads or acts on a site, a prompt window asks you: **Always allow on this site**, **Allow for this session**, or **Don't allow**. Pages and agents can't answer it. In the side panel settings, **Site access** has three modes, and the list of allowed sites:
+  - **Ask before an agent uses a new site** (the default).
+  - **Ask only for sensitive sites:** no question for an ordinary page. Banks, brokers, payment and crypto services, webmail, sign-in and account-security pages, cloud, ad and store consoles, password managers, government, health and payroll sites, and the checkout, payment, billing, wallet, password, 2FA and admin pages of any site are asked about. So is typing into a password, card or one-time-code field, or pressing the submit of a form that has one, on a site you have not allowed. The check reads the address and the field types, on your machine, and sends nothing anywhere. [`bench/eval/sensitive`](bench/eval/sensitive) holds 511 labelled addresses it is measured on: none of the 274 sensitive ones is missed, and 5 of the 237 ordinary ones are asked about, all government information pages (a government host counts as sensitive as a whole).
+  - **Let agents use any site without asking.**
 - **Downloads.** The `downloads` permission lets the extension start downloads and read their progress. An agent can wait on, and get the path of, only the downloads it started (by `url`, by a click of its own, or by an action that started one); it is never shown your others. Only `http(s)` and `data:` addresses are fetched (not `file:`).
 - **Still missing:**
   - no confirmation before sending or buying once a site is allowed;

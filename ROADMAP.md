@@ -5,7 +5,6 @@ What is planned for Superficial, roughly in order. Shipped items move to the rel
 ## In progress
 
 - **A separate browser profile for agents.** Agents work in a Chrome profile of their own, apart from the user's main sign-ins (branch `agent-browser`).
-- **Ask only for sensitive sites.** A third Site access mode: no prompt for viewing ordinary sites; a prompt on banking, payments, email, admin and account pages, and before typing into password, card or one-time-code fields. Measured with an eval set: sensitive sites missed (target 0) and prompts that were not needed.
 - **Confirm before risky actions.** The user approves, in the browser, before an agent buys, pays or deletes (and, in a stricter setting, sends, posts, publishes or changes settings). Today the model decides when to hand over.
 - **Harder real-site benchmark.** Tasks where browser tools differ (every server passes the current 10), to find what to fix next.
 

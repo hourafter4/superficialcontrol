@@ -15,7 +15,7 @@ To do its job, the extension reads and acts on web pages in your browser when an
 - **Tab details.** The address and title of those tabs.
 - **Screenshots.** Taken only when an agent asks for one, of the tab it is working in. The on-screen overlay is removed from them.
 - **Downloads.** When an agent asks to download a file, or one of its clicks starts a download, the extension saves it to your Downloads folder with Chrome and tells that agent the file's name, size, type and path. It sees the other downloads Chrome reports (Chrome's downloads permission) only to tell which one an agent started; it does not show your own downloads to agents or keep a list of them.
-- **Your settings.** The model provider, address, model name and API key you enter in the side panel, the animation setting, and the sites you have allowed agents on (a list of host names).
+- **Your settings.** The model provider, address, model name and API key you enter in the side panel, the animation setting, how you want agents asked about sites, and the sites you have allowed agents on (a list of host names).
 
 ## Where it goes
 
@@ -41,7 +41,7 @@ The extension sends nothing to LYSIU or to anyone else.
 ## Your control
 
 - Agents act only in the tabs they open or are handed, and you see every action on screen.
-- The first time an agent reads or acts on a site, the extension asks in its own window: "Always allow on this site", "Allow for this session" or "Don't allow". Nothing is read or sent from that site until you answer. You can remove allowed sites, or choose to be asked about every new site, in the side panel settings.
+- The first time an agent reads or acts on a site, the extension asks in its own window: "Always allow on this site", "Allow for this session" or "Don't allow". Nothing is read or sent from that site until you answer. In the side panel settings you can remove allowed sites, choose to be asked about every new site, only about sensitive ones (banks, payments, email, accounts, admin consoles, government, health), or never. The sensitive-site check compares the address of the page with lists that ship inside the extension, and reads the type and name of a form field; it runs in your browser and sends nothing out.
 - The side panel lists each agent that controls tabs, with its status, and lets you pause or resume it.
 - You can stop the side panel agent at any time, remove your API key and model with Disconnect in its settings, and uninstall the extension to delete everything it stored.
 - Run `npx superficial-control setup --remove` (or `npm run setup -- --remove` if you set up from a clone) to take the bridge out of your agent programs.
