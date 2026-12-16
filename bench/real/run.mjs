@@ -9,6 +9,8 @@
 //   node bench/real/run.mjs --ref <sha> --label after-x --tasks loan,books   (--ref makes the snapshot /tmp/scb-<sha7> itself)
 //   node bench/real/run.mjs --snapshot /tmp/scb-base --preflight             oracles + self-test of every check, no model, no browser
 //   node bench/real/run.mjs --server playwright --label cmp-playwright       the same tasks and loop against another MCP server (servers.mjs) instead of the extension
+//   node bench/real/run.mjs --suite hard --ref <sha> --label hard-sc          the harder tier (tasks-hard.mjs, results in HARD.md) instead of the ten in tasks.mjs
+//     (--ref, alias --ext-ref, freezes the whole tree at that commit: extension, bridge and launcher, so edits made in the checkout while a run goes on do not leak into it)
 //     (head-to-head in COMPARISON.md; --rotate N starts the task list at the N-th task, to spread the load when several runs go at once)
 // Run it with the node that bridge/host.sh pins (PATH=$HOME/.nvm/versions/node/v22.22.0/bin:$PATH), or install.js repins it.
 import os from 'node:os';
@@ -16,7 +18,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { parseArgs } from 'node:util';
-import { TASKS } from './tasks.mjs';
+import { TASKS as REAL } from './tasks.mjs';
+import { TASKS as HARD } from './tasks-hard.mjs';
 import { makeSnapshot, readSnapshot } from './snapshot.mjs';
 import { summarize, markdown } from './report.mjs';
 import { serverLabel, sweep } from './servers.mjs';
@@ -29,13 +32,16 @@ const { values: opt } = parseArgs({ options: {
   base: { type: 'string', default: 'https://opencode.ai/inference/go/openai/v1' }, 'env-file': { type: 'string', default: path.resolve('.env') },
   'max-cost': { type: 'string', default: '3' }, 'server-instructions': { type: 'boolean' }, preflight: { type: 'boolean' }, keep: { type: 'boolean' },
   out: { type: 'string' }, 'runs-dir': { type: 'string' }, md: { type: 'string' }, server: { type: 'string' }, rotate: { type: 'string', default: '0' },
+  suite: { type: 'string', default: 'real' }, 'ext-ref': { type: 'string' },
 } });
+if (!['real', 'hard'].includes(opt.suite)) { console.error('--suite: real or hard'); process.exit(2); }
+const TASKS = opt.suite === 'hard' ? HARD : REAL;
 
 const log = (...a) => console.error(...a);
 const ids = opt.tasks === 'all' ? Object.keys(TASKS) : opt.tasks.split(',');
 for (const t of ids) if (!TASKS[t]) { console.error(`unknown task ${t}; known: ${Object.keys(TASKS).join(', ')}`); process.exit(2); }
 if (!/^[\w.-]+$/.test(opt.label)) { console.error('--label: letters, digits, _ . - only'); process.exit(2); }
-if (!opt.snapshot && !opt.ref && !opt.server) { console.error('usage: node bench/real/run.mjs --snapshot <dir made by snapshot.mjs> | --ref <sha> | --server <preset or command line>  [--label L] [--tasks a,b] [--repeat 3] [--preflight]'); process.exit(2); }
+if (!opt.snapshot && !opt.ref && !opt['ext-ref'] && !opt.server) { console.error('usage: node bench/real/run.mjs --snapshot <dir made by snapshot.mjs> | --ref <sha> | --server <preset or command line>  [--suite real|hard] [--label L] [--tasks a,b] [--repeat 3] [--preflight]'); process.exit(2); }
 
 // ---- the oracles and the self-test of the checks ----
 async function preflight() {
@@ -79,7 +85,7 @@ async function runChild(base, dir, transcript, snap) {
 }
 
 async function main() {
-  const snap = opt.server ? null : opt.snapshot ? readSnapshot(opt.snapshot) : makeSnapshot(opt.ref);
+  const snap = opt.server ? null : opt.snapshot ? readSnapshot(opt.snapshot) : makeSnapshot(opt.ref ?? opt['ext-ref']);
   log(snap ? `snapshot ${snap.dir} (${snap.sha}); node ${process.version}` : `server ${serverLabel(opt.server)}; node ${process.version}`);
   const { truth: pre, tasks } = await preflight();
   if (opt.preflight) process.exit(tasks.length === ids.length ? 0 : 1);

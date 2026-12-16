@@ -9,8 +9,8 @@ export async function get(url, tries = 3) {
   let err;
   for (let i = 0; i < tries; i++) {
     try {
-      // Wikipedia asks API and bot clients for an honest user agent; every other site gets a browser's.
-      const ua = /(^|\.)wikipedia\.org$/.test(new URL(url).hostname) ? 'superficialcontrol-bench/0.1 (oracle for a browser-agent benchmark)' : UA;
+      // Wikipedia and Wikimedia ask API and bot clients for an honest user agent; every other site gets a browser's.
+      const ua = /(^|\.)(wikipedia|wikimedia)\.org$/.test(new URL(url).hostname) ? 'superficialcontrol-bench/0.1 (oracle for a browser-agent benchmark)' : UA;
       const res = await fetch(url, { headers: { 'user-agent': ua, 'accept-language': 'en' }, signal: AbortSignal.timeout(25000) });
       if (!res.ok) throw new Error(`${res.status} ${url}`);
       return await res.text();
@@ -20,18 +20,18 @@ export async function get(url, tries = 3) {
 }
 
 const ENT = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', rsquo: '’', lsquo: '‘', ndash: '–', mdash: '—', euro: '€', pound: '£' };
-const decode = s => s.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (m, e) => e[0] === '#' ? String.fromCodePoint(e[1].toLowerCase() === 'x' ? parseInt(e.slice(2), 16) : +e.slice(1)) : ENT[e.toLowerCase()] ?? m);
+export const decode = s => s.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (m, e) => e[0] === '#' ? String.fromCodePoint(e[1].toLowerCase() === 'x' ? parseInt(e.slice(2), 16) : +e.slice(1)) : ENT[e.toLowerCase()] ?? m);
 const clean = s => decode(s.replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim();
-const textOf = html => clean(html.replace(/<(script|style)[\s\S]*?<\/\1>/gi, ' '));
+export const textOf = html => clean(html.replace(/<(script|style)[\s\S]*?<\/\1>/gi, ' '));
 
 // Letters and digits only, accents folded: "Managing Director (cybersecurity SaaS)" ~ "managing director - Cybersecurity SaaS".
 export const norm = s => String(s).normalize('NFKD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[’'`]/g, '').replace(/[^\p{L}\p{N}]+/gu, '');
-const has = (answer, phrase) => norm(answer).includes(norm(phrase));
+export const has = (answer, phrase) => norm(answer).includes(norm(phrase));
 const WORDS = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve', 'thirteen', 'fourteen', 'fifteen', 'sixteen', 'seventeen', 'eighteen', 'nineteen', 'twenty'];
-const mentionsNumber = (answer, n) => new RegExp(`(^|[^\\d.,])${n}(?![\\d])`).test(answer) || (n < WORDS.length && new RegExp(`\\b${WORDS[n]}\\b`, 'i').test(answer));
+export const mentionsNumber = (answer, n) => new RegExp(`(^|[^\\d.,])${n}(?![\\d])`).test(answer) || (n < WORDS.length && new RegExp(`\\b${WORDS[n]}\\b`, 'i').test(answer));
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const isoOf = (d, monthName, y) => `${y}-${String(MONTHS.findIndex(m => m.toLowerCase() === monthName.toLowerCase()) + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
-const mentionsDate = (answer, iso) => {
+export const mentionsDate = (answer, iso) => {
   const [y, m, d] = iso.split('-').map(Number), M = MONTHS[m - 1], mm = `(?:${M}|${M.slice(0, 3)}\\.?)`;
   return [`\\b0?${d}(?:st|nd|rd|th)?\\s+(?:of\\s+)?${mm}\\b`, `\\b${mm}\\s+0?${d}(?:st|nd|rd|th)?\\b`, `\\b${y}-0?${m}-0?${d}\\b`,
     `\\b0?${d}[/.]0?${m}[/.]${y}\\b`, `\\b0?${m}/0?${d}/${y}\\b`].some(p => new RegExp(p, 'i').test(answer));
@@ -43,7 +43,7 @@ const firstNamed = (answer, phrases) => {
   const best = Math.min(...at);
   return best === Infinity ? -1 : at.indexOf(best);
 };
-const unusable = why => ({ unusable: why });
+export const unusable = why => ({ unusable: why });
 
 // ---- cvbankas.lt: Lithuanian job board, GET filters (min_salary, keyw, padalinys[] = work area) ----
 async function cvbankas(query) {

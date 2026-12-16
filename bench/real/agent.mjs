@@ -91,12 +91,15 @@ try {
   } else {
     process.env.SC_HOME = job.scHome;
     const { launch } = await import(path.join(job.snapshot, 'test/launch.js'));
-    const { ctx } = await withLock(job.lockDir, async () => {
-      const r = await launch({ profile: path.join(job.dir, 'p'), scHome: job.scHome, ext: path.join(job.snapshot, 'extension') });
+    const { ctx, sw } = await withLock(job.lockDir, async () => {
+      // downloads: a folder of the attempt's own, so that Chrome names and places a file as it does for a person (else Playwright takes it and names it by a GUID); a snapshot whose launch() has no such option ignores it
+      const r = await launch({ profile: path.join(job.dir, 'p'), scHome: job.scHome, ext: path.join(job.snapshot, 'extension'), downloads: path.join(job.dir, 'dl') });
       const run = path.join(job.scHome, 'run');
       for (let i = 0; i < 100 && !(fs.existsSync(run) && fs.readdirSync(run).length); i++) await sleep(100);
       return r;
     });
+    // A benchmark run has nobody to answer a question: no confirmation before risky actions (a setting an older snapshot does not have, which then ignores it), act mode (launch() sets it too).
+    await sw?.evaluate(() => chrome.storage.local.set({ confirmActions: 'off', permMode: 'act' }));
     // Playwright dismisses a dialog nobody listens for; the extension holds page dialogs for the agent, so listen and do nothing.
     ctx.on('page', p => p.on('dialog', () => {}));
     for (const p of ctx.pages()) p.on('dialog', () => {});
