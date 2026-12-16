@@ -266,15 +266,27 @@
     return t;
   }
 
+  // In a frame of another site (see readPage, inFrame) a ref carries the frame, ref_f4_27: the number is of the session's one counter, as ever, and the f4 is where the service worker
+  // runs what is done with it.
+  let tag = '';
   function refFor(el) {
     let r = refOf.get(el);
-    if (!r) { r = 'ref_' + nextRef++; refOf.set(el, r); byRef.set(r, new WeakRef(el)); }
+    if (!r) { r = 'ref_' + tag + nextRef++; refOf.set(el, r); byRef.set(r, new WeakRef(el)); }
     return r;
   }
 
   function onScreen(el) {          // in the viewport, or within half a screen of it
     const b = frameOffset(el), m = innerHeight / 2;
     return b.y + b.h > -m && b.y < innerHeight + m && b.x + b.w > 0 && b.x < innerWidth;
+  }
+
+  // A frame of another site is worth reading for the page when it is a layer over the page, or a part of it that a person would use: it is on the screen, 90 000 px² of it at least
+  // (300 x 300), and nothing in its title, name, id or address says that it is an ad, a player, a map or a check. The share of the window it covers (never 0), or 0.
+  const NOT_WORTH = /(^|[\W_])(ads?|advert\w*|sponsor\w*|doubleclick|googlesyndication|googleadservices|adservice|adnxs|criteo|taboola|outbrain|pubmatic|rubiconproject|openx|smartadserver|amazon-adsystem)([\W_]|$)|youtube(-nocookie)?\.com\/embed|player\.vimeo\.com|google\.com\/maps|facebook\.com\/plugins|platform\.twitter\.com|captcha|arkoselabs|challenges\.cloudflare\.com/i;
+  function wide(f, b) {
+    const w = Math.min(b.x + b.w, innerWidth) - Math.max(b.x, 0), h = Math.min(b.y + b.h, innerHeight) - Math.max(b.y, 0);
+    if (w <= 0 || h <= 0 || w * h < 90000 || NOT_WORTH.test(`${f.title} ${f.getAttribute('name')} ${f.id} ${f.getAttribute('src')}`)) return 0;
+    return Math.max(0.01, (w * h) / (innerWidth * innerHeight));
   }
 
   // Native checkboxes/radios/file inputs are often styled away with opacity:0 but still take clicks.
@@ -421,13 +433,16 @@
   // by: when the caller stops waiting. A busy page may get to this late, and what it lists then was never delivered, so it must not count as shown.
   // after: this is the listing that follows an action: when the page has few controls it also gives the page's text (whole, or only
   // the lines it has not given before), since the answer is in it. Messages (alerts, status, field errors) are listed whatever it is.
-  async function readPage(filter = 'interactive', maxChars = 40000, sinceInput, mode = 'full', by, after = false, floor) {
+  // inFrame: the number of the frame this script is in, when the service worker reads a frame of another site for the page (see wide): its refs carry it, and its listing is only
+  // controls and messages (the notes and the page's text are the page's own).
+  async function readPage(filter = 'interactive', maxChars = 40000, sinceInput, mode = 'full', by, after = false, floor, inFrame) {
     const late = () => { if (by && Date.now() > by) throw new Error('the page was too busy to read in time'); };
     late();
     seed(floor);
+    if (inFrame != null && !tag) tag = `f${inFrame}_`;
     await quiet(sinceInput);
     const near = filter === 'viewport';
-    let out, ids, size, truncated, controls, total, named, twins, heard, known, talking, inner, blind;   // the listing, the key each line is about, ...
+    let out, ids, size, truncated, controls, total, named, twins, heard, known, talking, inner, blind, wall;   // the listing, the key each line is about, ...
     const add = (line, key) => { out.push(line); ids.push(key); };
     // A line of text that is not a control: skipped when it says what the listing already has (known), or when there are enough of them.
     const speak = (depth, kind, t, key, tail = '') => {
@@ -495,10 +510,13 @@
           try { doc = el.contentDocument; } catch { /* cross-origin */ }
           if (doc?.body) { inner.push(doc); walk(doc.documentElement, depth + 1); }   // from <html> so an editable <body> is listed too
           else {
-            blind = true;                                         // its text is on screen, and cannot be read
-            const b = frameOffset(el);
-            const line = `iframe (cross-origin, not readable: use a screenshot and coordinates) at x=${Math.round(b.x)} y=${Math.round(b.y)} w=${Math.round(el.offsetWidth)} h=${Math.round(el.offsetHeight)}`;
+            blind = true;                                         // its text is on screen, and cannot be read here
+            const b = frameOffset(el), at = `at x=${Math.round(b.x)} y=${Math.round(b.y)} w=${Math.round(el.offsetWidth)} h=${Math.round(el.offsetHeight)}`, share = wide(el, b);
+            // A frame that is a layer over the page, or a part of it a person would use, is listed with a ref and its title: the service worker reads it for the page (and says so in this
+            // line if it cannot). The others (an ad, a player, a pixel) are what they were: a place on the screen.
+            const line = share ? `iframe${el.title ? ' ' + JSON.stringify(clip(el.title, 60)) : ''} [${refFor(el)}] (cross-origin; its controls follow) ${at}` : `iframe (cross-origin, not readable: use a screenshot and coordinates) ${at}`;
             size += line.length + 1; add(line, refFor(el)); controls++; total++;
+            if (share >= 0.5 && wall === undefined) wall = out.length - 1;       // it is over most of the window: nothing under it can be clicked, so it is the first thing said
           }
         }
         talking = was;
@@ -508,7 +526,7 @@
     const scan = () => {
       seen(watcher.takeRecords());
       tick = ticks;
-      out = []; ids = []; size = 0; truncated = false; controls = total = 0; named = []; twins = []; heard = 0; known = new Set(); talking = false; inner = []; blind = false;
+      out = []; ids = []; size = 0; truncated = false; controls = total = 0; named = []; twins = []; heard = 0; known = new Set(); talking = false; inner = []; blind = false; wall = undefined;
       walk(document.body || document.documentElement, 0);
       // Controls that share a role and a name (twelve "Remove" buttons) carry what their row says first (its first cell with text, in 40
       // characters), which is what tells the rows apart and does not change when a cell elsewhere in the row does: a clock in every row would
@@ -531,26 +549,28 @@
           const tail = ` (row ${JSON.stringify(label)})`; out[t.at] += tail; size += tail.length;
         });
       }
+      if (wall > 0) { out.unshift(...out.splice(wall, 1)); ids.unshift(...ids.splice(wall, 1)); }
     };
     scan();
     // A static splash ("Loading…") reads as settled. When the page has nothing to list (not just nothing near the screen), give it up
     // to 3 s more to show its controls, reading again after each settle: it may show them by changing an attribute, which the observer
     // doesn't see. Only while the document is young (8 s): an old one with nothing to list is just text.
-    for (const until = performance.now() + 3000; !total && !truncated && performance.now() < Math.min(until, 8000);) {
+    for (const until = performance.now() + (inFrame == null ? 3000 : 1000); !total && !truncated && performance.now() < Math.min(until, 8000);) {
       await quiet(0, 150, until - performance.now());
       scan();
     }
     const notes = [];
-    if (truncated) notes.push(`… truncated at ${maxChars} chars; use get_page_text or scroll`);
-    if (botCheck()) {
+    if (truncated) notes.push(inFrame == null ? `… truncated at ${maxChars} chars; use get_page_text or scroll` : '… the frame has more controls: find searches it');
+    // (A frame's listing is its controls and messages: the notes that follow are the page's.)
+    if (inFrame == null && botCheck()) {
       notes.push('(This looks like a bot-check / CAPTCHA page. Waiting rarely clears it: tell the user the site is blocking automated access, or call request_user with kind "captcha" so they can solve it.)');
     }
-    if (document.querySelector('input[type=password]')) {
+    if (inFrame == null && document.querySelector('input[type=password]')) {
       notes.push('(This page asks for a password. Only use credentials the user gave you; otherwise call request_user with kind "login" so the user signs in.)');
     }
     // A long page is listed near the screen. Say whether something was left out: read_page lists more only then (a virtualized list has no
     // more in the page than it shows), and promising it otherwise sends the agent to read the same listing again.
-    if (near && document.documentElement.scrollHeight > innerHeight * 1.5) {
+    if (inFrame == null && near && document.documentElement.scrollHeight > innerHeight * 1.5) {
       const pct = Math.min(100, Math.round(100 * (scrollY + innerHeight) / document.documentElement.scrollHeight));
       notes.push(total > controls || truncated ? `(showing elements near the viewport, ${pct}% of page scrolled; read_page lists everything)`
         : `(${after && mode === 'full' ? 'every visible control is listed above; ' : ''}${pct}% of the page scrolled)`);
@@ -559,7 +579,7 @@
     // The page's text, a line at a time, leaving out lines that only say what the listing says (control names, messages). Only for a page with
     // few controls (all of them, not those in the listing) and little text: null when the page has more, so that no reply says it compared it.
     let lines = null;
-    if (after && total < FEW) {
+    if (after && inFrame == null && total < FEW) {
       // All of the body's text, not pageText()'s guess at the main part: that guess flips when a dialog opens outside it. Its innerText leaves
       // out the text of open shadow roots and of frames of the same origin, which is on screen as well: theirs is added.
       const body = [document.body?.innerText || '', ...inner.map(deepText)].join('\n');
@@ -622,10 +642,11 @@
 
   // "27", "ref27" and "[ref_27]" (as the listing writes it) are ref_27: a model that reads the listing sloppily should not have to read the page again for it.
   function el(ref) {
-    const n = /^\W*(?:ref_?)?(\d+)\W*$/i.exec(String(ref).trim())?.[1];
-    if (!n) throw new Error(`${JSON.stringify(ref)} is not a ref: refs look like ref_27, from read_page`);
-    const e = byRef.get('ref_' + n)?.deref();
-    if (!e || !e.isConnected) throw new Error(`ref_${n} is stale or not found. Re-read the page.`);
+    const m = /^\W*(?:ref_?)?(?:(f\d+)_)?(\d+)\W*$/i.exec(String(ref).trim());
+    if (!m) throw new Error(`${JSON.stringify(ref)} is not a ref: refs look like ref_27, from read_page`);
+    const key = `ref_${m[1] ? m[1].toLowerCase() + '_' : ''}${m[2]}`;
+    const e = byRef.get(key)?.deref();
+    if (!e || !e.isConnected) throw new Error(`${key} is stale or not found. Re-read the page.`);
     return e;
   }
 
@@ -662,6 +683,35 @@
     const [now] = same;
     if (same.length === 1 && seenIn.get(now)?.[0] > (seenIn.get(id)?.[1] ?? Infinity) && byRef.get(now)?.deref()?.closest(GROUPS) === e.closest(GROUPS)) return ` Now listed with that name: ${listed.get(now)}.`;
     return same.length ? ` Other controls with that name: ${same.slice(0, 4).join(', ')} (they may be in other rows).` : '';
+  }
+
+  // The frames of other sites that are worth reading (wide), by the ref of their iframe: find looks in them when the page has no words of what it is asked for.
+  function wideFrames() {
+    const refs = [];
+    for (const f of document.querySelectorAll('iframe')) {
+      let doc = null;
+      try { doc = f.contentDocument; } catch { /* another site's */ }
+      if (!doc && visible(f) && wide(f, frameOffset(f))) refs.push(refFor(f));
+    }
+    return refs;
+  }
+  // For the service worker, which finds the frame of a page that it can read in the iframe that holds it: the size of that element's content box (a frame's window is as big), and the
+  // names it goes by.
+  function frameInfo(ref) {
+    const f = el(ref);
+    return { cw: f.clientWidth, ch: f.clientHeight, name: f.getAttribute('name') || '', src: f.src || '', title: f.title };
+  }
+  // Where the content of an iframe is in the top viewport, for what is clicked in it: and with `pt`, a point of that content (in its own coordinates), what is on top of the frame
+  // there if it is not the frame (a layer over it: the click would land on that). The frame is scrolled into view first if the point would be off the screen.
+  function frameBox(ref, pt) {
+    const f = el(ref);
+    if (!visible(f)) return { gone: true };
+    const where = () => { const b = f.getBoundingClientRect(); return { x: b.left + f.clientLeft, y: b.top + f.clientTop }; };
+    let box = where();
+    if (pt && (box.x + pt[0] < 0 || box.y + pt[1] < 0 || box.x + pt[0] > innerWidth || box.y + pt[1] > innerHeight)) { f.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' }); box = where(); }
+    let covered = '';
+    if (pt) { const at = { x: box.x + pt[0], y: box.y + pt[1] }, t = under(at.x, at.y); if (t && t !== f) covered = coverName(t, at); }
+    return { ...box, covered, frame: { title: clip(f.title), name: clip(f.getAttribute('name') || ''), src: String(f.getAttribute('src') || '').slice(0, 300) } };
   }
 
   function locate(ref, look) {
@@ -751,7 +801,8 @@
     let inner = 0;
     for (let e = f; e; e = e.parentElement) inner += e.scrollTop + e.scrollLeft;
     const text = typeof f?.value === 'string' ? f.value.length : f?.isContentEditable ? f.innerText.length : 0;
-    const v = { x: scrollX, y: scrollY, focus: f ? focusIds.get(f) : 0, inner, text, sel: [f?.selectionStart ?? 0, f?.selectionEnd ?? 0] };
+    const v = { x: scrollX, y: scrollY, focus: f ? focusIds.get(f) : 0, inner, text, sel: [f?.selectionStart ?? 0, f?.selectionEnd ?? 0], frame: 0 };
+    if (f?.tagName === 'IFRAME') { try { v.frame = f.contentDocument ? 0 : 1; } catch { v.frame = 1; } }       // (the focus is in a frame of another site: the keys go there)
     if (look) v.seen = looked(null, true);                    // (what a key reaches, said with the answer, as locate does for a click)
     return v;
   };
@@ -786,6 +837,7 @@
         return `${r}${n ? ' ' + JSON.stringify(n) : ''} [${refFor(p)}]`;
       }
     }
+    if (e.tagName === 'IFRAME') return `iframe${e.title ? ' ' + JSON.stringify(clip(e.title, 60)) : ''} [${refFor(e)}]`;       // (of another site: its page is not ours to read here)
     const page = e === document.documentElement || e === document.body, t = page ? '' : clip(e.innerText, 40);
     return `<${e.tagName.toLowerCase()}>${t ? ' ' + JSON.stringify(t) : ''}`;
   }
@@ -864,8 +916,9 @@
     return false;
   };
 
-  function find(query, floor) {
+  function find(query, floor, inFrame) {
     seed(floor);
+    if (inFrame != null && !tag) tag = `f${inFrame}_`;
     const said = String(query ?? ''), q = fold(said), words = q.split(' ').filter(Boolean), asked = JSON.stringify(clip(said, 60));
     if (!words.length) throw new Error('find needs words to look for, e.g. {query: "Add to cart"}');
     const frames = { blind: false }, rows = new Map(), close = [], strong = words.filter(w => w.length >= 3);
@@ -1765,5 +1818,5 @@
   // and each lookup by coordinates is given the first number to use, from a range of its own (a number below the counter changes nothing).
   // `floors` says so: a script without it is seeded once by the service worker that injects it.
   const seed = n => { if (n > nextRef) nextRef = n; };
-  window.__sc = { readPage, find, expects, glance, watch: watchSeen, landed, locate, setValue, choices, locked, view, pageText, overlay, seed, markFileInput, unmark, scrollAt, hit, hitSeen, aim, seek, settled, floors: true };
+  window.__sc = { readPage, find, expects, glance, watch: watchSeen, landed, locate, setValue, choices, locked, view, pageText, overlay, seed, markFileInput, unmark, scrollAt, hit, hitSeen, aim, seek, settled, frameInfo, frameBox, wideFrames, floors: true };
 })();

@@ -115,7 +115,7 @@ export function orDialog(tabId, p) {
 }
 
 chrome.debugger.onDetach.addListener(src => { attached.delete(src.tabId); held.delete(src.tabId); forget(src.tabId); });
-chrome.tabs.onRemoved.addListener(id => { lit.delete(id); held.delete(id); watching.delete(id); unseen.delete(id); attached.delete(id); forget(id); lastPos.delete(id); spaceOf.get(id)?.listed.delete(id); spaceOf.delete(id); notes.delete(id); opened.delete(id); drove.delete(id); told.delete(id); unmoved.delete(id); });
+chrome.tabs.onRemoved.addListener(id => { lit.delete(id); held.delete(id); watching.delete(id); unseen.delete(id); attached.delete(id); forget(id); lastPos.delete(id); spaceOf.get(id)?.listed.delete(id); spaceOf.delete(id); notes.delete(id); opened.delete(id); drove.delete(id); told.delete(id); unmoved.delete(id); framesOf.delete(id); });
 // Notes for the next tool result in a tab (dialogs handled, popups opened, ...).
 export const notes = new Map();   // tabId -> string[]
 export function note(tabId, msg) { (notes.get(tabId) || notes.set(tabId, []).get(tabId)).push(msg); }
@@ -154,7 +154,7 @@ chrome.debugger.onEvent.addListener((src, method, params) => {
   if (method === 'Input.dragIntercepted') st.drag?.(params.data);
   if (method === 'Page.fileChooserOpened') st.chooser?.(params);
   if (method === 'Page.frameStartedLoading' && params.frameId === st.mainFrame) {
-    st.loading = true; held.delete(src.tabId);
+    st.loading = true; held.delete(src.tabId); framesOf.delete(src.tabId);       // (the frames of the page it leaves are gone with it)
     spaceOf.get(src.tabId)?.listed.delete(src.tabId);              // the refs of the page it leaves are gone with it: they are not "from" this tab any more
   }
   if (method === 'Page.frameStoppedLoading' && params.frameId === st.mainFrame) {
@@ -227,11 +227,19 @@ async function working(tabId, ref) {
   else if (disabled) note(tabId, `The control is still disabled after ${PENDING / 1000} s: it may be disabled on purpose, or the page may still be working (wait, then read_page).`);
 }
 
-// Run a function from content.js in the tab's isolated world, injecting it first if needed.
-export async function call(tabId, path, args = []) {
+// A ref that carries a frame (ref_f4_27: a control of a frame of another site, which the listing gave out under the frame's iframe line) is run in that frame: the page script there is
+// the one that has the element. The tools that take a ref have it as their first argument.
+const FRAME_REF = /^\W*ref_?f(\d+)_(\d+)\W*$/i;
+const BY_REF = new Set(['locate', 'setValue', 'choices', 'locked', 'aim', 'watch', 'markFileInput']);
+export const frameOf = ref => Number(FRAME_REF.exec(typeof ref === 'string' ? ref : '')?.[1]) || 0;
+
+// Run a function from content.js in the tab's isolated world, injecting it first if needed. frameId: in that frame of the tab (0, the page itself, unless the first argument of a tool
+// that takes a ref is a ref of a frame).
+export async function call(tabId, path, args = [], frameId = BY_REF.has(path) ? frameOf(args[0]) : 0) {
+  const scope = frameId ? { tabId, frameIds: [frameId] } : { tabId };
   const run = async () => {
     const got = await orDialog(tabId, inTime(chrome.scripting.executeScript({
-      target: { tabId },
+      target: scope,
       func: async (path, args) => {
         if (!window.__sc) return { missing: true };
         const [a, b] = path.split('.');
@@ -248,18 +256,20 @@ export async function call(tabId, path, args = []) {
     }
     return got[0]?.result;
   };
-  let r = await run();
+  // (A frame that is gone says so in its own words: the ref is stale.)
+  const inFrame = p => frameId ? p.catch(e => { throw /frame|No tab/i.test(e.message) && !/Cannot access|extensions gallery/i.test(e.message) ? new Error(`${FRAME_REF.test(args[0]) ? args[0].replace(/^\W*|\W*$/g, '') : 'the ref'} is stale or not found: its frame is gone. Re-read the page.`) : e; }) : p;
+  let r = await inFrame(run());
   if (r?.missing) {
-    await inTime(chrome.scripting.executeScript({ target: { tabId }, files: ['content.js'] }));
+    await inFrame(inTime(chrome.scripting.executeScript({ target: scope, files: ['content.js'] })));
     // A script from before the ranges (the files on disk are older than this worker) takes no number with a read: it is seeded once, here, from
     // a range of its own, so that it does not number every new page from 1 (a ref of the page before would name another element), nor
     // another tab injected in the same turn alike (a stale ref of one would name an element of the other).
-    const [probe] = await inTime(chrome.scripting.executeScript({ target: { tabId }, func: () => !!window.__sc?.floors }));
+    const [probe] = await inTime(chrome.scripting.executeScript({ target: scope, func: () => !!window.__sc?.floors }));
     if (probe?.result === false) {
       const own = take(tabId, RANGE);
-      await inTime(chrome.scripting.executeScript({ target: { tabId }, func: n => window.__sc?.seed?.(n), args: [own?.floor ?? 1] }));
+      await inTime(chrome.scripting.executeScript({ target: scope, func: n => window.__sc?.seed?.(n), args: [own?.floor ?? 1] }));
     }
-    r = await run();
+    r = await inFrame(run());
   }
   if (!r) throw new Error('page did not respond (navigating, or a page extensions cannot access)');
   if (!r.ok) throw new Error(r.error);
@@ -317,8 +327,8 @@ export function keepUp(session) {
 }
 
 // Tabs whose last key press left the page where it was scrolled and the focus where it was. The service worker says that nothing changed if its listing agrees (see withPage).
-const unmoved = new Set();
-export const stayed = tabId => unmoved.delete(tabId);
+const unmoved = new Map();      // tabId -> { frame }: whether the focus is in a frame of another site (see view in content.js)
+export const stayed = tabId => { const v = unmoved.get(tabId); unmoved.delete(tabId); return v; };
 
 const told = new Map();       // tabId -> the "title — address" line the agent was last given for the tab
 async function pageInfo(tabId) {
@@ -348,10 +358,138 @@ async function point(tabId, [x, y], look = true, seen = false) {
 const coveredSays = (loc, did) => `Not ${did}: ${loc.desc} is covered by ${loc.covered}. Answer or close that first.`;
 
 // want: the point comes with what a click there reaches (see point).
-async function target(tabId, args, look = true, want = false) {
-  if (args.ref) { const loc = await call(tabId, 'locate', [args.ref, want]); if (loc.seen !== undefined) loc.seenAt = Date.now(); return loc; }
+async function target(tabId, args, look = true, want = false, s) {
+  if (args.ref) { const loc = await where(tabId, s, args.ref, want); if (loc.seen !== undefined) loc.seenAt = Date.now(); return loc; }
   if (args.coordinate) return point(tabId, args.coordinate, look, want);
   throw new Error('need ref or coordinate');       // (usage() says so first, with the action's name)
+}
+
+// ---------- frames of other sites ----------
+// A frame of another site that the listing named as worth reading (content.js, wide) is read by the page script that is in it, and its controls are listed under its iframe line, with
+// refs that carry the frame (ref_f4_27). The frame's number is what Chrome gives it for as long as its iframe is in the page. Which iframe holds it is found by the size of its window
+// (a frame's window is as big as its iframe's content) and the names it goes by; one that cannot be told from another is not read. A frame of another site is a site: the user is
+// asked about it as about a page (s.allow), and what is done in it goes through the check before an action as any click does.
+const framesOf = new Map();        // tabId -> Map(frame number -> { iframe: the ref of its iframe in the page, href })
+const WORTH = /^([+~-]?) *iframe .*?\[(ref_\d+)\] \(cross-origin; its controls follow\)/gm;
+const FRAMES_MAX = 3;              // frames read for one listing
+const FRAME_CHARS = 6000;          // what the listing of one may take
+const NEW_OR_CHANGED = 'Page now: only what is new (+), changed (~) or gone (-) since you last saw this page (earlier refs still valid):';
+function probeFrame() { return { href: location.href, w: innerWidth, h: innerHeight, name: window.name }; }       // (run in each frame of the tab: self-contained)
+
+// The address a frame has now: it may have gone on to another site since it was read, and the user's answer was about the site it was then.
+async function hrefOf(tabId, id) {
+  const [r] = await inTime(chrome.scripting.executeScript({ target: { tabId, frameIds: [id] }, func: () => location.href }));
+  return r?.result ?? '';
+}
+async function frameFor(tabId, s, iframe) {
+  const mine = framesOf.get(tabId) ?? framesOf.set(tabId, new Map()).get(tabId);
+  let have = [...mine].find(([, f]) => f.iframe === iframe);
+  if (have) have[1].href = await hrefOf(tabId, have[0]);
+  else {
+    const want = await call(tabId, 'frameInfo', [iframe]);
+    const probed = await inTime(chrome.scripting.executeScript({ target: { tabId, allFrames: true }, func: probeFrame }));
+    const near = probed.filter(f => f.frameId !== 0 && f.result && Math.abs(f.result.w - want.cw) <= 2 && Math.abs(f.result.h - want.ch) <= 2);
+    const by = (list, ok) => list.length > 1 && list.filter(ok).length === 1 ? list.filter(ok) : list;
+    const pick = by(by(near, f => !!want.name && f.result.name === want.name), f => !!want.src && f.result.href === want.src);
+    if (pick.length !== 1) throw new Error(pick.length ? 'it cannot be told from another frame' : 'its page could not be found');
+    have = [pick[0].frameId, { iframe, href: pick[0].result.href }];
+    mine.set(...have);
+  }
+  await s.allow?.(have[1].href);                                      // (the user's answer, as for a page: a refusal ends the read of this frame)
+  return { id: have[0], ...have[1] };
+}
+
+// The listing of the frames that the page's listing named, put where they were named: under the iframe line, or in the delta of what changed. mode: the page's own.
+async function withFrames(tabId, s, a, mode, r) {
+  const delta = r?.delta !== undefined, text = delta ? r.delta : r;
+  if (typeof text !== 'string') return r;
+  const unchanged = !delta && /^Unchanged since your last read_page/.test(text);
+  // The frames the listing names (not one that it says is gone), and, when it says only what changed, those that were read before: what changed in them is not in its lines.
+  const named = [...text.matchAll(WORTH)], gone = new Set(named.filter(m => m[1] === '-').map(m => m[2]));
+  const told = new Set(named.filter(m => m[1] !== '-').map(m => m[2]));
+  const before = delta || unchanged ? [...(framesOf.get(tabId)?.values() ?? [])].map(f => f.iframe).filter(i => !told.has(i) && !gone.has(i)) : [];
+  const refs = [...told, ...before].slice(0, FRAMES_MAX);
+  if (!refs.length) return r;
+  let out = text;
+  for (const iframe of refs) {
+    let lines = [], why = '';
+    try {
+      const f = await frameFor(tabId, s, iframe);
+      lines = await readFrame(tabId, f, a, delta ? 'delta' : unchanged ? 'read' : 'full');
+    } catch (e) {
+      if (e instanceof DialogOpen || /^Waiting for the user/.test(e.message)) throw e;       // (the page asks a question, or the user has not answered: the call ends there, as a page's would)
+      const dead = /is stale or not found|gone/i.test(e.message);
+      if (dead) for (const [id, f] of framesOf.get(tabId) ?? []) if (f.iframe === iframe) framesOf.get(tabId).delete(id);
+      if (!told.has(iframe)) continue;                                      // (one that was read before and is not named now: nothing to say of it)
+      why = /^The user did not allow/.test(e.message) ? 'the user has not allowed that site' : dead ? 'it is gone' : /Cannot access|extensions gallery|blocked/i.test(e.message) ? 'extensions cannot read it' : e.message.length < 60 ? e.message : 'it could not be read';
+    }
+    out = putFrame(out, iframe, lines, why, delta);
+  }
+  return delta ? { delta: out } : out;
+}
+// find in each frame of another site that is worth reading (the first with a match answers): its matches, said to be in that frame.
+async function inFrames(tabId, s, query) {
+  for (const iframe of (await call(tabId, 'wideFrames', [])).slice(0, FRAMES_MAX)) {
+    const f = await frameFor(tabId, s, iframe).catch(e => { if (/^Waiting for the user/.test(e.message)) throw e; return null; });
+    if (!f) continue;
+    const range = take(tabId, RANGE);
+    const found = await call(tabId, 'find', [query, range?.floor, f.id], f.id).catch(() => null);
+    if (found) listed(tabId, found, range);
+    if (found && /^(\d+ match(?:es)? for|\d+ of \d+ matches for)/.test(found)) return `In the frame of another site ${iframe}:\n${found}`;
+  }
+  return null;
+}
+async function readFrame(tabId, f, a, mode) {
+  const range = take(tabId, RANGE);
+  const r = await call(tabId, 'readPage', [a.filter || 'interactive', FRAME_CHARS, Date.now() - (drove.get(tabId) || 0), mode, Date.now() + PAGE_DEADLINE, false, range?.floor, f.id], f.id);
+  const text = r.delta ?? r;
+  listed(tabId, text, range);
+  const own = l => /[[(]ref_f\d+_\d+[\])]/.test(l);
+  if (mode === 'delta') return r.delta !== undefined ? text.split('\n').filter(l => /^[+~-] /.test(l)) : text.split('\n').filter(own).map(l => `+ ${l}`);       // (a frame seen the first time lists all: all new)
+  return /^Unchanged since your last read_page/.test(text) ? [] : text.split('\n').filter(l => l.trim());
+}
+function putFrame(text, iframe, lines, why, delta) {
+  const all = text.split('\n'), i = all.findIndex(l => l.includes(`[${iframe}] (cross-origin; its controls follow)`));
+  if (why) {
+    if (i >= 0) all[i] = all[i].replace('(cross-origin; its controls follow)', `(cross-origin, not readable: ${why}; use a screenshot and coordinates)`);
+    return all.join('\n');
+  }
+  if (!lines.length) return text;
+  if (i >= 0) all.splice(i + 1, 0, ...lines); else all.push(...lines);          // (not in this delta: told before; what changed in the frame comes at its end)
+  const out = all.join('\n');
+  return delta ? out.replace(/^Page now: no new or changed[^\n]*/, NEW_OR_CHANGED) : out;
+}
+
+// Where a ref is, in the top viewport, scrolled to: the page script that has the element says (a frame's in its own coordinates, and then inTop makes them the page's).
+async function where(tabId, s, ref, look) {
+  const fid = frameOf(ref);
+  if (!fid) return call(tabId, 'locate', [ref, look]);
+  const f = framesOf.get(tabId)?.get(fid);
+  if (!f) throw new Error(`${ref.replace(/^\W*|\W*$/g, '')} is stale or not found. Re-read the page.`);
+  f.href = await hrefOf(tabId, fid).catch(() => { throw new Error(`${ref.replace(/^\W*|\W*$/g, '')} is stale or not found: its frame is gone. Re-read the page.`); });
+  await s?.allow?.(f.href);
+  const loc = await inTop(tabId, ref, await call(tabId, 'locate', [ref, look]));
+  loc.frameRef = ref;                                  // (the check before a click looks at this ref again, after the user's answer, as it first did)
+  return loc;
+}
+// A place in a frame of another site (its own coordinates) as it is in the top viewport: where its iframe is, added; what is over the iframe there, if it is not the iframe, as `covered`
+// (the click would land on that); and the frame's own page for the check before an action (a payment frame asks whatever its buttons say), as the iframe line says it.
+async function inTop(tabId, ref, loc) {
+  const f = framesOf.get(tabId)?.get(frameOf(ref)), key = String(ref).replace(/^\W*|\W*$/g, '');
+  const box = f && await call(tabId, 'frameBox', [f.iframe, [loc.x, loc.y]]).catch(() => ({ gone: true }));
+  if (!box || box.gone) throw new Error(`${key} is stale or not found: its frame is gone. Re-read the page.`);
+  loc.x += box.x; loc.y += box.y;
+  if (loc.rect) { loc.rect.x += box.x; loc.rect.y += box.y; }
+  if (box.covered && !loc.covered) loc.covered = box.covered;
+  f.frame = box.frame;
+  if (loc.seen && !loc.seen.error) loc.seen = { ...loc.seen, frame: box.frame };
+  return loc;
+}
+// What an input reaches, as the page script says (aim in content.js): for a control of a frame of another site, with the frame's own page added.
+export async function aimIn(tabId, ref, at, withNear) {
+  const v = await call(tabId, 'aim', [ref ?? null, at ?? null, !!withNear]);
+  const f = frameOf(ref) && framesOf.get(tabId)?.get(frameOf(ref));
+  return f?.frame && v && !v.error ? { ...v, frame: f.frame } : v;
 }
 
 // A read or a lookup by coordinates gives out refs. Each takes a range of numbers of its own before it asks the page, so that two of them
@@ -370,7 +508,7 @@ function take(tabId, size) {
 // up to the page's own text. A name, a value or a line of the page can say "[ref_N]" as well: that is the page's words, not a number it was
 // given, and a page that prints [ref_99999999999999999999] would carry the counter of every tab of the session off with it. The name is
 // skipped as the JSON string it is, so what it says cannot pass for the ref after it; nothing at or above 1e9 is a number it gave out.
-const GIVEN = /^(?:[+~-] )? *[a-z]+(?: "(?:[^"\\]|\\.)*")? [[(]ref_(\d+)[\])]/;
+const GIVEN = /^(?:[+~-] )? *[a-z]+(?: "(?:[^"\\]|\\.)*")? [[(]ref_(?:f\d+_)?(\d+)[\])]/;
 function given(text) {
   const refs = [];
   for (const line of text.split('\n')) {
@@ -396,7 +534,7 @@ function listed(tabId, text, range) {
 export async function foreign(s, tabId, a, linked) {
   const sp = space(s);
   for (const r of [a.ref, a.start_ref]) {
-    const n = Number(/^\W*(?:ref_?)?(\d+)\W*$/i.exec(String(r ?? '').trim())?.[1]);
+    const n = Number(/^\W*(?:ref_?)?(?:f\d+_)?(\d+)\W*$/i.exec(String(r ?? '').trim())?.[1]);
     if (!n) continue;
     if (sp.listed.get(tabId)?.has(n)) {
       // Given in this tab and in another (a page from before the ranges numbers its own tab): without tabId it could be either.
@@ -430,7 +568,7 @@ const gate = (s, tabId, step) => s.gate(tabId, step);
 
 async function click(tabId, loc, s, { button = 'left', clickCount = 1 } = {}) {
   await moveTo(tabId, loc);
-  await gate(s, tabId, { act: 'click', at: [loc.x, loc.y], clicks: clickCount, button, ...(loc.seen !== undefined ? { seen: [loc.seen], seenAt: loc.seenAt } : {}) });
+  await gate(s, tabId, { act: 'click', at: [loc.x, loc.y], clicks: clickCount, button, ...(loc.frameRef ? { frameRef: loc.frameRef } : {}), ...(loc.seen !== undefined ? { seen: [loc.seen], seenAt: loc.seenAt } : {}) });
   for (let i = 1; i <= clickCount; i++) {
     await cdp(tabId, 'Input.dispatchMouseEvent', { type: 'mousePressed', x: loc.x, y: loc.y, button, clickCount: i });
     await cdp(tabId, 'Input.dispatchMouseEvent', { type: 'mouseReleased', x: loc.x, y: loc.y, button, clickCount: i });
@@ -752,7 +890,7 @@ const shortly = (t, n = 80) => t.length > n ? t.slice(0, n - 1) + '…' : t;
 async function pick(tabId, a, loc, s) {
   const want = String(a.value), q = JSON.stringify(shortly(want));
   if (!want.trim()) throw new Error(`${loc.desc} is a dropdown: form_input needs the text of the option to choose, and the value is empty`);
-  const look = () => call(tabId, 'choices', [a.ref, want, Date.now() - (drove.get(tabId) || 0)]);
+  const look = async () => { const c = await call(tabId, 'choices', [a.ref, want, Date.now() - (drove.get(tabId) || 0)]); if (c.hit && frameOf(a.ref)) await inTop(tabId, a.ref, c.hit); return c; };
   const url = async () => (await chrome.tabs.get(tabId)).url, urlBefore = await url();
   let c = await look();
   const was = c.value, opened = !c.open;
@@ -791,7 +929,7 @@ async function pick(tabId, a, loc, s) {
 async function shut(tabId, a, look, s) {
   for (let i = 0; i < 2; i++) {
     try {
-      await click(tabId, await call(tabId, 'locate', [a.ref]), s);                        // (where it is now: the page may have scrolled to the option)
+      await click(tabId, await where(tabId, s, a.ref), s);                        // (where it is now: the page may have scrolled to the option)
       await settle(tabId);
       if (!(await look()).open) return false;
     } catch { return false; }                                                          // (the page has gone on, and the list with it)
@@ -802,7 +940,7 @@ async function shut(tabId, a, look, s) {
 // One field of form_input: where it is, what the page says when it is set (a dropdown the page draws is picked with clicks). With more to do after it (the next field, the next
 // action of a batch), text typed into a box that offers a list is not a choice made: that is a failure, so that they are not done on it.
 async function setField(tabId, a, s, more = false, looked = false) {
-  const loc = await call(tabId, 'locate', [a.ref, 'ref']), seenAt = Date.now();                 // (with what the ref is, for the check before it is set)
+  const loc = await where(tabId, s, a.ref, 'ref'), seenAt = Date.now();                 // (with what the ref is, for the check before it is set)
   await begin(tabId, s, `Setting ${loc.desc}`);
   await moveTo(tabId, loc);
   if (!looked) await gate(s, tabId, { act: 'set', ref: a.ref, ...(loc.seen !== undefined ? { seen: [loc.seen], seenAt } : {}) });       // (looked: the fields of a list were all looked at before the first was set)
@@ -848,9 +986,10 @@ export const tools = {
     // that follows an action (it adds the page's text) and the next ref number of the session go after it, so an older content.js ignores
     // them (and answers with the whole listing, which is read as one).
     const range = take(tabId, RANGE);
-    const r = await call(tabId, 'readPage', [a.filter || 'interactive', 40000, Date.now() - (drove.get(tabId) || 0), mode, Date.now() + PAGE_DEADLINE, !!a.now, range?.floor]);
+    let r = await call(tabId, 'readPage', [a.filter || 'interactive', 40000, Date.now() - (drove.get(tabId) || 0), mode, Date.now() + PAGE_DEADLINE, !!a.now, range?.floor]);
+    listed(tabId, r.delta ?? r, range);
+    r = await withFrames(tabId, s, a, mode, r);                // (a frame of another site that the page's listing names: its controls, under its line)
     const tree = r.delta ?? r;
-    listed(tabId, tree, range);
     const was = told.get(tabId), info = await pageInfo(tabId);
     if (r.delta) {                      // a delta lists controls only: say when the title or address is not what the agent was last given
       if (info === was) return tree;
@@ -876,6 +1015,11 @@ export const tools = {
       throw /not a function/.test(e.message) ? new Error('find needs this page reloaded: it was open before the extension was updated') : e;
     });
     listed(tabId, found, range);
+    // What the page has no words of may be in a frame of another site that is worth reading (a consent wall): looked for there, and said so.
+    if (/^(Nothing on the page matches|No control or heading has)/.test(found)) {
+      const hits = await inFrames(tabId, s, query).catch(() => null);
+      if (hits) return hits;
+    }
     return found;
   },
 
@@ -901,10 +1045,10 @@ export const tools = {
   // Put local files into a file input (the ref may be the input, its label, or a wrapper around it).
   async file_upload(tabId, a, s) {
     await attach(tabId);
-    const loc = await call(tabId, 'locate', [a.ref]);
+    const loc = await where(tabId, s, a.ref);
     await begin(tabId, s, `Attaching ${a.paths.length} file(s)`);
     await moveTo(tabId, loc);
-    const token = await call(tabId, 'markFileInput', [a.ref]).catch(() => null);
+    const token = frameOf(a.ref) ? null : await call(tabId, 'markFileInput', [a.ref]).catch(() => null);       // (an input in a frame of another site cannot be reached by selector from here: its button is clicked, below)
     if (token) {
       try {
         const { root } = await cdp(tabId, 'DOM.getDocument', { depth: 0 });
@@ -940,7 +1084,7 @@ export const tools = {
     let out = '';
     switch (act) {
       case 'left_click': case 'double_click': case 'triple_click': case 'right_click': {
-        const loc = await target(tabId, a, true, true);
+        const loc = await target(tabId, a, true, true, s);
         if (loc.covered) throw new Error(coveredSays(loc, 'clicked'));
         await begin(tabId, s, `Clicking ${loc.desc}`);
         const urlBefore = (await chrome.tabs.get(tabId)).url;
@@ -953,8 +1097,8 @@ export const tools = {
         break;
       }
       case 'left_click_drag': {
-        const from = a.start_ref ? await target(tabId, { ref: a.start_ref }, true, true) : await point(tabId, a.start_coordinate, true, true);
-        const to = await target(tabId, a, true, true);
+        const from = a.start_ref ? await target(tabId, { ref: a.start_ref }, true, true, s) : await point(tabId, a.start_coordinate, true, true);
+        const to = await target(tabId, a, true, true, s);
         await begin(tabId, s, `Dragging ${from.desc} to ${to.desc}`);
         const kind = await drag(tabId, from, to, s);
         await settle(tabId);
@@ -962,7 +1106,7 @@ export const tools = {
         break;
       }
       case 'hover': {
-        const loc = await target(tabId, a);
+        const loc = await target(tabId, a, true, false, s);
         await begin(tabId, s, `Hovering ${loc.desc}`);
         await moveTo(tabId, loc, true);
         out = `Hovering ${loc.desc}.`;
@@ -977,7 +1121,7 @@ export const tools = {
           break;
         }
         if (a.ref || a.coordinate) {
-          const loc = await target(tabId, a, true, true);
+          const loc = await target(tabId, a, true, true, s);
           if (loc.covered) throw new Error(`${coveredSays(loc, 'typed')} (form_input sets it without a click.)`);
           await begin(tabId, s, `Typing into ${loc.desc}`);
           await click(tabId, loc, s);
@@ -989,7 +1133,7 @@ export const tools = {
         await typeText(tabId, typed, s, watched?.seen !== undefined ? { seen: [watched.seen], seenAt } : undefined);
         // Text that went nowhere is not "Typed 1 chars.": a reply that reads as success sent a model back to read the page and try again. Text that went in and is not in the box
         // (a widget took it) says what the box shows: a model that types it again, or sets it with form_input, has it twice.
-        const said = await withTimeout(call(tabId, 'landed', [typed]).catch(() => null), 1500) || {};
+        const said = await withTimeout(call(tabId, 'landed', [typed], frameOf(a.ref)).catch(() => null), 1500) || {};
         if (said.lost) throw new Error(`Typed ${typed.length} chars, but ${said.lost}`);
         out = `Typed ${typed.length} chars${said.note ? `; ${said.note}` : ''}.`;
         break;
@@ -1028,13 +1172,13 @@ export const tools = {
         }
         await settle(tabId);
         const now = was && await view();
-        if (now && JSON.stringify(now) === JSON.stringify(was)) unmoved.add(tabId);
+        if (now && JSON.stringify(now) === JSON.stringify(was)) unmoved.set(tabId, { frame: !!now.frame });
         out = `Pressed ${keys}. Page: ${await pageInfo(tabId)}`;
         break;
       }
       case 'scroll': {
         const dir = a.scroll_direction || 'down';
-        const loc = (a.ref || a.coordinate) ? await target(tabId, a, false) : { ...(lastPos.get(tabId) || { x: 400, y: 300 }) };
+        const loc = (a.ref || a.coordinate) ? await target(tabId, a, false, false, s) : { ...(lastPos.get(tabId) || { x: 400, y: 300 }) };
         if (a.to_text) {
           await begin(tabId, s, `Scrolling to ${JSON.stringify(a.to_text)}`);
           out = await scrollToText(tabId, String(a.to_text), loc, dir === 'up');

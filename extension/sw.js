@@ -1,6 +1,6 @@
 // Service worker: sessions, tab ownership, and the two ways in —
 // the native bridge (external harnesses via MCP/CLI) and the side panel (built-in agent).
-import { tools, notes, note, call, ov, pageOpener, busy, keepUp, lights, pillTab, ACTIONS, actionOf, urlOf, usage, bind, foreign, dialogOf, dialogLine, answers, release, drawing, stayed, DialogOpen, expectOf, expectProblem, beforehand, verify, verdict, EXPECT_MS } from './tools.js';
+import { tools, notes, note, call, aimIn, ov, pageOpener, busy, keepUp, lights, pillTab, ACTIONS, actionOf, urlOf, usage, bind, foreign, dialogOf, dialogLine, answers, release, drawing, stayed, DialogOpen, expectOf, expectProblem, beforehand, verify, verdict, EXPECT_MS } from './tools.js';
 import { downloadSays, downloadUrl, nameOf, related } from './downloads.js';
 import { sensitiveUrl } from './sensitive.js';
 import { riskyAction } from './risky.js';
@@ -25,7 +25,8 @@ function session(id, label) {
       tabsTold: new Set(),                                          // the tabs whose id the agent has been told (see mention)
       downloads: new Set(), acting: new Map(), catching: null,      // see "downloads"
       onActivity: pushStatus,     // tools.js calls it when `activity` changes
-      gate: (tabId, step) => gate(s, tabId, step) };   // and this before each input (see "asking before an action")
+      gate: (tabId, step) => gate(s, tabId, step),     // and this before each input (see "asking before an action")
+      allow: url => checkSite(s, url) };               // and this before a frame of another site is read or acted in: the user is asked about it as about a page
     sessions.set(id, s);
   }
   return s;
@@ -407,7 +408,7 @@ const FRESH_MS = 300;      // a look that came with the call that found the cont
 const couldNot = why => `The extension could not look at what this would reach (${why}), so it was not done. If the page is busy, wait a moment and try again; if it keeps failing, ask the user to do this step.`;
 // What the page says an input reaches. A ref that is gone is the one thing that may go unanswered: the action says so itself. Any other failure (the page is busy, the look throws) refuses.
 async function lookAt(tabId, ref, at, withNear) {
-  const got = await Promise.race([call(tabId, 'aim', [ref ?? null, at ?? null, !!withNear]).then(v => ({ v }), e => ({ e })), sleep(AIM_MS)]);
+  const got = await Promise.race([aimIn(tabId, ref, at, withNear).then(v => ({ v }), e => ({ e })), sleep(AIM_MS)]);
   const e = got?.e;
   if (e instanceof DialogOpen) throw e;                                          // (the page asks a question: that is what this call ends with)
   if (e && /^fn is not a function/.test(e.message)) throw new Error('the check before an action needs this page reloaded: it was open before the extension was updated');
@@ -477,7 +478,7 @@ async function gate(s, tabId, step) {
   // The look that came with the call that found the control (a locate, a hit, a view) is the first look, if it is fresh: the check costs no round trip of its own, and the page is asked
   // only for a look after an answer, or when the call brought none.
   const given = Array.isArray(step.seen) && Date.now() - step.seenAt < FRESH_MS ? step.seen : [];
-  const ref = act === 'set' ? step.ref : null;
+  const ref = act === 'set' ? step.ref : step.frameRef ?? null;       // (a click on a control of a frame of another site is looked at by its ref, there, each time)
   const near = act === 'key';                                                    // (an Enter in a box to type in asks for the buttons round it)
   const first = (i, at) => given[i] === undefined ? lookAt(tabId, ref, at, near) : given[i]?.error ? Promise.reject(new Error(couldNot(given[i].error))) : given[i];
   let points = act === 'drag' ? [[step.from, 'drag from'], [step.to, 'drag onto']] : [[step.at ?? null, '']];
@@ -875,9 +876,10 @@ async function withPage(s, tool, args, r) {
 const NOTHING_NEW = /^Page now: no new or changed /m;
 function unchanged(tool, args, tab, listing) {
   if (tool !== 'computer' || args.action !== 'key') return '';
-  const still = stayed(tab) && NOTHING_NEW.test(listing);
+  const stayed1 = stayed(tab), still = !!stayed1 && NOTHING_NEW.test(listing);
   const shortcut = /(^|\s)(ctrl|control|cmd|meta|alt)\+/i.test(String(args.text ?? args.value ?? args.key ?? ''));
-  const said = [still && 'The page did not scroll and its focus did not move.', shortcut && 'Keys go to the page, not to the browser: reload, find, zoom and new tab do nothing here.'].filter(Boolean);
+  // (The focus in a frame of another site: its keys go there, and this page cannot tell what they did.)
+  const said = [still && (stayed1.frame ? 'The page did not scroll. The focus is in a frame of another site: keys go there, and this page cannot say what they did (read_page lists the frame\'s controls).' : 'The page did not scroll and its focus did not move.'), shortcut && 'Keys go to the page, not to the browser: reload, find, zoom and new tab do nothing here.'].filter(Boolean);
   return said.length ? `\n${said.join(' ')}` : '';
 }
 

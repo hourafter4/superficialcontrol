@@ -8,10 +8,10 @@ export const actionOf = v => {
   const k = String(v ?? '').trim().toLowerCase().replace(/[\s-]+/g, '_');
   return k === 'click' ? 'left_click' : k;
 };
-// "27", 27, "ref27" and "[ref_27]" are ref_27; anything else is left for the extension to refuse.
+// "27", 27, "ref27" and "[ref_27]" are ref_27 (and "[ref_f4_27]" is ref_f4_27, a control of a frame); anything else is left for the extension to refuse.
 export const refOf = v => {
-  const n = /^\W*(?:ref_?)?(\d+)\W*$/i.exec(String(v).trim())?.[1];
-  return n ? `ref_${n}` : v;
+  const m = /^\W*(?:ref_?)?(?:(f\d+)_)?(\d+)\W*$/i.exec(String(v).trim());
+  return m ? `ref_${m[1] ? `${m[1].toLowerCase()}_` : ''}${m[2]}` : v;
 };
 
 // A url that arrives wrapped in JSON, as weak models write it ('{"url":"https://x"}', '"https://x"'), is the address inside; any other is left as it is.

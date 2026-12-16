@@ -36,7 +36,7 @@ Claude in Chrome feels fast and smooth because of how it's built, not only becau
 - **The awkward parts of the web, handled:**
   - an alert is accepted and reported; a confirm or prompt is held for the agent to answer (Enter accepts, Escape cancels), so it decides with the page's question in front of it;
   - links that open a new tab join the agent's session and tab group, without switching you away from your tab;
-  - same-origin iframes are read and clicked like the main page;
+  - same-origin iframes are read and clicked like the main page; a big iframe of another site (a consent wall, an embedded form) is read too: its controls are listed under its `iframe` line with refs of their own (`ref_f4_27`) that click, type and form_input take, and the user is asked about its site as about a page;
   - shadow DOM is read;
   - file uploads and HTML5 drag-and-drop work;
   - custom-styled checkboxes are found and named from their row's text.
@@ -180,7 +180,7 @@ The names follow Claude's published browser toolset, so prompts and skills writt
 | Tool | What it does |
 |---|---|
 | `navigate` | Open a URL, or `back` / `forward`. Returns the elements near the viewport, and the page's text when it has few controls. Optional `task` and `model` tell you who is driving. |
-| `read_page` | Every control, heading and (with `filter: "all"`) structure, one per line with a `ref_N` handle, plus alerts, status messages and field errors. Flags password pages and cross-origin iframes. |
+| `read_page` | Every control, heading and (with `filter: "all"`) structure, one per line with a `ref_N` handle, plus alerts, status messages and field errors. Flags password pages; lists the controls of a big iframe of another site under its line, and flags the small ones (ads, players) with their position. |
 | `get_page_text` | The page's visible text. |
 | `find` | Look for controls, headings or text by their words (`query: "add to cart"`, `"button next"`), without reading the whole page: up to 20 matches in `read_page`'s format with refs, each with its row or section. Says so when nothing matches or several do. |
 | `computer` | `left_click`, `double_click`, `triple_click`, `right_click`, `hover`, `left_click_drag`, `type`, `key`, `scroll` (also `to_text`: scroll until that text is on screen), `wait`, `screenshot`. Target by `ref` or `coordinate`; a click by coordinate says what it hit. After a click, key or scroll you get only what is new or changed; a click on a button that submits a form and disables itself while the page works waits (3 s at most) for what follows, and a key press says whether the page scrolled or moved its focus (and that browser shortcuts such as ctrl+r do not reach the browser). A click goes where the element takes it (not under a word the page draws over its middle), and when something else is on top of all of it (a consent wall in a frame of another site, a calendar over a button) it is not made: the reply says `Not clicked: ... is covered by ...`. `type` fails, saying so, when the text did not go in (a field nothing can reach, a page that puts its own value back, no field with the focus). |
@@ -289,7 +289,7 @@ Superficial lets software act in your signed-in browser. Treat it accordingly.
   - `file_upload` can attach any local file the agent names.
   - Only point it at sites and tasks you'd trust the agent with.
 - **Chrome's password prompts suppress dialogs.** While Chrome shows "Save password?" or a data-breach warning, it silently blocks `alert()` and `confirm()` in that tab, and the agent isn't told.
-- **Cross-origin iframes** are flagged with their position but not read. Use a screenshot and coordinates.
+- **Iframes of other sites** are read only when they are big (300 x 300 or more on the screen) and are not an ad, a player, a map or a check; the others are flagged with their position, and a screenshot and coordinates are all there is. Of the ones that are read, at most three at a time, and only their controls and messages.
 - **Chrome shows a "started debugging this browser" bar** on an agent's tab as soon as the agent reads or acts on it, even a tab in the background. That's how `chrome.debugger` works, and it can't be hidden.
 - **A background tab an agent is working on sees itself as focused and visible.** That's how it gets drawn: lazy images load and slides finish moving. It lasts for the length of the call and two seconds after, so a page that reacts to being looked at (a chat that marks messages read, a video that pauses when hidden) may react then.
 - **The side panel stores model keys in the browser profile** (`chrome.storage.local`). Moving them into the bridge and the OS keychain is planned.
@@ -300,7 +300,7 @@ Superficial lets software act in your signed-in browser. Treat it accordingly.
 - **A bridge without Node.js.** `npx superficial-control setup` already needs no clone; a single native binary would need no Node.js either.
 - **More permission controls.** An egress guard, and gating for `file_upload`.
 - **Published scorecards.** Speed and success per harness and model, and how often each model gets hijacked by prompt injection.
-- **Later:** cross-origin iframe reading, Firefox support, and an end-to-end-encrypted relay for remote agents.
+- **Later:** Firefox support, and an end-to-end-encrypted relay for remote agents.
 
 ## Development
 
