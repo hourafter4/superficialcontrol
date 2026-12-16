@@ -244,7 +244,8 @@ async function requestUser(s, tabId, args) {
   if (!a.result) {
     a.expectUntil = Date.now() + 30000;                  // told to call again: an answer in the gap before it does is heard (its next call has it)
     return `Still waiting for the user ("${a.why}"; asked ${ago()} ago${present() ? '' : ', they were notified and have not come to the tab yet'}). `
-      + "Call request_user again to keep waiting: you are told when to stop. Don't act in this tab meanwhile.";
+      + "Call request_user again now. Don't end your turn or ask the user in your reply: they were told in the browser, and pressing Done there reaches you only "
+      + "while you wait. This says when to stop. Don't act in this tab meanwhile.";
   }
   asks.delete(tabId);
   chrome.notifications?.clear(`ask-${tabId}`);

@@ -123,11 +123,27 @@ const TOOLS = {
   },
 };
 
+// A user handed a tab is told by a notification and may take minutes. Told "still waiting" every 50 s, a model tends to give up after a few calls and end its
+// turn, and then nothing wakes it when the user presses Done. Where the harness lets one call run that long (Claude Code: no tool timeout), the wait stays in
+// this call: its "still waiting" answers are taken here, with a progress note to the client between them, until the extension says something else (the user
+// answered or declined, or the wait set in settings is over). Other harnesses time calls out at about 60 s (Codex), so they get each answer.
+const LONG_CALLS = /^claude-code$/i;
+async function call(name, args, extra) {
+  let content = await browser().call(name, args);
+  if (name !== 'request_user' || args.user_done || !LONG_CALLS.test(server.server.getClientVersion()?.name ?? '')) return content;
+  const token = extra?._meta?.progressToken;
+  for (let n = 1; /^Still waiting for the user/.test(content[0]?.text ?? '') && !extra?.signal?.aborted; n++) {
+    if (token !== undefined) await extra.sendNotification({ method: 'notifications/progress', params: { progressToken: token, progress: n, message: 'Waiting for the user' } }).catch(() => {});
+    content = await browser().call(name, args);
+  }
+  return content;
+}
+
 // A key a tool does not have is refused, not dropped: an `expect` that was never checked is worse than one that was refused.
 for (const [name, def] of Object.entries(TOOLS)) {
-  server.registerTool(name, { ...def, inputSchema: z.strictObject(def.inputSchema) }, async args => {
+  server.registerTool(name, { ...def, inputSchema: z.strictObject(def.inputSchema) }, async (args, extra) => {
     try {
-      const content = await browser().call(name, await prepare(browser(), name, args));
+      const content = await call(name, await prepare(browser(), name, args), extra);
       return { content: rulesSaid ? content : withRules(content) };
     } catch (e) {
       log(`mcp ${name} error: ${e.message}`);

@@ -82,3 +82,24 @@ test('tabs_close needs no tabId and says so, and the model argument has no model
   const none = await client.callTool({ name: 'tabs_close', arguments: {} });
   assert.equal(none.content[0].text, 'No tabs to close: this session has none open.');
 });
+
+// Told "still waiting" every 50 s, a model gives up after a few calls; Claude Code lets one call run long, so there the wait stays in the call, with progress
+// notes between, until the user answers. Others (here, mcp-test) get each "still waiting".
+test('request_user keeps waiting inside one call for Claude Code, with progress notes, and returns once the user is done; other clients get "still waiting"', async () => {
+  const cc = new Client({ name: 'claude-code', version: '0' });
+  await cc.connect(new StdioClientTransport({ command: process.execPath, args: ['bridge/mcp.js'], env: { ...process.env, SC_HOME } }));
+  try {
+    await cc.callTool({ name: 'navigate', arguments: { url: `${base}/login.html?long` } });
+    let notes = 0;
+    const waiting = cc.callTool({ name: 'request_user', arguments: { reason: 'Sign in', timeout_s: 1 } }, undefined, { onprogress: () => { notes++; }, timeout: 60000 });
+    await new Promise(r => setTimeout(r, 3500));                      // three of the extension's 1 s waits go by inside the one call
+    assert.ok(notes >= 2, `progress notes while it waits: ${notes}`);
+    const done = await cc.callTool({ name: 'request_user', arguments: { user_done: true } });
+    assert.match(done.content[0].text, /The user is done \("Sign in"\)/);
+    assert.match((await waiting).content[0].text, /The user is done \("Sign in"\)/, 'the waiting call returns with the answer, not "still waiting"');
+  } finally { await cc.close(); }
+  await client.callTool({ name: 'navigate', arguments: { url: `${base}/login.html?short` } });
+  const r = await client.callTool({ name: 'request_user', arguments: { reason: 'Sign in', timeout_s: 1 } });
+  assert.match(r.content[0].text, /^Still waiting for the user[\s\S]*Call request_user again now\. Don't end your turn/);
+  await client.callTool({ name: 'request_user', arguments: { user_done: true } });
+});
