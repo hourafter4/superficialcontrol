@@ -1,0 +1,11 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Covered by a wall</title>
+<style>body{font:16px system-ui;margin:20px}iframe{position:fixed;inset:0;width:100%;height:100%;border:0;z-index:1000}</style></head>
+<body><h1>Technology</h1>
+<!-- As theguardian.com for a visitor from the EU: a consent wall in a frame of another site (localhost, not 127.0.0.1) over the whole window. -->
+<nav><a id="biz" href="/item.html?i=Business" onclick="document.title = 'Business clicked'">Business</a> <a href="/item.html?i=Economics">Economics</a></nav>
+<p><button id="plain" onclick="document.title = 'plain clicked'">Plain button</button></p>
+<iframe id="sp_message_iframe_1533641" title="SP Consent Message" aria-label="SP Consent Message"></iframe>
+<script>
+document.querySelector('iframe').src = `http://localhost:${location.port}/consent-frame.html`;
+addEventListener('message', e => { document.title = 'frame says ' + e.data; if (e.data === 'consent: accepted') document.querySelector('iframe').remove(); });
+</script></body></html>

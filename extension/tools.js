@@ -344,6 +344,9 @@ async function point(tabId, [x, y], look = true, seen = false) {
   return { x, y, desc: `(${x}, ${y})${on ? ` on ${on}` : ''}`, ...(saw !== undefined ? { seen: saw, seenAt: Date.now() } : {}) };
 }
 
+// A control that something else is on top of, at every point of it (the page says so: loc.covered, from content.js): a click would land on that, not on the control, so none is made.
+const coveredSays = (loc, did) => `Not ${did}: ${loc.desc} is covered by ${loc.covered}. Answer or close that first.`;
+
 // want: the point comes with what a click there reaches (see point).
 async function target(tabId, args, look = true, want = false) {
   if (args.ref) { const loc = await call(tabId, 'locate', [args.ref, want]); if (loc.seen !== undefined) loc.seenAt = Date.now(); return loc; }
@@ -938,6 +941,7 @@ export const tools = {
     switch (act) {
       case 'left_click': case 'double_click': case 'triple_click': case 'right_click': {
         const loc = await target(tabId, a, true, true);
+        if (loc.covered) throw new Error(coveredSays(loc, 'clicked'));
         await begin(tabId, s, `Clicking ${loc.desc}`);
         const urlBefore = (await chrome.tabs.get(tabId)).url;
         await click(tabId, loc, s, { button: act === 'right_click' ? 'right' : 'left',
@@ -945,7 +949,7 @@ export const tools = {
         await settle(tabId);
         if (a.ref && loc.off === false && loc.submits) await working(tabId, a.ref);
         const t = await chrome.tabs.get(tabId);
-        out = `Clicked ${loc.desc}.` + (t.url !== urlBefore ? ` Page changed: ${await pageInfo(tabId)}` : '');
+        out = `Clicked ${loc.desc}${loc.over ? ` (the click went to ${loc.over}, which is on top of it)` : ''}.` + (t.url !== urlBefore ? ` Page changed: ${await pageInfo(tabId)}` : '');
         break;
       }
       case 'left_click_drag': {
@@ -974,6 +978,7 @@ export const tools = {
         }
         if (a.ref || a.coordinate) {
           const loc = await target(tabId, a, true, true);
+          if (loc.covered) throw new Error(`${coveredSays(loc, 'typed')} (form_input sets it without a click.)`);
           await begin(tabId, s, `Typing into ${loc.desc}`);
           await click(tabId, loc, s);
           if (a.clear) await pressKey(tabId, 'ctrl+a');

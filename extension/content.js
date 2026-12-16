@@ -668,7 +668,8 @@
     const e = el(ref);
     if (!visible(e)) throw new Error(`${refOf.get(e)} is hidden now (the page no longer shows it).${replacement(e)} Re-read the page.`);
     const loc = place(e);
-    if (look) loc.seen = look === 'ref' ? looked(null, false, ref) : looked([loc.x, loc.y]);       // what a click there reaches (a field that is set: what the ref is), said with the answer: the check costs no round trip of its own
+    if (look === 'ref') loc.seen = looked(null, false, ref);       // what a field that is set is
+    else if (look && !loc.covered) loc.seen = looked([loc.x, loc.y]);       // what a click there reaches, said with the answer: the check costs no round trip of its own (a click that is not made has none)
     return loc;
   }
   // Where an element is in the top viewport (scrolled into view if it is not), and what to call it.
@@ -686,7 +687,8 @@
     b = { left: b.x, top: b.y, width: b.w, height: b.h };
     const r = role(e);
     return { x: at.x, y: at.y, off: disabled(e), submits: !!e.form && (e.type === 'submit' || e.type === 'image'),
-      rect: { x: b.left, y: b.top, w: b.width, h: b.height }, desc: `${r || e.tagName.toLowerCase()} ${JSON.stringify(name(e, r))}` };
+      rect: { x: b.left, y: b.top, w: b.width, h: b.height }, desc: `${r || e.tagName.toLowerCase()} ${JSON.stringify(name(e, r))}`,
+      ...(at.covered ? { covered: at.covered } : {}), ...(at.over ? { over: at.over } : {}) };
   }
   // Where to click e: the middle of its largest line box (one box for most elements; a link that wraps has a box for each of its lines, and the middle of the box around them
   // is on the text beside it), or, when something else is on top of that, the point of its boxes nearest the middle where e, what is in it, or (for a control) its label is on
@@ -709,7 +711,32 @@
       const at = grid.sort((p, q) => Math.hypot(p.x - mid.x, p.y - mid.y) - Math.hypot(q.x - mid.x, q.y - mid.y)).find(takes);
       if (at) return out(at);
     }
-    return out(middle(boxes[0]));
+    // No point of it takes a click: something is on top of all of it. The middle again, where the click goes as a user's would, and what is there is said (see coverOf).
+    const at = out(middle(boxes[0]));
+    return { ...at, ...coverOf(e, at) };
+  }
+  // What is on top of e at `at` (top viewport), when no point of e takes a click: { covered } for what is not e's, and the click is not made (a consent wall in a frame of
+  // another site, a calendar over a button: a click there lands on that, and a date or a choice is made that nobody asked for); { over } for what the page means as e (the
+  // styled box beside a native checkbox it hides, a layer in the small box e is wrapped in): the click goes there and does what it does, and the reply says where it went.
+  // A frame is never e's own: the page behind it is out of reach.
+  const OWN_BOX = 24;       // a wrapper with more elements than this is a part of the page's layout, not the box of one control
+  function coverOf(e, at) {
+    const t = under(at.x, at.y);
+    if (!t || e.contains(t) || t.contains(e)) return {};
+    const what = coverName(t, at), box = e.parentElement, frame = t.tagName === 'IFRAME' || t.tagName === 'FRAME';
+    const own = !frame && (OPACITY_OK(e) || (!!box && box !== document.body && box !== document.documentElement && box.contains(t) && box.getElementsByTagName('*').length <= OWN_BOX));
+    return own ? { over: what } : { covered: what };
+  }
+  // What a click at `at` would reach, as the listing would call it: a frame by its title and id, a control or heading by its role and name (with its ref, which is good to use), else its
+  // tag and its first class or its text (a layer over the page has no words: "<div.fc-dialog-overlay>").
+  function coverName(t, at) {
+    if (t.tagName === 'IFRAME' || t.tagName === 'FRAME') {
+      const label = clip(t.title || t.getAttribute('name') || '', 40), id = clip(t.id, 30);
+      return `iframe${label ? ' ' + JSON.stringify(label) : ''}${id ? ` (${id})` : ''}`;
+    }
+    const said = hit(at.x, at.y);
+    if (said?.startsWith('<') && !clip(t.innerText, 40)) { const c = t.classList[0]; return `<${t.tagName.toLowerCase()}${c ? '.' + c : ''}>`; }
+    return said || `<${t.tagName.toLowerCase()}>`;
   }
   const disabled = e => e.matches(':disabled') || e.getAttribute('aria-disabled') === 'true';
   // Is the control the agent clicked disabled now? A page that has taken a click as the start of work (a search, a submit) disables its button until the work is done.

@@ -1,0 +1,20 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Covered by a popup</title>
+<style>body{font:16px system-ui;margin:20px}.field{position:relative;display:inline-block}
+#cal{position:absolute;left:0;top:20px;background:#fff;border:1px solid #888;padding:6px;display:none;grid-template-columns:repeat(7,30px);z-index:5}
+#cal div{width:30px;height:30px;text-align:center;line-height:30px;cursor:pointer}
+.row{margin-top:4px;height:40px}
+/* a styled box beside a native checkbox that the page hides, in the same small wrapper, and one that is its label */
+.chk{position:relative;display:inline-block;width:20px;height:20px}.chk input{position:absolute;inset:0;opacity:0;margin:0}.chk .box{position:absolute;inset:0;border:2px solid #555;background:#fff}
+.chk .box.on{background:#2a2}</style></head>
+<body><h1>History</h1>
+<!-- As en.wikipedia.org's revision history: the calendar of a date box opens over the button below it. -->
+<div class="field"><label for="to">To date</label> <input id="to" aria-label="To date" value="2020-06-30" onfocus="cal.style.display='grid'" onkeydown="if (event.key === 'Escape') cal.style.display = 'none'">
+  <div id="cal"></div></div>
+<input type="hidden" id="date-range-to" value="2020-06-30">
+<div class="row"><button id="show" onclick="document.title = 'submitted ' + document.getElementById('date-range-to').value">Show revisions</button></div>
+<p><span class="chk"><input type="checkbox" id="remember" aria-label="Remember me"><span class="box" id="box"></span></span> Remember me</p>
+<script>
+for (let d = 1; d <= 28; d++) { const c = document.createElement('div'); c.textContent = d; c.onclick = () => { document.getElementById('date-range-to').value = '2020-06-' + String(d).padStart(2, '0'); document.getElementById('cal').style.display = 'none'; document.title = 'day ' + d; }; cal.appendChild(c); }
+// the box is what a user clicks: it toggles the hidden checkbox
+box.onclick = () => { remember.checked = !remember.checked; box.classList.toggle('on', remember.checked); document.title = 'remember ' + remember.checked; };
+</script></body></html>
