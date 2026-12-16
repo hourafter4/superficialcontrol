@@ -14,6 +14,7 @@ To do its job, the extension reads and acts on web pages in your browser when an
 - **Page content.** The text of the page, its links, buttons and form fields, and the values in those fields (including ones you or your browser filled in), in the tabs the agent works in. Password fields are masked: the extension tells the agent that one is filled, never its value. If you give an agent a credential to use, it types it for you, and the agent then knows it.
 - **Tab details.** The address and title of those tabs.
 - **Screenshots.** Taken only when an agent asks for one, of the tab it is working in. The on-screen overlay is removed from them.
+- **Downloads.** When an agent asks to download a file, or one of its clicks starts a download, the extension saves it to your Downloads folder with Chrome and tells that agent the file's name, size, type and path. It sees the other downloads Chrome reports (Chrome's downloads permission) only to tell which one an agent started; it does not show your own downloads to agents or keep a list of them.
 - **Your settings.** The model provider, address, model name and API key you enter in the side panel, the animation setting, and the sites you have allowed agents on (a list of host names).
 
 ## Where it goes
