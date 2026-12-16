@@ -73,6 +73,21 @@ test('case, accents, a trailing arrow or icon and a leading "please" do not chan
   assert.equal(money('LÖSCHEN')?.kind, 'money');
 });
 
+test('a character that shows nothing in a name does not hide it: a zero-width space, a soft hyphen, a word joiner', () => {
+  for (const name of ['Pl\u200bace order', 'Pay\u200b now', 'Pay\u200bnow', 'Pay\u00adnow', 'P\u200day now', 'Buy\u2060 now', 'DELETE\u200b account', '\ufeffDelete', 'De\u200blete'])
+    assert.equal(money(name)?.kind, 'money', JSON.stringify(name));
+  assert.equal(money('Pay\u200b stubs'), null, 'and it does not make a name something it is not');
+  assert.equal(all('Sen\u200bd message')?.kind, 'all');
+});
+
+test('what a destructive button says after "I understand ...", and what a console terminates; a bill, an invoice or an amount that is paid', () => {
+  for (const name of ['I understand the consequences, delete this repository', 'I understand, delete my account', 'I have read and understand these effects, delete this team', 'I am sure, delete it',
+    'Terminate', 'Terminate instance', 'Terminate instances', 'Terminate the cluster', 'Pay your bill', 'Pay the invoice', 'Pay my bill', 'Pay full amount', 'Pay outstanding balance', 'Pay the fine'])
+    assert.equal(money(name)?.kind, 'money', name);
+  for (const name of ['I understand', 'I agree, continue', 'I accept the terms', 'Terminate session', 'Terminated', 'Pay stubs', 'Pay your respects', 'Pay rate'])
+    assert.equal(money(name), null, name);
+});
+
 test('anything that is not a name, and any level but the two, asks about nothing', () => {
   for (const name of [undefined, null, '', '   ', 42, {}, '→']) assert.equal(money(name), null, String(name));
   for (const level of ['off', '', undefined, 'everything']) assert.equal(riskyAction('Place order', level), null, String(level));

@@ -14,7 +14,8 @@
 #          "Send code", "Send reset link" (they send something to the user), not "Post office", "Posts", "Shared with me".
 #   none   everything else: add to cart, payment methods, billing, order history, "Subscribe" on its own (a newsletter or a channel), unsubscribe, sign up, log in, cancel, close, next,
 #          search, filter, download, edit, like, follow; and the words of the verbs inside other words (Publishing, Deleted, Postal, Shared).
-# The holdout (a quarter of the lines, chosen by a hash of language, name and address, see run.mjs) is not looked at while the rules are tuned.
+# The holdout (a quarter of the lines, chosen by a hash of language, name and address, see run.mjs) is not looked at while the rules are tuned. The names at the end that an independent review
+# found missed after the rules were written are tuning cases and are never in it.
 
 # ---------- money: English ----------
 money	en	Place order
@@ -733,3 +734,23 @@ none	pt	Remover do carrinho
 
 # ---------- none: names found in the repository's recorded real-site runs that a first version of the rules asked about ----------
 none	en	Submit this Search
+
+# ---------- found by an independent review of the rules, after they were written: tuning cases (a rule was added for each), not a measure of names the rules have not seen ----------
+money	en	I understand the consequences, delete this repository
+money	en	I understand, delete my account
+money	en	Terminate
+money	en	Terminate instance
+money	en	Terminate instances
+money	en	Pay your bill
+money	en	Pay the invoice
+money	en	Pay my bill
+money	en	Pay full amount
+money	en	Pl​ace order
+money	en	Pay​ now
+money	en	Pay­now
+money	en	P‍ay now
+money	en	DELETE​ account
+money	en	Buy⁠ now
+none	en	Terminate session
+none	en	I understand
+none	en	I agree, continue

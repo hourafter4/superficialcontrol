@@ -8,14 +8,20 @@ import fs from 'node:fs';
 import { riskyAction } from '../../../extension/risky.js';
 
 const file = new URL('./names.tsv', import.meta.url);
-const rows = fs.readFileSync(file, 'utf8').split('\n').filter(l => l && !l.startsWith('#')).map(l => {
+// Names that were added after the rules had been written, because a review found them missed ("found by an independent review", at the end of names.tsv), are tuning cases: a rule
+// was added for each, so they are not in the holdout, whatever their hash says.
+let reviewed = false;
+const rows = [];
+for (const l of fs.readFileSync(file, 'utf8').split('\n')) {
+  if (l.startsWith('# ---------- found by an independent review')) reviewed = true;
+  if (!l || l.startsWith('#')) continue;
   const [label, lang, name, url] = l.split('\t');
-  return { label, lang, name, url };
-});
+  rows.push({ label, lang, name, url, reviewed });
+}
 for (const r of rows) if (!['money', 'all', 'none'].includes(r.label) || !r.lang || !r.name) throw new Error(`bad line: ${JSON.stringify(r)}`);
 
 const fnv = s => { let h = 0x811c9dc5; for (const b of Buffer.from(s)) { h ^= b; h = Math.imul(h, 0x01000193) >>> 0; } return h; };
-const isHoldout = r => fnv(`${r.lang}|${r.name}|${r.url ?? ''}`) % 4 === 0;
+const isHoldout = r => !r.reviewed && fnv(`${r.lang}|${r.name}|${r.url ?? ''}`) % 4 === 0;
 
 const args = new Set(process.argv.slice(2));
 const part = args.has('--all') ? 'all' : args.has('--holdout') ? 'holdout' : 'tuning';

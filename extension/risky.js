@@ -45,7 +45,7 @@ const RULES = [
   phrase('money', 'order', String.raw`^submit (?:(?:your|the|my) )?(?:order|payment|offer|bid|trade)${END}.*$`),
   phrase('money', 'order', String.raw`^commit to buy${END}.*$`),
   rule('money', 'order', 'order', ['now', 'today', 'it', 'this']),
-  rule('money', 'pay', 'pay', ['now', 'here', 'online', 'securely', 'in full', 'balance', 'bill', 'invoice', 'fees?', 'deposit', 'total', 'with', 'by', 'via', 'using', 'and', 'for', 'to']),
+  rule('money', 'pay', 'pay', ['now', 'here', 'online', 'securely', 'in full', String.raw`(?:(?:your|the|my|this|full|outstanding|remaining) )?(?:balance|bills?|invoices?|fees?|deposit|total|amount|fine|rent|taxes|tax|premium|tuition)`, 'with', 'by', 'via', 'using', 'and', 'for', 'to']),
   phrase('money', 'pay', String.raw`^(?:${BRANDS})$`),
   phrase('money', 'pay', String.raw`^(?:make|submit|authori[sz]e|confirm|send) (?:an? |the |my |your )?(?:payment|purchase|transfer|donation|deposit)${END}.*$`),
   rule('money', 'checkout', String.raw`(?:(?:express|secure|complete|quick|fast|guest) )?check ?out`, ['now', 'with', 'using', 'via', 'securely', 'as']),
@@ -65,6 +65,8 @@ const RULES = [
   phrase('money', 'delete', String.raw`^(?:factory reset|reset (?:all |everything))${END}.*$`),
   phrase('money', 'delete', String.raw`^(?:remove|close|deactivate|terminate|cancel) (?:(?:my|your|this|the) )?account${END}.*$`),
   phrase('money', 'delete', String.raw`^empty (?:(?:the|your) )?(?:trash|bin|recycle bin|spam(?: folder)?|deleted items)${END}.*$`),
+  phrase('money', 'delete', String.raw`^terminate$`),
+  phrase('money', 'delete', String.raw`^terminate (?:(?:the|this|selected|all|my|your) )?(?:instances?|clusters?|servers?|vms?|machines?|environments?|resources?|databases?|stacks?|subscriptions?|contracts?|services?|plans?|accounts?|projects?|workspaces?|deployments?|apps?|applications?)${END}.*$`),
   phrase('money', 'delete', String.raw`^cancel (?:(?:my|your|the|this) )?(?:subscription|membership|plan)${END}.*$`),
 
   // ---------- money: Lithuanian (read without accents) ----------
@@ -182,12 +184,11 @@ const SETTINGS_PAGE = /(?:^|[/#?=&-])(?:settings?|preferences?|account|profile|s
 function tidy(name) {
   return String(name ?? '').slice(0, 160).normalize('NFD').replace(/\p{M}/gu, '').replace(/ß/g, 'ss').replace(/[’‘`´]/g, "'").toLowerCase()
     .replace(/^[^\p{L}\p{N}$€£]+/u, '').replace(/[^\p{L}\p{N}$€£)?]+$/u, '').replace(/\s+/g, ' ').trim()
+    .replace(/^i (?:have read and )?(?:understand|agree|accept|confirm|am sure|want to)\b[^,;:.!]*[,;:.!]\s+/, '')            // "I understand the consequences, delete this repository"
     .replace(/^(?:yes|ok|okay|sure|please|click here to|click to|tap to)[,!]?\s+/, '');
 }
 
-export function riskyAction(name, level, url) {
-  if (level !== 'money' && level !== 'all') return null;
-  const t = tidy(name);
+function judge(t, level, url) {
   if (!t) return null;
   for (const r of RULES) {
     if (r.kind === 'all' && level !== 'all') continue;
@@ -198,5 +199,15 @@ export function riskyAction(name, level, url) {
     try { const u = new URL(url); where = u.pathname + u.hash; } catch { /* not an address: all of it */ }
     if (SETTINGS_PAGE.test(where)) return { kind: 'all', verb: 'save' };
   }
+  return null;
+}
+
+export function riskyAction(name, level, url) {
+  if (level !== 'money' && level !== 'all') return null;
+  const raw = String(name ?? '');
+  // A character that shows nothing (a zero-width space, a soft hyphen, a word joiner) in the middle of a word or between two: the name is read with it gone and with it as a space.
+  // (A letter that only looks like another, a Cyrillic "а" in "Pay", is not told: the page decides what its own button looks like.)
+  const forms = /\p{Cf}/u.test(raw) ? [raw.replace(/\p{Cf}/gu, ''), raw.replace(/\p{Cf}/gu, ' ')] : [raw];
+  for (const form of forms) { const hit = judge(tidy(form), level, url); if (hit) return hit; }
   return null;
 }
