@@ -927,6 +927,7 @@ test('Save with a card that was only opened closes as before; with a half-filled
   await page.fill('#apiKey', 'x');
   await page.fill('#apiKey', '');                             // typed, then taken back
   await page.click('#save');
+  await page.locator('#connectMsg').waitFor();                // Save stores the other settings first; the line comes when that is done
   assert.equal(await msg(page), 'Paste the key first.');
   assert.equal(await focused(page), 'apiKey');
   assert.equal(await page.innerText('#save'), 'Save');
