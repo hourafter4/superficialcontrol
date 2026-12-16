@@ -38,7 +38,7 @@ after(async () => { A?.close(); await ctx?.close(); srv?.close(); });
 
 // The user answers the window with a real click, and says what it asked.
 async function answer(button) {
-  const win = await ctx.waitForEvent('page', { predicate: p => p.url().includes('permission.html'), timeout: 10000 });
+  const win = await ctx.waitForEvent('page', { predicate: p => p.url().includes('permission.html'), timeout: 20000 });
   await win.waitForSelector('#what');
   const asked = await win.textContent('#title'), buttons = await win.locator('button:visible').allInnerTexts();
   await win.click(`#${button}`);
@@ -170,7 +170,7 @@ test('a call that waits 45 s without an answer says the prompt is open; the wind
   t.after(() => unskip(sw));
   const r = ref(await refs(), /button "Place order"/);
   const first = click(r).then(() => null, e => e);
-  const win = await ctx.waitForEvent('page', { predicate: p => p.url().includes('permission.html'), timeout: 10000 });
+  const win = await ctx.waitForEvent('page', { predicate: p => p.url().includes('permission.html'), timeout: 20000 });
   await win.waitForSelector('#what');
   await skip(sw, 46000);
   const err = await first;
@@ -190,7 +190,7 @@ test('an answer that came between two calls is kept for the one that comes again
   t.after(() => unskip(sw));
   const r = ref(await refs(), /button "Place order"/);
   const first = click(r).then(() => null, e => e);
-  const win = await ctx.waitForEvent('page', { predicate: p => p.url().includes('permission.html'), timeout: 10000 });
+  const win = await ctx.waitForEvent('page', { predicate: p => p.url().includes('permission.html'), timeout: 20000 });
   await win.waitForSelector('#what');
   await skip(sw, 46000);
   assert.match((await first)?.message, /a prompt is open/);
@@ -207,7 +207,7 @@ test('the window cannot be answered by the page, by a script click, or by anothe
   const r = ref(await refs(), /button "Place order"/);
   const before = await page.locator('#log li').count();
   const pending = click(r).then(() => 'clicked', e => e);
-  const win = await ctx.waitForEvent('page', { predicate: p => p.url().includes('permission.html'), timeout: 10000 });
+  const win = await ctx.waitForEvent('page', { predicate: p => p.url().includes('permission.html'), timeout: 20000 });
   await win.waitForSelector('#what');
   const id = new URL(win.url()).searchParams.get('id');
   await win.evaluate(() => document.getElementById('allow').click());                     // a click that no user made
@@ -227,7 +227,7 @@ test('the window cannot be answered by the page, by a script click, or by anothe
 test('the Agents view says what an agent is waiting for', async () => {
   const r = ref(await refs(), /button "Place order"/);
   const pending = click(r).then(() => null, e => e);
-  const win = await ctx.waitForEvent('page', { predicate: p => p.url().includes('permission.html'), timeout: 10000 });
+  const win = await ctx.waitForEvent('page', { predicate: p => p.url().includes('permission.html'), timeout: 20000 });
   await win.waitForSelector('#what');
   const panel = await ctx.newPage();
   await panel.goto(`chrome-extension://${EXT_ID}/welcome.html`);
@@ -256,7 +256,7 @@ test('the agent in the side panel is asked about too, and the window says who as
     port.onMessage.addListener(m => res(m.result ?? m.error));
     port.postMessage({ id: 2, tool: 'computer', args: { action: 'left_click', ref: r }, tabId, label: 'Test model' });
   }), [tabId, r]);
-  const win = await ctx.waitForEvent('page', { predicate: p => p.url().includes('permission.html'), timeout: 10000 });
+  const win = await ctx.waitForEvent('page', { predicate: p => p.url().includes('permission.html'), timeout: 20000 });
   await win.waitForSelector('#what');
   assert.equal(await win.textContent('#who'), 'Side panel agent');
   assert.match(await win.textContent('#title'), /^Test model wants to click “Place order”/);

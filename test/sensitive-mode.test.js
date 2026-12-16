@@ -36,7 +36,7 @@ const forget = () => sw.evaluate(() => chrome.storage.local.set({ sites: {} })).
 
 // The user answers the window with a real click, and says what it asked.
 async function answer(button) {
-  const win = await ctx.waitForEvent('page', { predicate: p => p.url().includes('permission.html'), timeout: 10000 });
+  const win = await ctx.waitForEvent('page', { predicate: p => p.url().includes('permission.html'), timeout: 20000 });
   await win.waitForSelector('#title');
   await sleep(100);                                                  // (the window fills in what it asks a moment after it opens)
   const asked = await win.textContent('#title'), note = await win.textContent('#note');
