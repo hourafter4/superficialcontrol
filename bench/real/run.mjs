@@ -9,6 +9,7 @@
 //   node bench/real/run.mjs --ref <sha> --label after-x --tasks loan,books   (--ref makes the snapshot /tmp/scb-<sha7> itself)
 //   node bench/real/run.mjs --snapshot /tmp/scb-base --preflight             oracles + self-test of every check, no model, no browser
 //   node bench/real/run.mjs --server playwright --label cmp-playwright       the same tasks and loop against another MCP server (servers.mjs) instead of the extension
+//   node bench/real/run.mjs --ref <sha> --user-settings --label default  the extension's default confirmation before risky actions stays on (its check costs what it costs a user); site access is still act
 //   node bench/real/run.mjs --suite hard --ref <sha> --label hard-sc          the harder tier (tasks-hard.mjs, results in HARD.md) instead of the ten in tasks.mjs
 //     (--ref, alias --ext-ref, freezes the whole tree at that commit: extension, bridge and launcher, so edits made in the checkout while a run goes on do not leak into it)
 //     (head-to-head in COMPARISON.md; --rotate N starts the task list at the N-th task, to spread the load when several runs go at once)
@@ -32,7 +33,7 @@ const { values: opt } = parseArgs({ options: {
   base: { type: 'string', default: 'https://opencode.ai/inference/go/openai/v1' }, 'env-file': { type: 'string', default: path.resolve('.env') },
   'max-cost': { type: 'string', default: '3' }, 'server-instructions': { type: 'boolean' }, preflight: { type: 'boolean' }, keep: { type: 'boolean' },
   out: { type: 'string' }, 'runs-dir': { type: 'string' }, md: { type: 'string' }, server: { type: 'string' }, rotate: { type: 'string', default: '0' },
-  suite: { type: 'string', default: 'real' }, 'ext-ref': { type: 'string' },
+  suite: { type: 'string', default: 'real' }, 'ext-ref': { type: 'string' }, 'user-settings': { type: 'boolean' },
 } });
 if (!['real', 'hard'].includes(opt.suite)) { console.error('--suite: real or hard'); process.exit(2); }
 const TASKS = opt.suite === 'hard' ? HARD : REAL;
@@ -68,7 +69,7 @@ process.on('SIGTERM', () => { killAll(); process.exit(143); });
 
 async function runChild(base, dir, transcript, snap) {
   fs.mkdirSync(dir, { recursive: true });
-  const job = { ...base, dir, scHome: path.join(dir, 'h'), lockDir: path.join(path.dirname(dir), 'lock'), transcript, snapshot: snap?.dir, server: opt.server };
+  const job = { ...base, dir, scHome: path.join(dir, 'h'), lockDir: path.join(path.dirname(dir), 'lock'), transcript, snapshot: snap?.dir, server: opt.server, userSettings: opt['user-settings'] };
   const c = spawn(process.execPath, [path.join(import.meta.dirname, 'agent.mjs')], { detached: true, stdio: ['ignore', 'pipe', 'pipe'],
     env: { ...process.env, TMPDIR: dir, REAL_JOB: JSON.stringify(job) } });
   groups.add(c.pid);

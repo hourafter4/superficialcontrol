@@ -99,7 +99,9 @@ try {
       return r;
     });
     // A benchmark run has nobody to answer a question: no confirmation before risky actions (a setting an older snapshot does not have, which then ignores it), act mode (launch() sets it too).
-    await sw?.evaluate(() => chrome.storage.local.set({ confirmActions: 'off', permMode: 'act' }));
+    // --user-settings keeps the confirmation at the extension's default, so a run measures what the check costs a user (its tasks click nothing risky).
+    await sw?.evaluate(user => user ? chrome.storage.local.set({ permMode: 'act' }).then(() => chrome.storage.local.remove('confirmActions'))
+      : chrome.storage.local.set({ confirmActions: 'off', permMode: 'act' }), !!job.userSettings);
     // Playwright dismisses a dialog nobody listens for; the extension holds page dialogs for the agent, so listen and do nothing.
     ctx.on('page', p => p.on('dialog', () => {}));
     for (const p of ctx.pages()) p.on('dialog', () => {});
