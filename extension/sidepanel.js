@@ -11,7 +11,7 @@ let chatSession = newSession();       // OpenCode Go wants one id per chat; New 
 
 // ---------- settings ----------
 async function loadSettings() {
-  const s = await chrome.storage.local.get([...FIELDS, 'preset', 'animate', 'permMode', 'sites']);
+  const s = await chrome.storage.local.get([...FIELDS, 'preset', 'animate', 'permMode', 'askWait', 'sites']);
   cfg = { provider: s.provider || 'openai', baseUrl: s.baseUrl || '', apiKey: s.apiKey || '', model: s.model || '', preset: s.preset || '' };
   // A model saved before the picker (or its address typed under Other) has no preset that names its provider, and agent.js decides
   // from the preset whether OpenCode Go's session header goes along. The address says which provider it is: write that back.
@@ -20,7 +20,8 @@ async function loadSettings() {
     cfg.preset = found;
     await chrome.storage.local.set({ preset: found });
   }
-  savedFields = { ...modelFields(cfg), animate: s.animate === false ? 'off' : s.animate === 'smooth' ? 'smooth' : 'fast', permMode: s.permMode === 'act' ? 'act' : 'ask' };
+  savedFields = { ...modelFields(cfg), animate: s.animate === false ? 'off' : s.animate === 'smooth' ? 'smooth' : 'fast', permMode: s.permMode === 'act' ? 'act' : 'ask',
+    askWait: ['0', '2', '5', '10', '30'].includes(String(s.askWait)) ? String(s.askWait) : '10' };
   fillFields();
   renderSites(s.sites || {});
   applyModel();
@@ -279,12 +280,12 @@ function syncProvider() {
 }
 $('provider').onchange = syncProvider;
 $('gear').onclick = () => { $('settings').hidden = !$('settings').hidden; };
-// Save keeps the rest of settings (animation, site access). The model is saved by Connect, after its check; a card that was filled in
+// Save keeps the rest of settings (animation, site access, how long an agent waits for the user). The model is saved by Connect, after its check; a card that was filled in
 // is connected first, so pressing Save never drops what was typed. If it does not connect, nothing says Saved and settings stay open on it.
 $('save').onclick = async () => {
-  const pace = $('animate').value, permMode = $('permMode').value;
-  await chrome.storage.local.set({ animate: pace === 'off' ? false : pace, permMode });
-  Object.assign(savedFields, { animate: pace, permMode });
+  const pace = $('animate').value, permMode = $('permMode').value, askWait = $('askWait').value;
+  await chrome.storage.local.set({ animate: pace === 'off' ? false : pace, permMode, askWait: +askWait });
+  Object.assign(savedFields, { animate: pace, permMode, askWait });
   if (card?.touched && !$('connectModel').hidden && !(await connect())) return;
   $('save').textContent = 'Saved';
   clearTimeout(saveTimer);                     // a second Save before the first one closes settings must not leave two timers

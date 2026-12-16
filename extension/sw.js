@@ -196,7 +196,13 @@ chrome.tabs.onUpdated.addListener((tabId, info) => {
   if (a && !a.result && info.status === 'complete') showAsk(tabId, a);
 });
 
-const NOBODY_MS = 15000;   // no input in the tab for this long after asking: assume the user is away
+const NOBODY_MS = 15000;   // "Don't wait" in settings: no input in the tab for this long after a call: assume the user is away
+// How long the agent keeps waiting for a user who has not come to the tab (settings, minutes; 0 = NOBODY_MS, then it asks in its chat).
+// The user got a notification: a few minutes is ordinary, and an agent that stopped cannot be woken when they press Done.
+const toAskWait = v => v == null || v === '' || !Number.isFinite(+v) ? 10 : Math.max(0, +v);
+let askWait = 10;
+chrome.storage.local.get('askWait').then(v => { askWait = toAskWait(v.askWait); }, () => {});
+chrome.storage.onChanged.addListener(c => { if (c.askWait) askWait = toAskWait(c.askWait.newValue); });
 
 async function requestUser(s, tabId, args) {
   let a = asks.get(tabId);
@@ -219,21 +225,24 @@ async function requestUser(s, tabId, args) {
     await showAsk(tabId, a);
   }
   // Wait in chunks: some harnesses (e.g. Codex) time out MCP calls at 60 s. The request stays open between calls.
-  // If nobody touches the tab, stop after NOBODY_MS so the agent can ask in its own chat instead of waiting.
+  // If nobody touches the tab for the wait set in settings (askWait minutes since asking; with 0, NOBODY_MS in this call), stop so the agent can ask in its own chat.
   const start = Date.now(), wait = Math.min(Math.max(1, args.timeout_s ?? 50), 50) * 1000;
   const present = () => Date.now() - a.seen < 60000;
-  while (!a.result && Date.now() - start < wait && (present() || Date.now() - start < NOBODY_MS)) {
+  const over = () => askWait > 0 ? Date.now() - a.start >= askWait * 60000 : Date.now() - start >= NOBODY_MS;
+  while (!a.result && Date.now() - start < wait && (present() || !over())) {
     await new Promise(res => { const t = setTimeout(done, 1000); function done() { clearTimeout(t); a.waiters.delete(done); res(); } a.waiters.add(done); });
   }
-  if (!a.result && !present() && Date.now() - start >= NOBODY_MS) {
+  const ago = () => { const sec = Math.round((Date.now() - a.start) / 1000); return sec < 120 ? `${sec} s` : `${Math.round(sec / 60)} min`; };
+  if (!a.result && !present() && over()) {
     a.expectUntil = 0;                                   // told to stop: an answer from here on is not heard
-    return `Nobody has come to the tab (asked ${Math.round((Date.now() - a.start) / 1000)} s ago); the user is probably away. `
+    return `Nobody has come to the tab (asked ${ago()} ago); the user is probably away. `
       + `Stop here and tell them in your reply what you need ("${a.why}"); the card stays up in the tab. `
       + 'When they say they are done, call request_user with user_done: true. Call it without that only if they are expected at the browser now.';
   }
   if (!a.result) {
     a.expectUntil = Date.now() + 30000;                  // told to call again: an answer in the gap before it does is heard (its next call has it)
-    return `Still waiting for the user ("${a.why}"). Call request_user again to keep waiting; don't act in this tab meanwhile.`;
+    return `Still waiting for the user ("${a.why}"; asked ${ago()} ago${present() ? '' : ', they were notified and have not come to the tab yet'}). `
+      + "Call request_user again to keep waiting: you are told when to stop. Don't act in this tab meanwhile.";
   }
   asks.delete(tabId);
   chrome.notifications?.clear(`ask-${tabId}`);

@@ -94,7 +94,33 @@ test('the Pause button on the page pauses the agent, Resume lets it go on', asyn
   assert.match(text(await A.call('computer', { action: 'scroll', scroll_direction: 'down' })), /Scrolled/);
 });
 
-test('nobody at the tab: request_user returns after 15 s instead of waiting, user_done closes it', async () => {
+// Settings, "When an agent needs you": minutes the agent keeps waiting for a user who has not come to the tab (10 unless changed; 0 is "Don't wait", 15 s).
+const askWaitOf = async (t, min) => {
+  await sw.evaluate(min => chrome.storage.local.set({ askWait: min }), min);
+  t.after(() => sw.evaluate(() => chrome.storage.local.remove('askWait')));
+  await new Promise(r => setTimeout(r, 150));
+};
+
+test('the agent keeps waiting for a user who was notified and has not come yet, and is told to stop after the 10 minutes set by default', async t => {
+  t.after(() => unskip(sw));
+  await A.call('navigate', { url: `${base}/login.html?later` });
+  const asking = A.call('request_user', { reason: 'Sign in later', kind: 'login', timeout_s: 50 });
+  let ended = false;
+  asking.then(() => { ended = true; }, () => { ended = true; });
+  await new Promise(r => setTimeout(r, 600));
+  await skip(sw, 16000);                                                // nobody has come for 15 s: that used to be the end
+  await new Promise(r => setTimeout(r, 2500));
+  assert.equal(ended, false, 'still waiting, 15 s on');
+  await skip(sw, 9 * 60000);                                            // 9 minutes on, past this call's 50 s: it says to call again
+  assert.match(text(await asking), /Still waiting for the user \("Sign in later"; asked 9 min ago, they were notified and have not come to the tab yet\)\. Call request_user again/);
+  await skip(sw, 10 * 60000 + 1000);                                    // past the 10 minutes
+  assert.match(text(await A.call('request_user', { reason: 'Sign in later', timeout_s: 50 })), /Nobody has come to the tab \(asked 10 min ago\)[\s\S]*user_done: true/);
+  await unskip(sw);
+  assert.match(text(await A.call('request_user', { user_done: true })), /The user is done \("Sign in later"\)\. Page now:/);
+});
+
+test('with "Do not wait" set, nobody at the tab: request_user returns after 15 s instead of waiting, user_done closes it', async t => {
+  await askWaitOf(t, 0);
   await A.call('navigate', { url: `${base}/login.html` });
   const t0 = Date.now();
   const out = text(await A.call('request_user', { reason: 'Sign in', kind: 'login', timeout_s: 50 }));
@@ -164,6 +190,7 @@ test('when the user declines the card the rest of the overlay goes after the idl
 
 test('when the agent had stopped waiting, and the user is told so on the card and closes that, the rest of the overlay goes after the idle time, not never', async t => {
   await idleOf(t, 1500);
+  await askWaitOf(t, 0);
   t.after(() => unskip(sw));
   await A.call('tabs_create', { url: `${base}/login.html?stopped` });
   const stopped = await tab('login.html?stopped');

@@ -102,6 +102,15 @@
     </select>
   </label>
   <div class="sites"><span class="sub">Always allowed</span><ul id="sites"></ul></div>
+  <label>When an agent needs you (sign-in, CAPTCHA)
+    <select id="askWait">
+      <option value="0">Don't wait: it asks in its chat after 15 s</option>
+      <option value="2">Wait up to 2 minutes</option>
+      <option value="5">Wait up to 5 minutes</option>
+      <option value="10">Wait up to 10 minutes</option>
+      <option value="30">Wait up to 30 minutes</option>
+    </select>
+  </label>
   <p class="hint">Your key stays in this browser profile and goes only to the provider you chose.</p>
   <button id="save" class="primary">Save</button>
 </section>

@@ -44,6 +44,9 @@ async function pillOf(page) {
 // An answer given when the agent is not waiting on request_user cannot reach it: the card says to tell the agent in its chat, and its next call has the answer.
 test('Done pressed after the agent was told to stop (nobody came): the card says to tell the agent, and its next call gets the answer', async t => {
   t.after(() => unskip(sw));
+  await sw.evaluate(() => chrome.storage.local.set({ askWait: 0 }));            // "Don't wait": told to stop after 15 s
+  t.after(() => sw.evaluate(() => chrome.storage.local.remove('askWait')));
+  await sleep(150);
   await A.call('navigate', { url: `${base}/login.html?late` });
   assert.match(text(await A.call('request_user', { reason: 'Sign in late', timeout_s: 1 })), /Still waiting for the user/);
   const asking = A.call('request_user', { reason: 'Sign in late', timeout_s: 50 });

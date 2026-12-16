@@ -102,7 +102,7 @@ const TOOLS = {
     },
   },
   request_user: {
-    description: 'Hand the tab to the user and wait: for signing in, 2FA, CAPTCHA, payment details, or a decision you should not make. The browser focuses the tab, notifies the user and shows a card with "Done, continue" / "I won\'t". Returns when they answer (with the page they ended on); after timeout_s (max 50) with "still waiting" while they are working in the tab; or after 15 s if nobody comes to the tab, so you can stop and ask the user in your reply. When the user tells you they are finished, call with user_done: true. Never type passwords the user did not give you.',
+    description: 'Hand the tab to the user and wait: for signing in, 2FA, CAPTCHA, payment details, or a decision you should not make. The browser focuses the tab, notifies the user and shows a card with "Done, continue" / "I won\'t". Returns when they answer (with the page they ended on); after timeout_s (max 50) with "still waiting": call it again while it says so (the user was notified and may take minutes). If nobody comes to the tab for the wait the user set (10 min unless changed), it says so, and you stop and ask the user in your reply. When the user tells you they are finished, call with user_done: true. Never type passwords the user did not give you.',
     inputSchema: { reason: z.string().optional().describe('What the user should do, e.g. "Sign in to GitHub"'), kind: z.enum(['login', 'captcha', 'confirm', 'other']).optional(), timeout_s: z.number().optional(), user_done: z.boolean().optional().describe('The user said they finished (e.g. in chat): close the request and continue'), tabId },
   },
   tabs_context: {

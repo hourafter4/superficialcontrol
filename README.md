@@ -44,7 +44,8 @@ Claude in Chrome feels fast and smooth because of how it's built, not only becau
   - the tab comes to the front, macOS shows a notification, and a card asks you to finish and press **Done, continue**;
   - the card stays up through sign-in redirects;
   - only your real clicks count, and the agent can't act in that tab until you answer;
-  - if nobody touches the tab within 15 s, the agent is told you're probably away, so it can stop and ask you in its own chat. Tell it you're done there and it picks up again (`user_done: true`).
+  - the agent keeps waiting while you get to it, up to 10 minutes by default (Settings → "When an agent needs you": 2, 5, 10 or 30 minutes, or don't wait). Press **Done, continue** and it carries on by itself;
+  - if you don't come within that time, it stops and asks you in its own chat. Tell it you're done there and it picks up again (`user_done: true`).
 - **Fewer model calls.**
   - Harnesses get `browser_batch`, which runs several actions in one call.
   - Clicks and key presses return the updated page, so the agent doesn't spend a turn re-reading it.
