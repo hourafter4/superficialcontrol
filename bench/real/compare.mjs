@@ -10,7 +10,7 @@ const sa = summarize(a.rows), sb = summarize(b.rows);
 const pct = (x, y) => (x ? `${y >= x ? '+' : ''}${Math.round(100 * (y - x) / x)}%` : '-');
 const cell = (x, y, f = v => v) => `${f(x)} -> ${f(y)} (${pct(x, y)})`;
 const k = n => `${(n / 1000).toFixed(0)}k`;
-console.log(`before: ${a.label} on ${a.snapshot.sha}; after: ${b.label} on ${b.snapshot.sha}\n`);
+console.log(`before: ${a.label} on ${a.server?.label ?? a.snapshot.sha}; after: ${b.label} on ${b.server?.label ?? b.snapshot.sha}\n`);
 console.log('| task | passed | model calls (total) | input tokens (total) | median wall s |\n|---|---|---|---|---|');
 for (const t of Object.keys(sa.perTask)) {
   const x = sa.perTask[t], y = sb.perTask[t];

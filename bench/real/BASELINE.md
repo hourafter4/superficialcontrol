@@ -9,6 +9,7 @@ node bench/real/run.mjs --snapshot /tmp/scb-base --preflight      # oracles and 
 node bench/real/report.mjs bench/results/real-<name>-<sha7>.json  # this table again
 node bench/real/trace.mjs bench/results/real-<name>-<sha7>.json cvb-it 2   # one attempt, call by call
 node bench/real/compare.mjs bench/results/real-baseline-96b6741.json bench/results/real-<name>-<sha7>.json   # before/after
+node bench/real/run.mjs --server playwright --label cmp-playwright   # the same tasks and loop against another MCP server: see COMPARISON.md
 ```
 
 Snapshot 96b6741, 2026-12-15, 3 repeats per task, cap 40 model calls, parallel 3. Headless Chromium, the extension and MCP server of the snapshot, a plain tool loop (text only: screenshots come back as a refusal).

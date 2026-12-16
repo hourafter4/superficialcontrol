@@ -30,8 +30,8 @@ export function summarize(rows) {
 export function markdown(res) {
   const s = res.summary ?? summarize(res.rows), o = s.overall;
   const out = [];
-  out.push(`## ${res.label} on ${res.snapshot.sha}, ${res.model}`, '');
-  out.push(`Snapshot ${res.snapshot.sha}, ${res.date.slice(0, 10)}, ${res.repeat} repeats per task, cap ${res.maxCalls} model calls, parallel ${res.parallel}. Headless Chromium, the extension and MCP server of the snapshot, a plain tool loop (text only: screenshots come back as a refusal).`, '');
+  out.push(`## ${res.label} on ${res.server ? res.server.label : res.snapshot.sha}, ${res.model}`, '');
+  out.push(`${res.server ? `MCP server: ${res.server.label}` : `Snapshot ${res.snapshot.sha}`}, ${res.date.slice(0, 10)}, ${res.repeat} repeats per task, cap ${res.maxCalls} model calls, parallel ${res.parallel}. Headless Chromium, ${res.server ? 'the server as published' : 'the extension and MCP server of the snapshot'}, a plain tool loop (text only: screenshots come back as a refusal).`, '');
   out.push(`**${o.passed}/${o.attempts} attempts succeeded (${Math.round(100 * o.passed / o.attempts)}%), median ${r1(o.medianCalls)} model calls and ${r1(o.medianWallS)} s per attempt (model ${r1(o.medianModelS)} s, tools ${r1(o.medianToolS)} s), ${k(o.inputTokens)} input / ${k(o.outputTokens)} output tokens in all.**`, '');
   out.push(`Totals over all attempts: ${o.modelCalls} model calls, ${o.toolCalls} tool calls, ${Math.round(o.wallS)} s of attempt time, ${o.screenshots} screenshots, ${o.repeatReads} repeat reads, ${o.toolErrors} tool errors, list cost ${o.listCostUsd} USD.`, '');
   out.push('| task | shape | passed | calls | tool calls | wall s | model s | tool s | tokens in/out | shots | reads (repeat) | tool errors |', '|---|---|---|---|---|---|---|---|---|---|---|---|');
