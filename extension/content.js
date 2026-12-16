@@ -391,6 +391,29 @@
   // more than TEXT_MAX: a claim that text was compared has to hold for all of it. SAY_CHARS: a message's length, MAX_SAY: how many.
   const TEXT_CHARS = 2000, TEXT_MAX = 30000, SAY_CHARS = 200, MAX_SAY = 10, OPTIONS = 1000;
 
+  // A bot-check is the page a site puts up to find out whether a person is there, and a listing says so, so that the agent does not wait on it. Only what such a page is
+  // made of says so, not its words: a post or an article about CAPTCHAs, a form that says "captcha", a page title that quotes one, are not one. What counts:
+  //  - the puzzle of a known provider (reCAPTCHA, hCaptcha, Arkose, DataDome) that is on the screen, on whatever page: one that waits to be asked for is not shown, and an
+  //    invisible reCAPTCHA's badge is not a puzzle;
+  //  - an element that only a challenge page has (the script and the forms of Cloudflare's, DataDome's script, PerimeterX's box);
+  //  - on a page that is only the check (nothing to fill in, little to read, or one that the server refused: 403, 429, 503): a provider's widget on the screen (Turnstile, the
+  //    checkboxes of hCaptcha and reCAPTCHA), or the words of a check at the start of the title or of one of the first lines (not inside a sentence that quotes them).
+  //    A form that has a widget in it is a form.
+  const PUZZLE = /^https?:\/\/(www\.)?(google\.com|recaptcha\.net)\/recaptcha\/(api2|enterprise)\/bframe|^https?:\/\/([\w-]+\.)*hcaptcha\.com\/.*[#&]frame=challenge|^https?:\/\/([\w-]+\.)*(arkoselabs\.com|funcaptcha\.com|captcha-delivery\.com)\//i;
+  const WIDGET = /^https?:\/\/(www\.)?(google\.com|recaptcha\.net)\/recaptcha\/(api2|enterprise)\/anchor|^https?:\/\/([\w-]+\.)*(challenges\.cloudflare\.com|hcaptcha\.com)\//i;
+  const CHECK_PARTS = 'script[src*="/cdn-cgi/challenge-platform/"][src*="/orchestrate/"],form[action*="__cf_chl_"],form[action*="/cdn-cgi/l/chk_jschl"],#cf-challenge-running,#cf-hcaptcha-container,script[src*=".captcha-delivery.com/"],#px-captcha';
+  const CHECK_WORDS = /^(just a moment|attention required|checking your browser|checking if the site connection is secure|performing security verification|verif(y|ying) (that )?you are (a )?human|(confirm|prove) you are (a )?human|human verification|are you a (robot|human))/i;
+  const FILLABLE = 'input:not([type=hidden],[type=submit],[type=button],[type=reset],[type=image],[type=checkbox],[type=radio]),textarea,select,[contenteditable=""],[contenteditable=true],[role=textbox],[role=searchbox],[role=combobox]';
+  function botCheck() {
+    const frames = [...document.querySelectorAll('iframe[src]')].filter(visible).map(f => f.src);
+    if (frames.some(src => PUZZLE.test(src)) || document.querySelector(CHECK_PARTS)) return true;
+    const body = document.body?.innerText || '';
+    const refused = [403, 429, 503].includes(performance.getEntriesByType('navigation')[0]?.responseStatus);
+    if ((body.length > 1500 && !refused) || [...document.querySelectorAll(FILLABLE)].some(visible)) return false;
+    const lines = body.split('\n').map(norm).filter(Boolean).slice(0, 6);
+    return frames.some(src => WIDGET.test(src) && !/[?&]size=invisible/.test(src)) || [norm(document.title), ...lines].some(l => CHECK_WORDS.test(l));
+  }
+
   // filter: 'interactive' (controls + headings), 'all' (+ structure), 'viewport' (interactive, on or near screen only)
   // mode: 'full' (default, and all an older service worker asks for) lists everything. 'read' does too, unless it is
   // exactly what the last whole listing said. 'delta' answers {delta} with only what is new or changed since the agent
@@ -519,8 +542,7 @@
     }
     const notes = [];
     if (truncated) notes.push(`… truncated at ${maxChars} chars; use get_page_text or scroll`);
-    const head = `${document.title} ${(document.body?.innerText || '').slice(0, 600)}`;
-    if (/just a moment|checking your browser|verify (that )?you are (a )?human|are you a robot|attention required|captcha/i.test(head)) {
+    if (botCheck()) {
       notes.push('(This looks like a bot-check / CAPTCHA page. Waiting rarely clears it: tell the user the site is blocking automated access, or call request_user with kind "captcha" so they can solve it.)');
     }
     if (document.querySelector('input[type=password]')) {
