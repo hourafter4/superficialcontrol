@@ -16,18 +16,20 @@ From the manifest's `description` field, at most 132 characters (this is 96):
 
 ## Detailed description
 
+No lists of brand names (providers, models, agent apps): the store rejected 0.3.1 on 2026-12-16 for "excessive keywords" (Yellow Argon). Say "most major AI providers" and "coding agents that support MCP" instead.
+
 ```
 Superficial lets AI agents work in the Chrome you already use, and shows you every action as it happens.
 
 Coding agents that support MCP, and plain scripts, can drive it through a free local bridge. The built-in side panel does the same with a model you bring.
 
 WHAT'S NEW IN 0.3.1
-• Connect a model in two taps: one button per provider (Claude, ChatGPT models, OpenRouter, OpenCode, DeepSeek, Gemini and more), with plain steps and a connection check. OpenRouter signs in with one button.
-• One-command setup for coding agents: npx -y superficial-control setup
+• Connect a model in a couple of taps: pick your provider, follow its short steps, and the connection is checked before it is saved.
+• One-command setup for coding agents (see below).
 • The cursor and status stay on screen while the agent thinks, so you can always see who is in control.
 • Pause any agent from a button on the page.
 • The hand-over card tells you if the agent stopped waiting, so you know to tell it to go on.
-• Better with cheaper models: dropdowns that sites draw themselves are listed and can be set by their text, unlabeled fields get names, a click that submits waits for the next page, and a new "find" tool searches the page without reading it again. In our tests on 10 real websites, DeepSeek V4.1 Flash completed 30 of 30 tasks (27 before) with about 40% fewer model calls.
+• More reliable with smaller, cheaper models: dropdowns that sites draw themselves can be read and set, unlabeled fields get names, a click that submits waits for the next page, and a new search tool finds things on the page without reading it again.
 • Shorter name in the toolbar: Superficial.
 
 WATCH IT WORK
@@ -36,10 +38,10 @@ WATCH IT WORK
 • The target highlighted, with a ripple on each click
 • A status line saying what it's doing, with a Pause button
 Each agent gets its own coloured tab group and can only touch the tabs it opened.
-The side panel is an Agents dashboard: which agent controls which tab group and tabs, its live status, and a Pause and Resume button for each one.
+The side panel is an Agents dashboard: which agent controls which tabs, its live status, and a Pause and Resume button for each one.
 
 SIGN-INS STAY WITH YOU
-When the agent reaches a login, 2FA, a CAPTCHA or a decision it shouldn't make, it hands you the tab and waits. You finish, press "Done", and it carries on. Password fields are masked: the agent is told a field is filled, never what is in it.
+When the agent reaches a login, two-factor check, CAPTCHA or a decision it shouldn't make, it hands you the tab and waits. You finish, press "Done", and it carries on. Password fields are masked: the agent is told a field is filled, never what is in it.
 
 YOU DECIDE WHICH SITES
 The first time an agent reads or acts on a site, a window asks: "Always allow on this site", "Allow for this session" or "Don't allow". Change your mind any time in the side panel settings.
@@ -49,17 +51,15 @@ FAST AND COMPACT
 • Clicks and typing arrive as real mouse and keyboard events
 • Each action answers with only what changed, so the model rarely needs to read the page again
 • Several actions per model call
-• Handles dialogs, pop-up tabs, iframes, shadow DOM, custom dropdowns, file uploads and drag and drop
+• Handles dialogs, pop-up tabs, frames, custom dropdowns, file uploads and drag and drop
 
-BRING ANY MODEL TO THE SIDE PANEL
-The Ask view is a built-in chat agent. Click the toolbar icon, open the settings and press your provider: OpenRouter, OpenCode, Claude, ChatGPT models, DeepSeek, Gemini, Groq, Mistral, xAI, a model on your own computer through Ollama, or any other OpenAI-compatible or Anthropic address. Each one shows the few steps it needs: paste a key, or sign in with OpenRouter. Connect checks the model before it saves it. Your key stays in this browser profile and is sent only to the provider you chose; Disconnect removes it.
+BRING YOUR OWN MODEL TO THE SIDE PANEL
+The Ask view is a built-in chat agent. Click the toolbar icon, open the settings and press your provider. Most major AI providers are supported, as well as a model running on your own computer and any compatible address. Each one shows the few steps it needs: paste a key, or sign in. Your key stays in this browser profile and is sent only to the provider you chose; Disconnect removes it.
 
-CONNECT AN AGENT HARNESS
-Claude Code, Codex, Claude Desktop, Cursor, OpenCode, Gemini CLI and other MCP agents reach the extension through a free local bridge. On install, a welcome page opens with the setup command and turns green when it works. One command, with Node.js 22 or later (macOS):
+CONNECT A CODING AGENT
+Coding agents that support MCP reach the extension through a free local bridge. On install, a welcome page opens with the setup command and turns green when it works. One command, with Node.js 22 or later (macOS):
   npx -y superficial-control setup
-Or, to set up from the source code on GitHub:
-  git clone https://github.com/hourafter4/superficialcontrol && cd superficialcontrol && npm install --omit=dev && npm run setup
-Setup registers the bridge with Chrome and adds the "sc" browser tools to every agent it finds. Restart the browser once. The bridge talks to the extension over Chrome native messaging and a private Unix socket. It opens no network port.
+Or set it up from the source code on GitHub (link below). Setup registers the bridge with Chrome and adds the browser tools to the agents it finds on your computer. Restart the browser once. The bridge talks to the extension over Chrome native messaging and a private local socket. It opens no network port.
 
 PRIVACY
 LYSIU runs no servers and collects nothing: no analytics, no telemetry, no account. Page content goes only to the agent you connected or the model provider you configured, and only on sites you allowed. No code is loaded from the internet.
