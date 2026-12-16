@@ -102,20 +102,20 @@ async function overlayPage(query) {
   return ctx.pages().find(p => p.url().includes(`form.html?${query}`));
 }
 
-test('the ring is a solid 2 px line that does not animate; with a soft inner edge it is 3 px while the agent waits', async () => {
+test('the ring is a solid 4 px line that does not animate; with a soft inner edge it is 5 px while the agent waits', async () => {
   const page = await overlayPage('ring');
   const look = () => inOverlay(page, sh => {
     const ring = getComputedStyle(sh.querySelector('.ring')), edge = getComputedStyle(sh.querySelector('.edge'));
     const looping = [...sh.querySelectorAll('*')].flatMap(e => e.getAnimations()).filter(a => a.effect.getTiming().iterations === Infinity).length;
     return { width: ring.borderTopWidth, style: ring.borderTopStyle, glow: ring.boxShadow, looping, edge: edge.opacity };
   });
-  assert.deepEqual(await look(), { width: '2px', style: 'solid', glow: 'none', looping: 0, edge: '0' });
+  assert.deepEqual(await look(), { width: '4px', style: 'solid', glow: 'none', looping: 0, edge: '0' });
   await inOverlay(page, () => window.__sc.overlay.ask('overlay-test', 'Sign in', '#8958FE'));
   await sleep(450);                                                     // the edge fades in
-  assert.deepEqual(await look(), { width: '3px', style: 'solid', glow: 'none', looping: 0, edge: '1' });
+  assert.deepEqual(await look(), { width: '5px', style: 'solid', glow: 'none', looping: 0, edge: '1' });
   await inOverlay(page, () => window.__sc.overlay.clearAsk());
   await sleep(450);
-  assert.deepEqual(await look(), { width: '2px', style: 'solid', glow: 'none', looping: 0, edge: '0' });
+  assert.deepEqual(await look(), { width: '4px', style: 'solid', glow: 'none', looping: 0, edge: '0' });
 });
 
 test('the name pill is the agent colour darkened until white text on it reads at 4.5:1, whichever colour the service worker sends', async () => {

@@ -1338,10 +1338,10 @@
         --shadow:0 1px 2px rgba(0,0,0,.12),0 8px 24px rgba(0,0,0,.16);
         --surface:#f6f6f7;--raised:#efeff1;--bg:#ffffff;--border:#e4e4e7;--border-strong:#d4d4d8;--text:#18181b;--text-secondary:#52525b;--btn-bg:#18181b;--btn-fg:#ffffff}
       @media (prefers-color-scheme:dark){:host{--surface:#1e1e21;--raised:#27272a;--bg:#161618;--border:#2e2e32;--border-strong:#3f3f46;--text:#f4f4f5;--text-secondary:#a1a1aa;--btn-bg:#f4f4f5;--btn-fg:#18181b}}
-      .ring{position:fixed;inset:0;border:2px solid var(--c);opacity:0;transition:opacity .2s var(--ease)}
+      .ring{position:fixed;inset:0;border:4px solid var(--c);opacity:0;transition:opacity .2s var(--ease)}
       .on .ring{opacity:1}
-      .on.waiting .ring{border-width:3px}
-      .edge{position:fixed;inset:3px;border:3px solid color-mix(in srgb,var(--c) 28%,transparent);opacity:0;transition:opacity .2s var(--ease)}
+      .on.waiting .ring{border-width:5px}
+      .edge{position:fixed;inset:5px;border:3px solid color-mix(in srgb,var(--c) 28%,transparent);opacity:0;transition:opacity .2s var(--ease)}
       .on.waiting .edge{opacity:1}
       .cur{position:fixed;left:0;top:0;opacity:0;transition:opacity .15s var(--ease);will-change:transform}
       .on .cur{opacity:1}
@@ -1361,7 +1361,7 @@
       /* Between two calls the agent is thinking, and a slow model takes a while: the outline, cursor and pill stay up, softer, the dot a ring. The change waits a
          second, so that calls that follow each other quickly do not make it blink. Nothing loops. */
       .pill .dot{box-sizing:border-box;border:2px solid transparent;transition:background-color .3s var(--ease),border-color .3s var(--ease)}
-      .on.think .ring{opacity:.5;transition-delay:1s}
+      .on.think .ring{opacity:.8;transition-delay:1s}
       .on.think .cur{opacity:.6;transition-delay:1s}
       .think .pill .dot{background:transparent;border-color:var(--c);transition-delay:1s}
       /* A tab the agent used before and is not working in now keeps the outline only: the pill and the cursor are where it works (the Pause button goes with the pill). */

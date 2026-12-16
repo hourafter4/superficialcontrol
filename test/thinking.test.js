@@ -191,7 +191,7 @@ test('of the tabs of a session the pill and the cursor are in the one its latest
   const [here, aside] = [await calmAs(two, true), await calmAs(one, false)];
   assert.deepEqual([here.pause.label, here.pause.pointer, here.pause.visibility], ['Pause', 'auto', 'visible'], 'the user pauses the agent from the pill where it works');
   assert.deepEqual([aside.pause.pointer, aside.pause.visibility], ['none', 'hidden'], 'the tab with only the outline has no Pause button to press');
-  assert.deepEqual([aside.outline.width, aside.outline.style], ['2px', 'solid'], 'a thin line');
+  assert.deepEqual([aside.outline.width, aside.outline.style], ['4px', 'solid'], 'the same solid line');
   assert.notEqual(aside.outline.color, 'rgba(0, 0, 0, 0)');
   assert.equal(aside.outline.color, here.outline.color, 'in the colour of the agent');
   // The pill goes to the first tab when the agent does, as its call begins there, not when it ends.
