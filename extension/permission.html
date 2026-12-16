@@ -12,7 +12,7 @@
   h1 b { font: 600 13px/1.4 var(--mono); word-break: break-all; }
   p { margin: 0; color: var(--text-secondary); font-size: 12px; }
   .row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 4px; }
-  .row #always { grid-column: 1 / -1; }
+  .row #always, .row #allow { grid-column: 1 / -1; }
   .row button { width: 100%; padding: 8px 12px; }
 </style>
 </head>
@@ -23,6 +23,7 @@
   <div class="row">
     <button id="always" class="primary">Always allow on this site</button>
     <button id="session">Allow for this session</button>
+    <button id="allow" class="primary" hidden>Allow</button>
     <button id="deny">Don't allow</button>
   </div>
 <script src="permission.js"></script>

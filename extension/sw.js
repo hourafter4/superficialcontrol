@@ -3,6 +3,7 @@
 import { tools, notes, note, call, ov, pageOpener, busy, keepUp, lights, pillTab, ACTIONS, actionOf, urlOf, usage, bind, foreign, dialogOf, dialogLine, answers, release, drawing, stayed, DialogOpen, expectOf, expectProblem, beforehand, verify, verdict, fieldsOf, EXPECT_MS } from './tools.js';
 import { downloadSays, downloadUrl, nameOf, related } from './downloads.js';
 import { sensitiveUrl } from './sensitive.js';
+import { riskyAction } from './risky.js';
 
 const HOST = 'com.superficialcontrol.bridge';
 const COLORS = [['#8958FE', 'purple'], ['#2F6FEB', 'blue'], ['#0D9488', 'cyan'], ['#D97706', 'yellow'], ['#DB2777', 'pink']];   // an agent's colour and the tab group colour that matches it
@@ -262,30 +263,33 @@ async function requestUser(s, tabId, args) {
 // can't either (it isn't in any session, and the window id is checked).
 // Settings, "Site access": ask for every new site ('ask'), ask only for a sensitive one (sensitive.js) and before the agent types a password, a card or a one-time code, or presses the
 // submit of a form that has one, on a site that is not allowed yet ('sensitive'; see guard), or never ('act').
+// The same window asks before an action that "Before an agent acts for you" names (confirmActions, see guard): kind 'act', answered Allow (this one action) or Don't allow.
 const prompts = new Map();   // id -> { id, key, kind, host, line, what, why, s, windowId, choice, fresh, taken, waiters: Set<fn> }
 const hostOf = url => { try { const u = new URL(url); return /^https?:$/.test(u.protocol) ? u.host : null; } catch { return null; } };
 const fullUrl = url => /^[a-z][a-z0-9+.-]*:/i.test(url) ? url : 'https://' + url;
 const settle1s = p => new Promise(res => { const t = setTimeout(done, 1000); function done() { clearTimeout(t); p.waiters.delete(done); res(); } p.waiters.add(done); });
-const ANSWERS = { site: ['session', 'always', 'deny'], field: ['session', 'always', 'deny'] };
+const ANSWERS = { site: ['session', 'always', 'deny'], field: ['session', 'always', 'deny'], act: ['allow', 'deny'] };
 const KEEP_ANSWER_MS = 120000;   // an answer that its call did not wait for (the agent gave up at 45 s) is kept this long for the call that comes again
 
-// The mode and the always-allowed sites are read from storage once and kept current by onChanged,
+// The mode, the confirm level and the always-allowed sites are read from storage once and kept current by onChanged,
 // so checkSite doesn't wait on a storage read in front of every tool call. A read that fails is not kept:
 // the next checkSite reads again.
-let permMode, sites = {}, permsLoaded;
-const loadPerms = () => permsLoaded ||= chrome.storage.local.get(['permMode', 'sites'])
-  .then(v => { permMode = v.permMode; sites = v.sites || {}; }, e => { permsLoaded = null; throw e; });
+let permMode, confirmActions, sites = {}, permsLoaded;
+const loadPerms = () => permsLoaded ||= chrome.storage.local.get(['permMode', 'confirmActions', 'sites'])
+  .then(v => { permMode = v.permMode; confirmActions = v.confirmActions; sites = v.sites || {}; }, e => { permsLoaded = null; throw e; });
 loadPerms().catch(() => {});
 chrome.storage.onChanged.addListener(c => {
   if (c.permMode) permMode = c.permMode.newValue;
+  if (c.confirmActions) confirmActions = c.confirmActions.newValue;
   if (c.sites) sites = c.sites.newValue || {};
 });
+const confirmLevel = () => confirmActions === 'all' || confirmActions === 'off' ? confirmActions : 'money';       // (not set: the default, which asks before it buys, pays or deletes)
 
 function answer(p, choice) {
   if (p.choice) return;
   p.choice = choice;
   p.fresh = Date.now() + KEEP_ANSWER_MS;
-  if (choice !== 'deny') (p.s.allowed ||= new Set()).add(p.host);
+  if (p.kind !== 'act' && choice !== 'deny') (p.s.allowed ||= new Set()).add(p.host);
   if (choice === 'always') chrome.storage.local.get('sites').then(v => chrome.storage.local.set({ sites: { ...v.sites, [p.host]: true } }));
   for (const w of p.waiters) w();
   pushStatus();
@@ -294,6 +298,7 @@ function answer(p, choice) {
 
 // One window for each question, shared by the calls that ask it (an agent that gave up waiting calls again and finds it, answered or not), and the answer of a call that waited.
 // Up to 45 s per call: harnesses time out tool calls at about 60 s, and the prompt stays open if this call gives up first. spec: { kind, key, host, line, what, why, waiting, no }.
+// An allowed action is allowed once: the call that takes the answer is the one that goes on.
 async function askUser(s, spec) {
   for (const [id, x] of prompts) if (x.choice && Date.now() >= x.fresh) prompts.delete(id);       // (an answer that nobody came back for)
   let p = [...prompts.values()].find(x => x.key === spec.key && !x.taken && (!x.choice || Date.now() < x.fresh));
@@ -308,6 +313,7 @@ async function askUser(s, spec) {
   const until = Date.now() + 45000;
   while (!p.choice && Date.now() < until) await settle1s(p);
   if (!p.choice) throw new Error(spec.waiting);
+  if (p.taken && p.choice === 'allow') return askUser(s, spec);       // (two calls waited for one action, and the other took the Allow: this one asks again)
   p.taken = true;
   prompts.delete(p.id);
   if (p.choice === 'deny') throw new Error(spec.no);
@@ -343,27 +349,33 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   if (msg.sc === 'perm' && ANSWERS[p.kind].includes(msg.choice)) answer(p, msg.choice);
 });
 
-// ---------- asking before a secret is typed ----------
-// 'sensitive' site access asks before an agent types into a password, a card or a one-time-code field, or presses the submit of a form that has one, on a site that is not allowed yet.
-// guard runs before a click, a typed text, a key or a form field is set, with the page it is on. What the action reaches is asked of the page just before (aim in content.js), so a
-// field is what is on the page now. It is a safety net on field types, not a fence. A key sequence cannot be looked at key by key, so Enter and Space are pressed in a call of their own.
+// ---------- asking before an action ----------
+// guard runs before a click, a typed text, a key or a form field is set, with the page it is on, and asks the user when settings say so:
+//   'sensitive' site access: typing into a password, card or one-time-code field, or pressing the submit of a form that has one, on a site that is not allowed yet;
+//   "Before an agent acts for you": a click, or an Enter or Space that presses a button, or an Enter in a field that submits a form, on a control whose name says it buys, pays or deletes
+//   (and, at the stricter level, sends, posts, publishes or changes settings; see risky.js). The user allows that one action, or refuses it.
+// What the action reaches is asked of the page just before (aim in content.js), so a name or a field is what is on the page now. It is a safety net on names and field types, not a
+// fence: a page that calls its buy button "Continue" gets by. A key sequence cannot be looked at key by key, so Enter and Space are pressed in a call of their own.
 const CLICKS = new Set(['left_click', 'double_click', 'triple_click', 'right_click']);
 const lastOf = k => String(k).split('+').pop();                                  // "shift+Enter" is an Enter
 const isEnter = k => /^(?:enter|return)$/i.test(lastOf(k));
 const isSpace = k => /^(?:space|spacebar)$/i.test(lastOf(k));
 const isTyped = k => /^.$/u.test(k) || /^(?:space|spacebar)$/i.test(k);          // a character, as typed: not a combination with ctrl or cmd
 const FIELD_NAMES = { password: 'a password', card: 'a card', otp: 'a one-time code' };
+const shortName = n => { const t = [...clean(n, 61)]; return t.length > 60 ? `${t.slice(0, 59).join('')}…` : t.join(''); };       // (a page's words, shown in a window of the extension's: one line, not long)
 
 async function guard(s, name, args, tabId, url) {
   const act = name === 'computer' ? actionOf(args) : name;
   if (!CLICKS.has(act) && !['type', 'key', 'form_input'].includes(act)) return;
   await loadPerms();
-  const host = hostOf(url);
-  if (permMode !== 'sensitive' || !host || s.allowed?.has(host) || sites[host]) return;         // only on a site that is not allowed yet
+  const host = hostOf(url), level = confirmLevel();
+  const secrets = permMode === 'sensitive' && !!host && !s.allowed?.has(host) && !sites[host];       // secrets are asked about: this site is not allowed yet
   const keys = act === 'key' ? String(args.text ?? args.value ?? args.key ?? '').trim().split(/\s+/) : [];
-  if (act === 'key' && !keys.some(k => isEnter(k) || isSpace(k) || isTyped(k))) return;
+  const presses = keys.some(k => isEnter(k) || isSpace(k)), typed = keys.some(isTyped);
+  const matters = act === 'type' || act === 'form_input' ? secrets : act === 'key' ? (level !== 'off' && presses) || (secrets && (presses || typed)) : level !== 'off' || secrets;
+  if (!matters) return;
   if (keys.slice(1).some(k => isEnter(k) || isSpace(k))) {
-    throw new Error('Press Enter and Space in a call of their own (or a batch item of their own): the user is asked before an agent submits a form that has a password or a card, and what has the focus can only be looked at when the call starts.');
+    throw new Error('Press Enter and Space in a call of their own (or a batch item of their own): the user is asked before an agent presses a button that buys, pays or deletes, or submits a form that has a password or a card, and what has the focus can only be looked at when the call starts.');
   }
   // What it reaches: for form_input each of its fields; for a click or typing its ref or point; for a key what has the focus.
   const refs = act === 'form_input' ? (args.fields != null ? fieldsOf(args.fields).map(f => f?.ref) : [args.ref]) : [args.ref ?? null];
@@ -375,10 +387,28 @@ async function guard(s, name, args, tabId, url) {
     }
     if (!seen) continue;
     const key = keys[0] ?? '';
-    const typing = act === 'type' || act === 'form_input' || (act === 'key' && isTyped(key));
-    const submitting = (CLICKS.has(act) && seen.submits) || (act === 'key' && ((isEnter(key) && (seen.input || seen.submits)) || (isSpace(key) && seen.submits)));
-    if (typing && seen.field) await checkSite(s, url, `type into ${FIELD_NAMES[seen.field] ?? 'a secret'} field`);
-    else if (submitting && seen.form?.field) await checkSite(s, url, `submit a form that has ${FIELD_NAMES[seen.form.field] ?? 'a secret'} field`);
+    // 1. a secret: typing into one, or pressing the submit of the form that has it
+    if (secrets) {
+      const typing = act === 'type' || act === 'form_input' || (act === 'key' && isTyped(key));
+      const submitting = (CLICKS.has(act) && seen.submits) || (act === 'key' && ((isEnter(key) && (seen.input || seen.submits)) || (isSpace(key) && seen.submits)));
+      if (typing && seen.field) await checkSite(s, url, `type into ${FIELD_NAMES[seen.field] ?? 'a secret'} field`);
+      else if (submitting && seen.form?.field) await checkSite(s, url, `submit a form that has ${FIELD_NAMES[seen.form.field] ?? 'a secret'} field`);
+    }
+    // 2. a control that buys, pays, deletes (and at the stricter level sends, posts, publishes, changes settings)
+    if (level === 'off' || !(CLICKS.has(act) || (act === 'key' && (isEnter(key) || isSpace(key))))) continue;
+    let target = '', how = 'click';
+    if (CLICKS.has(act)) target = seen.acts ? seen.name : '';
+    else if (isEnter(key) && seen.input) { target = seen.form?.submit ?? ''; how = 'submit'; }               // Enter in a field presses its form's default button
+    else if (seen.acts && !(seen.role === 'link' && isSpace(key))) { target = seen.name; how = 'press'; }       // (Space does not follow a link)
+    if (!target || !riskyAction(target, level, url)) continue;
+    const shown = shortName(target), where = host ?? 'this page';
+    const will = how === 'click' ? `click “${shown}”` : how === 'submit' ? `press Enter to submit “${shown}”` : `press ${isEnter(key) ? 'Enter' : 'Space'} on “${shown}”`;
+    const doing = how === 'click' ? `clicking “${shown}”` : how === 'submit' ? `pressing Enter to submit “${shown}”` : `pressing ${isEnter(key) ? 'Enter' : 'Space'} on “${shown}”`;
+    await askUser(s, {
+      kind: 'act', key: `${s.id}|act|${where}|${how}|${shown}`, host: where, why: '', what: will, line: `${will} on ${where}`,
+      waiting: `Waiting for the user to allow ${doing} on ${where}: a prompt is open in the browser. Tell the user, or call again to keep waiting.`,
+      no: `The user did not allow ${doing}. Don't retry; tell the user what you couldn't do.`,
+    });
   }
 }
 

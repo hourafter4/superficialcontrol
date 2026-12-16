@@ -1210,8 +1210,8 @@
 
   // ---------- what an action is about to touch ----------
   // Asked by the service worker before it clicks, types or presses a key (guard in sw.js), to decide whether the user is asked first: what the action will reach, by ref, by
-  // point, or (neither given) what has the focus; whether it is a field that holds a secret (a password, a card, a one-time code); whether it is a field that Enter in submits, or a
-  // button that submits; and whether the form it is in has such a field. It only reads: nothing is scrolled, drawn or clicked, and no value is said.
+  // point, or (neither given) what has the focus: its role and name; whether it is a field that holds a secret (a password, a card, a one-time code); and, for a control in a form
+  // or a field of one, the name of the form's submit button and whether the form has such a field. It only reads: nothing is scrolled, drawn or clicked, and no value is said.
   const word = src => new RegExp(`(?<![a-z])(?:${src})(?![a-z])`, 'i');
   // What a checkout or a sign-in calls its fields, when it does not say with autocomplete: a card number, its security code, its expiry; a code that is sent or generated.
   const CARD = word(String.raw`card[\s_-]*(?:num(?:ber)?|no|nr|security|verification)|cc[\s_-]*(?:num(?:ber)?|no|exp|csc|cvc|cvv)|cardnumber|ccnum|cvv2?|cvc2?|cvn|csc|credit[\s_-]*card|debit[\s_-]*card|expir(?:y|ation)|exp[\s_-]*(?:date|month|year)|mm[\s_/-]*yy|kortel\w*[\s_-]*numer\w*|kartennummer|kreditkarte|num[eé]ro[\s_-]*de[\s_-]*carte|n[uú]mero[\s_-]*(?:de|do|da)[\s_-]*(?:tarjeta|cart[aã]o)`);
@@ -1251,6 +1251,9 @@
   }
   const controlsOf = f => f.elements ? [...f.elements] : [...f.querySelectorAll('input,textarea,select,button')];
   const secretIn = f => { for (const c of controlsOf(f)) if (visible(c) && secretKind(c)) return secretKind(c); return ''; };
+  // The control that Enter in a field presses: the first submit button of its form.
+  const defaultSubmit = f => { const b = controlsOf(f).find(SUBMITS); return b && !b.disabled ? b : null; };
+  const NOT_ACTS = new Set(['textbox', 'searchbox', 'checkbox', 'radio', 'switch', 'combobox', 'listbox', 'spinbutton', 'slider', 'option', 'menuitemcheckbox', 'menuitemradio', 'tab', 'heading', 'img']);
 
   function aim(ref, at) {
     const e = ref ? el(ref) : at ? under(at[0], at[1]) : focused() ?? document.activeElement;
@@ -1262,14 +1265,17 @@
         if (r && INTERACTIVE.has(r) && visible(p)) { t = p; break; }
       }
     }
-    const r = role(t);
+    const r = role(t), generic = !(r && INTERACTIVE.has(r)), said = name(t, r);
     const field = secretKind(t) || (secretFrame(e) ? 'card' : '');
     const f = t.tagName === 'IFRAME' ? null : formOf(t);
+    const button = f && defaultSubmit(f);
     return {
+      role: r || '', name: generic && said.length > 40 ? '' : said,       // (what a plain paragraph says is not what a button is called)
+      acts: !NOT_ACTS.has(r) && !editable(t) && !(t.tagName === 'LABEL' && t.control),
       field,
       input: t.tagName === 'INPUT' && editable(t),                        // Enter in it submits its form
       submits: t.form ? SUBMITS(t) : !!f && r === 'button',                     // (a page with no form round its fields: any button in the box that holds a secret field)
-      form: f ? { field: secretIn(f) } : null,
+      form: f ? { submit: button ? name(button, role(button)) : '', field: secretIn(f) } : null,
     };
   }
 

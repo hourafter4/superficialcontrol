@@ -21,7 +21,7 @@ When it hits a sign-in page or a decision it shouldn't make, it hands the tab to
 
 ![Superficial driving a sign-up form and a catalogue search](docs/demo.gif)
 
-> **Status: early.** The core works on real sites: a 15-pattern real-site check passes, and Claude Code, Codex, OpenCode and omp have all driven it. It doesn't yet confirm before sending or buying. Read [Security and limits](#security-and-limits) before pointing it at accounts you care about.
+> **Status: early.** The core works on real sites: a 15-pattern real-site check passes, and Claude Code, Codex, OpenCode and omp have all driven it. It asks you before it buys, pays or deletes, and can ask before it sends or posts (a setting), going by the names of buttons: a safety net, not a fence. Read [Security and limits](#security-and-limits) before pointing it at accounts you care about.
 
 ## Why
 
@@ -280,9 +280,9 @@ Superficial lets software act in your signed-in browser. Treat it accordingly.
   - **Ask before an agent uses a new site** (the default).
   - **Ask only for sensitive sites:** no question for an ordinary page. Banks, brokers, payment and crypto services, webmail, sign-in and account-security pages, cloud, ad and store consoles, password managers, government, health and payroll sites, and the checkout, payment, billing, wallet, password, 2FA and admin pages of any site are asked about. So is typing into a password, card or one-time-code field, or pressing the submit of a form that has one, on a site you have not allowed. The check reads the address and the field types, on your machine, and sends nothing anywhere. [`bench/eval/sensitive`](bench/eval/sensitive) holds 511 labelled addresses it is measured on: none of the 274 sensitive ones is missed, and 5 of the 237 ordinary ones are asked about, all government information pages (a government host counts as sensitive as a whole).
   - **Let agents use any site without asking.**
+- **Confirm before acting.** "Before an agent acts for you" (settings; on by default) asks you, in the same kind of window, before an agent clicks (or presses Enter or Space on) a control called "Place order", "Pay", "Delete account" and the like: **Allow** lets that one action through, **Don't allow** refuses it and tells the agent. The stricter level adds "Send", "Post", "Publish", "Share" and "Save changes" on a settings page; it can also be turned off. It reads the name of the control (in English, Lithuanian, German, French, Spanish and Portuguese; [`bench/eval/risky`](bench/eval/risky) has 679 labelled names, none missed or asked wrongly at either level), so a page that calls its buy button "Continue" gets through.
 - **Downloads.** The `downloads` permission lets the extension start downloads and read their progress. An agent can wait on, and get the path of, only the downloads it started (by `url`, by a click of its own, or by an action that started one); it is never shown your others. Only `http(s)` and `data:` addresses are fetched (not `file:`).
 - **Still missing:**
-  - no confirmation before sending or buying once a site is allowed;
   - no prompt-injection defence;
   - `file_upload` can attach any local file the agent names.
   - Only point it at sites and tasks you'd trust the agent with.
@@ -296,7 +296,7 @@ Superficial lets software act in your signed-in browser. Treat it accordingly.
 ## Roadmap
 
 - **A bridge without Node.js.** `npx superficial-control setup` already needs no clone; a single native binary would need no Node.js either.
-- **More permission controls.** Confirmation for sending, buying and deleting, an egress guard, and gating for `file_upload`.
+- **More permission controls.** An egress guard, and gating for `file_upload`.
 - **Published scorecards.** Speed and success per harness and model, and how often each model gets hijacked by prompt injection.
 - **Later:** cross-origin iframe reading, Firefox support, and an end-to-end-encrypted relay for remote agents.
 
