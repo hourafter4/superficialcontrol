@@ -104,9 +104,10 @@ test('a plain field is as it was: typed, the reply is the same; and in a batch t
 test('a widget that takes the text and empties its box: the reply says the box is empty and what appeared on the page, and does not fail', async () => {
   const nav = text(await A.call('navigate', { url: `${base}/consume.html` }));
   const tags = await A.call('computer', { action: 'type', ref: ref(nav, /^textbox "Tags"/), text: 'foo,' });
-  assert.equal(text(tags), 'Typed 4 chars; textbox "Tags" shows "" now; new on the page: "foo".');
+  assert.equal(text(tags).split('\n')[0], 'Typed 4 chars; textbox "Tags" shows "" now; new on the page: "foo".');
+  assert.match(text(tags), /\nPage now: [^]*\nfoo$/, 'the page drew a chip while the text was typed: the reply lists what is new, as a click does');
   const editor = text(await A.call('computer', { action: 'type', ref: ref(nav, /^textbox "Editor input"/), text: 'hello there' }));
-  assert.equal(editor, 'Typed 11 chars; textbox "Editor input" shows "" now; new on the page: "hello there".');
+  assert.equal(editor.split('\n')[0], 'Typed 11 chars; textbox "Editor input" shows "" now; new on the page: "hello there".');
   assert.match(await pageText(), /\nfoo\n.*\nhello there\n/);
 });
 

@@ -1,6 +1,6 @@
 // Service worker: sessions, tab ownership, and the two ways in —
 // the native bridge (external harnesses via MCP/CLI) and the side panel (built-in agent).
-import { tools, notes, note, call, aimIn, ov, pageOpener, busy, keepUp, lights, pillTab, ACTIONS, actionOf, urlOf, usage, bind, foreign, dialogOf, dialogLine, answers, release, drawing, stayed, DialogOpen, expectOf, expectProblem, beforehand, verify, verdict, EXPECT_MS } from './tools.js';
+import { tools, notes, note, call, aimIn, ov, pageOpener, busy, keepUp, lights, pillTab, ACTIONS, actionOf, urlOf, usage, bind, foreign, dialogOf, dialogLine, answers, release, drawing, stayed, reacted, DialogOpen, expectOf, expectProblem, beforehand, verify, verdict, EXPECT_MS } from './tools.js';
 import { downloadSays, downloadUrl, nameOf, related } from './downloads.js';
 import { sensitiveUrl } from './sensitive.js';
 import { riskyAction } from './risky.js';
@@ -849,8 +849,9 @@ async function dispatchTool(s, name, args) {
 // so the model doesn't spend a whole turn on read_page. Not while the page is still busy with the action's input.
 const CHANGES_PAGE = new Set(['left_click', 'double_click', 'triple_click', 'key', 'scroll']);
 async function withPage(s, tool, args, r) {
-  const changes = tool === 'navigate' || tool === 'browser_batch' || (tool === 'computer' && CHANGES_PAGE.has(args.action));
   const tab = args.tabId ?? s.tabId;
+  // (type is one of them only when the page drew something while the text was typed: a suggestion list, a count; into a plain box it is one line, and no wait for the page.)
+  const changes = tool === 'navigate' || tool === 'browser_batch' || (tool === 'computer' && (CHANGES_PAGE.has(args.action) || (args.action === 'type' && reacted(tab))));
   if (!changes || typeof r !== 'string' || busy(tab) || dialogOf(tab)) return r;       // a dialog blocks the page: a read would wait for nothing
   // After navigate, everything near the viewport; after any other action, only what is new or changed since the agent last saw the page.
   // Going back or forward is such an action when the page is the same document (a single-page app's own history): a new one is listed whole by itself.

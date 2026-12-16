@@ -1257,11 +1257,17 @@
     let e;
     try { e = ref ? el(ref) : focused(); } catch { return false; }
     if (!e || (ref && !editable(e))) return false;
-    const t = typing = { e, got: false, focus: ref ? focused() === e : true, added: [], stop() {} };
+    const t = typing = { e, got: false, focus: ref ? focused() === e : true, added: [], drew: false, flush() {}, stop() {} };
     const hear = () => { t.got = true; };
+    const mark = r => {      // the page drew something besides the box (a suggestion shown, a count): not what is inside it, nor what its own boxes do when it has the focus
+      const x = r.target;
+      if (e.contains(x) || (r.type === 'attributes' && x.contains(e))) return;
+      t.drew = true;
+    };
     const watcher = new MutationObserver(records => {
       for (const r of records) {
         if (ours(r)) continue;
+        mark(r);
         for (const n of r.addedNodes) {
           const text = clip(n.textContent, 40);
           if (!text || e.contains(n) || n.contains(e)) continue;
@@ -1271,7 +1277,9 @@
       }
     });
     for (const type of ['beforeinput', 'input']) e.addEventListener(type, hear, true);
-    watcher.observe(document, { childList: true, subtree: true });
+    // (What a page shows and hides it does with these attributes, as often as with nodes: store.steampowered.com's tag box shows a row by changing its style.)
+    watcher.observe(document, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['hidden', 'style', 'class', 'open', 'aria-expanded', 'aria-hidden', 'aria-selected'] });
+    t.flush = () => { for (const r of watcher.takeRecords()) { if (ours(r)) continue; mark(r); } };
     t.stop = () => { for (const type of ['beforeinput', 'input']) e.removeEventListener(type, hear, true); watcher.disconnect(); };
     return true;
   }
@@ -1286,16 +1294,17 @@
       return t.got ? {} : { lost: 'no field has the focus: the text went nowhere. Click a field first, or give type its ref.' };
     }
     if (t.got && !has()) await new Promise(r => setTimeout(r, 120));          // (a page that empties the box, or puts its own value back, a moment later)
+    t.flush();
     t.stop();
-    const r = role(e), who = `${r} ${JSON.stringify(name(e, r))}`;
-    if (has()) return {};
+    const r = role(e), who = `${r} ${JSON.stringify(name(e, r))}`, stirred = t.drew;       // (stirred: the page drew something while the text was typed: suggestions, a count)
+    if (has()) return stirred ? { stirred } : {};
     // (A read-only box is told the typing, and takes none of it.)
     if (e.readOnly || (!t.got && !t.focus)) {
       const still = e.type === 'password' ? `the value of ${who} did not change` : `${who} still shows ${JSON.stringify(clip(now(), 40))}`;
       return { lost: `${still}: the text did not go in. ${e.readOnly ? 'It is read-only: use the page\'s own control.' : 'Something may be on top of it, or the page refuses it; form_input sets it directly.'}` };
     }
     const shows = e.type === 'password' ? `the value of ${who} is not what was typed (it is not said)` : `${who} shows ${JSON.stringify(clip(now(), 40))} now`;
-    return { note: `${shows}${t.added.length ? `; new on the page: ${t.added.map(a => JSON.stringify(a)).join(', ')}` : ''}` };
+    return { note: `${shows}${t.added.length ? `; new on the page: ${t.added.map(a => JSON.stringify(a)).join(', ')}` : ''}`, ...(stirred ? { stirred } : {}) };
   }
 
   // ---------- what an action is about to touch ----------

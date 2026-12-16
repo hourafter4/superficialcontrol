@@ -1,0 +1,23 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Tags</title>
+<style>body{font:16px system-ui;margin:30px;max-width:640px}.row{padding:3px 0}.row span{cursor:pointer;padding:2px 6px;border:1px solid #bbb;border-radius:4px}
+#box{margin-top:12px;padding:6px;width:260px}</style></head>
+<body><h1>Narrow by tag</h1>
+<!-- As store.steampowered.com's tag box: a plugin shows the tags that have what is typed, and it listens to keyup only (an input event does not move it). Only two tags are shown at first. -->
+<div id="tags">
+  <div class="row" data-loc="Indie"><span role="button" onclick="document.title = 'tag Indie'">Indie</span></div>
+  <div class="row" data-loc="Action"><span role="button" onclick="document.title = 'tag Action'">Action</span></div>
+  <div class="row" data-loc="Roguelike Deckbuilder" hidden><span role="button" onclick="document.title = 'tag Roguelike Deckbuilder'">Roguelike Deckbuilder</span></div>
+  <div class="row" data-loc="Roguelike" hidden><span role="button" onclick="document.title = 'tag Roguelike'">Roguelike</span></div>
+  <div class="row" data-loc="Roguelite" hidden><span role="button" onclick="document.title = 'tag Roguelite'">Roguelite</span></div>
+  <div class="row" data-loc="Rugby" hidden><span role="button" onclick="document.title = 'tag Rugby'">Rugby</span></div>
+</div>
+<input id="box" type="text" placeholder="search for more tags" aria-label="Search for tags">
+<script>
+window.events = [];
+for (const type of ['keydown', 'keypress', 'beforeinput', 'input', 'keyup']) box.addEventListener(type, e => events.push(`${type}:${e.key ?? e.data}${e.isTrusted ? '' : ' (synthetic)'}`));
+// The filter runs on keyup, with whatever is in the box then.
+box.addEventListener('keyup', () => {
+  const q = box.value.trim().toLowerCase();
+  for (const row of tags.children) row.hidden = q ? !row.dataset.loc.toLowerCase().includes(q) : ['Roguelike Deckbuilder', 'Roguelike', 'Roguelite', 'Rugby'].includes(row.dataset.loc);
+});
+</script></body></html>

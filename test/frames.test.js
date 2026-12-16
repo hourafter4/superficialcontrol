@@ -64,7 +64,7 @@ test('what a click in the frame changes in it is listed as what is new, and a fi
   assert.match(said, /^Page now: only what is new/m);
   assert.match(said, /^\+ textbox "Email for the newsletter" \[ref_f\d+_\d+\]$/m, said);
   const mail = ref(said, /^\+ textbox "Email for the newsletter"/);
-  assert.equal(text(await A.call('computer', { action: 'type', ref: mail, text: 'ada@example.org' })), 'Typed 15 chars.');
+  assert.match(text(await A.call('computer', { action: 'type', ref: mail, text: 'ada@example.org' })), /^Typed 15 chars\./);       // (the frame's page writes its title on each key: the reply lists what changed)
   assert.equal(await frame().evaluate(() => document.getElementById('mail').value), 'ada@example.org', 'in the field of the frame');
   assert.match(text(await A.call('form_input', { ref: mail, value: 'bo@example.org' })), /^textbox "Email for the newsletter": value set$/);
   assert.equal(await frame().evaluate(() => document.getElementById('mail').value), 'bo@example.org');

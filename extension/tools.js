@@ -115,7 +115,7 @@ export function orDialog(tabId, p) {
 }
 
 chrome.debugger.onDetach.addListener(src => { attached.delete(src.tabId); held.delete(src.tabId); forget(src.tabId); });
-chrome.tabs.onRemoved.addListener(id => { lit.delete(id); held.delete(id); watching.delete(id); unseen.delete(id); attached.delete(id); forget(id); lastPos.delete(id); spaceOf.get(id)?.listed.delete(id); spaceOf.delete(id); notes.delete(id); opened.delete(id); drove.delete(id); told.delete(id); unmoved.delete(id); framesOf.delete(id); });
+chrome.tabs.onRemoved.addListener(id => { lit.delete(id); held.delete(id); watching.delete(id); unseen.delete(id); attached.delete(id); forget(id); lastPos.delete(id); spaceOf.get(id)?.listed.delete(id); spaceOf.delete(id); notes.delete(id); opened.delete(id); drove.delete(id); told.delete(id); unmoved.delete(id); stirred.delete(id); framesOf.delete(id); });
 // Notes for the next tool result in a tab (dialogs handled, popups opened, ...).
 export const notes = new Map();   // tabId -> string[]
 export function note(tabId, msg) { (notes.get(tabId) || notes.set(tabId, []).get(tabId)).push(msg); }
@@ -329,6 +329,10 @@ export function keepUp(session) {
 // Tabs whose last key press left the page where it was scrolled and the focus where it was. The service worker says that nothing changed if its listing agrees (see withPage).
 const unmoved = new Map();      // tabId -> { frame }: whether the focus is in a frame of another site (see view in content.js)
 export const stayed = tabId => { const v = unmoved.get(tabId); unmoved.delete(tabId); return v; };
+// Tabs whose page drew something while the last text was typed into them: the reply to that type lists what changed (see withPage), as the reply to a click does. Text typed into a
+// plain box changes nothing else, and its reply stays the one line it was, with no wait for the page to settle.
+const stirred = new Set();
+export const reacted = tabId => stirred.delete(tabId);
 
 const told = new Map();       // tabId -> the "title — address" line the agent was last given for the tab
 async function pageInfo(tabId) {
@@ -609,14 +613,45 @@ async function pressKey(tabId, combo) {
   await cdp(tabId, 'Input.dispatchKeyEvent', { ...base, type: 'keyUp' });
 }
 
-async function typeText(tabId, text, s, look) {
+// What a key of each printable character of a US keyboard is (its code and virtual key code), so that a page that reads a key event as it reads a person's gets one.
+const PUNCT = { ' ': ['Space', 32], '`': ['Backquote', 192], '~': ['Backquote', 192], '-': ['Minus', 189], '_': ['Minus', 189], '=': ['Equal', 187], '+': ['Equal', 187],
+  '[': ['BracketLeft', 219], '{': ['BracketLeft', 219], ']': ['BracketRight', 221], '}': ['BracketRight', 221], '\\': ['Backslash', 220], '|': ['Backslash', 220],
+  ';': ['Semicolon', 186], ':': ['Semicolon', 186], "'": ['Quote', 222], '"': ['Quote', 222], ',': ['Comma', 188], '<': ['Comma', 188], '.': ['Period', 190], '>': ['Period', 190],
+  '/': ['Slash', 191], '?': ['Slash', 191] };
+const SHIFTED_DIGITS = ')!@#$%^&*(';
+function keyOf(c) {
+  if (/[a-z]/i.test(c)) return { code: 'Key' + c.toUpperCase(), vk: c.toUpperCase().charCodeAt(0) };
+  if (/\d/.test(c)) return { code: 'Digit' + c, vk: c.charCodeAt(0) };
+  const d = SHIFTED_DIGITS.indexOf(c);
+  if (d >= 0) return { code: 'Digit' + d, vk: 48 + d };
+  const p = PUNCT[c];
+  return p ? { code: p[0], vk: p[1] } : { code: undefined, vk: c.charCodeAt(0) };
+}
+// Text of up to KEYED_MAX printable ASCII characters is typed key by key, into a field that is known to have the focus: a page that listens for keydown, keypress or keyup (a tag box
+// that shows its suggestions on keyup, a mask, a search that waits for a pause) gets them, as it does from a person. Long text, a newline, a character that is not on a US keyboard, and
+// a focus that is not a field (a key there is a page's shortcut, not text) go in as one insertion, as before.
+const KEYED_MAX = 80;
+const keyed = text => text.length <= KEYED_MAX && /^[\x20-\x7e]+$/.test(text);
+
+async function typeText(tabId, text, s, look, field = false) {
   await gate(s, tabId, { act: 'type', ...look });                       // (into what has the focus now: a click before it may have moved it; look: what has it, as the call that watched it said)
-  // Short strings are inserted in small chunks so the typing is visible; long ones go in at once.
-  if (pace !== 'smooth' || text.length > 80) return cdp(tabId, 'Input.insertText', { text });
-  for (let i = 0; i < text.length; i += 3) {
-    await cdp(tabId, 'Input.insertText', { text: text.slice(i, i + 3) });
-    await sleep(12);
+  if (!field || !keyed(text)) {
+    // Short strings are inserted in small chunks so the typing is visible; long ones go in at once.
+    if (pace !== 'smooth' || text.length > 80) return cdp(tabId, 'Input.insertText', { text });
+    for (let i = 0; i < text.length; i += 3) {
+      await cdp(tabId, 'Input.insertText', { text: text.slice(i, i + 3) });
+      await sleep(12);
+    }
+    return;
   }
+  // The events go out one after the other without waiting for each answer: the browser takes them in the order they were sent, and the call costs one wait, not one for each.
+  const sent = [];
+  for (const [i, c] of [...text].entries()) {
+    const k = keyOf(c), base = { key: c, code: k.code, windowsVirtualKeyCode: k.vk, modifiers: 0 };
+    const down = cdp(tabId, 'Input.dispatchKeyEvent', { ...base, type: 'keyDown', text: c, unmodifiedText: c }), up = cdp(tabId, 'Input.dispatchKeyEvent', { ...base, type: 'keyUp' });
+    if (pace === 'smooth') { await down; await up; if (i % 3 === 2) await sleep(12); } else sent.push(down, up);       // (smooth: a character at a time, so that the typing is seen)
+  }
+  await Promise.all(sent);
 }
 
 // Press at one point, glide to another, release. HTML5 drag-and-drop is intercepted through CDP and
@@ -1113,6 +1148,7 @@ export const tools = {
         break;
       }
       case 'type': {
+        stirred.delete(tabId);                                // (said of this text only)
         const text = a.text ?? a.value;                       // models write value for text as often as text
         const asked = held.get(tabId);
         if (asked?.type === 'prompt') {                       // the answer to the page's question, given with Enter
@@ -1130,11 +1166,12 @@ export const tools = {
         const typed = String(text);
         const watched = await withTimeout(call(tabId, 'watch', [a.ref ?? null, true]).catch(() => null), 700), seenAt = Date.now();       // (to tell afterwards whether the text reached the field, and what has the focus now; an older page script has no such thing, and says nothing)
         await ov(tabId, 'typing', [typed]);
-        await typeText(tabId, typed, s, watched?.seen !== undefined ? { seen: [watched.seen], seenAt } : undefined);
+        await typeText(tabId, typed, s, watched?.seen !== undefined ? { seen: [watched.seen], seenAt } : undefined, watched?.seen?.editable === true);
         // Text that went nowhere is not "Typed 1 chars.": a reply that reads as success sent a model back to read the page and try again. Text that went in and is not in the box
         // (a widget took it) says what the box shows: a model that types it again, or sets it with form_input, has it twice.
         const said = await withTimeout(call(tabId, 'landed', [typed], frameOf(a.ref)).catch(() => null), 1500) || {};
         if (said.lost) throw new Error(`Typed ${typed.length} chars, but ${said.lost}`);
+        if (said.stirred) stirred.add(tabId);                  // the page drew something while it was typed to (suggestions, a count): the reply lists what is new, as a click's does
         out = `Typed ${typed.length} chars${said.note ? `; ${said.note}` : ''}.`;
         break;
       }
