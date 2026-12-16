@@ -1,6 +1,6 @@
 // Service worker: sessions, tab ownership, and the two ways in —
 // the native bridge (external harnesses via MCP/CLI) and the side panel (built-in agent).
-import { tools, notes, note, call, ov, pageOpener, busy, keepUp, lights, pillTab, ACTIONS, actionOf, urlOf, usage, bind, foreign, dialogOf, dialogLine, answers, release, drawing, stayed, DialogOpen, expectOf, expectProblem, beforehand, verify, verdict, fieldsOf, EXPECT_MS } from './tools.js';
+import { tools, notes, note, call, ov, pageOpener, busy, keepUp, lights, pillTab, ACTIONS, actionOf, urlOf, usage, bind, foreign, dialogOf, dialogLine, answers, release, drawing, stayed, DialogOpen, expectOf, expectProblem, beforehand, verify, verdict, EXPECT_MS } from './tools.js';
 import { downloadSays, downloadUrl, nameOf, related } from './downloads.js';
 import { sensitiveUrl } from './sensitive.js';
 import { riskyAction } from './risky.js';
@@ -24,7 +24,8 @@ function session(id, label) {
       opened: new Set(), pageOpened: new Map(), grouped: new Set(), kept: new Set(), named: '', collapsed: false,   // see "the end of a session"
       tabsTold: new Set(),                                          // the tabs whose id the agent has been told (see mention)
       downloads: new Set(), acting: new Map(), catching: null,      // see "downloads"
-      onActivity: pushStatus };   // tools.js calls it when `activity` changes
+      onActivity: pushStatus,     // tools.js calls it when `activity` changes
+      gate: (tabId, step) => gate(s, tabId, step) };   // and this before each input (see "asking before an action")
     sessions.set(id, s);
   }
   return s;
@@ -264,7 +265,7 @@ async function requestUser(s, tabId, args) {
 // Settings, "Site access": ask for every new site ('ask'), ask only for a sensitive one (sensitive.js) and before the agent types a password, a card or a one-time code, or presses the
 // submit of a form that has one, on a site that is not allowed yet ('sensitive'; see guard), or never ('act').
 // The same window asks before an action that "Before an agent acts for you" names (confirmActions, see guard): kind 'act', answered Allow (this one action) or Don't allow.
-const prompts = new Map();   // id -> { id, key, kind, host, line, what, why, s, windowId, choice, fresh, taken, waiters: Set<fn> }
+const prompts = new Map();   // id -> { id, key, kind, host, line, what, why, tabId, s, windowId, choice, fresh, taken, waiters: Set<fn> }
 const hostOf = url => { try { const u = new URL(url); return /^https?:$/.test(u.protocol) ? u.host : null; } catch { return null; } };
 const fullUrl = url => /^[a-z][a-z0-9+.-]*:/i.test(url) ? url : 'https://' + url;
 const settle1s = p => new Promise(res => { const t = setTimeout(done, 1000); function done() { clearTimeout(t); p.waiters.delete(done); res(); } p.waiters.add(done); });
@@ -297,12 +298,15 @@ function answer(p, choice) {
 }
 
 // One window for each question, shared by the calls that ask it (an agent that gave up waiting calls again and finds it, answered or not), and the answer of a call that waited.
-// Up to 45 s per call: harnesses time out tool calls at about 60 s, and the prompt stays open if this call gives up first. spec: { kind, key, host, line, what, why, waiting, no }.
+// Up to 45 s per call: harnesses time out tool calls at about 60 s, and the prompt stays open if this call gives up first. spec: { kind, key, host, line, what, why, waiting, no, tabId }.
 // An allowed action is allowed once: the call that takes the answer is the one that goes on.
 async function askUser(s, spec) {
   for (const [id, x] of prompts) if (x.choice && Date.now() >= x.fresh) prompts.delete(id);       // (an answer that nobody came back for)
   let p = [...prompts.values()].find(x => x.key === spec.key && !x.taken && (!x.choice || Date.now() < x.fresh));
   if (!p) {
+    // What the user decides on is the tab as it is: while one question about a tab is open, another action there does not open a second window (a pile of them), it is told to wait.
+    const open = spec.tabId != null && [...prompts.values()].find(x => x.tabId === spec.tabId && !x.choice);
+    if (open) throw new Error(`The user is deciding whether to allow ${open.what} on ${open.host}: wait for their answer, then try again.`);
     p = { id: crypto.randomUUID(), ...spec, s, windowId: null, choice: null, waiters: new Set() };
     prompts.set(p.id, p);
     pushStatus();
@@ -319,19 +323,36 @@ async function askUser(s, spec) {
   if (p.choice === 'deny') throw new Error(spec.no);
 }
 
+// While the user is deciding about an action in a tab (a question about it is open), the tab holds still: another action there waits for the answer, up to the wait of a question, and goes on
+// after it (the page it finds then is looked at again: see gate). The call that asked is one of them when it comes again, and takes its answer (it is kept for it, see askUser). Reads go on.
+async function holds(tabId) {
+  const open = () => [...prompts.values()].find(x => x.tabId === tabId && !x.choice);
+  for (let p = open(), until = Date.now() + 45000; p; p = open()) {
+    if (Date.now() >= until) throw new Error(`The user is still deciding whether to allow ${p.what} on ${p.host}: a prompt is open in the browser. Tell the user, or call again to keep waiting.`);
+    await settle1s(p);
+  }
+}
+
+// Is the user asked before this page is used? null: no. Else { host, why }: the site, and what its address looks like when it is a sensitive one.
 // before: set when the call is about a field or a form that 'sensitive' mode asks about even on a site that is not sensitive: what the agent is about to do ("type into a password field").
-async function checkSite(s, url, before) {
+async function sayso(s, url, before) {
   const host = hostOf(url);
-  if (!host || s.allowed?.has(host)) return;
+  if (!host || s.allowed?.has(host)) return null;
   await loadPerms();
-  if (permMode === 'act' || sites[host]) return;
+  if (permMode === 'act' || sites[host]) return null;
   let why = '';
   if (permMode === 'sensitive') {
     const sens = sensitiveUrl(url);
-    if (!sens.sensitive && !before) return;
+    if (!sens.sensitive && !before) return null;
     why = sens.sensitive ? sens.why : '';
   }
-  const doing = before ? ` to ${before}` : '';
+  return { host, why };
+}
+
+async function checkSite(s, url, before) {
+  const q = await sayso(s, url, before);
+  if (!q) return;
+  const { host, why } = q, doing = before ? ` to ${before}` : '';
   await askUser(s, {
     kind: before && !why ? 'field' : 'site', key: `${s.id}|${host}`, host, why, what: before || '', line: before ? `${before} on ${host}` : host,
     waiting: `Waiting for the user to allow ${s.label}${doing} on ${host}: a prompt is open in the browser. Tell the user, or call again to keep waiting.`,
@@ -350,66 +371,134 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
 });
 
 // ---------- asking before an action ----------
-// guard runs before a click, a typed text, a key or a form field is set, with the page it is on, and asks the user when settings say so:
-//   'sensitive' site access: typing into a password, card or one-time-code field, or pressing the submit of a form that has one, on a site that is not allowed yet;
+// gate runs for each input that does something, right before it goes in (tools.js calls it: the press of a click, each key of a sequence, the typed text, a field that is set, both ends of a
+// drag), and asks the user when settings say so:
+//   'sensitive' site access: typing into a password, card, PIN or one-time-code field (or into a sign-in or payment frame of another site), and pressing the submit of a form that has one,
+//     on a site that is not allowed yet;
 //   "Before an agent acts for you": a click, or an Enter or Space that presses a button, or an Enter in a field that submits a form, on a control whose name says it buys, pays or deletes
-//   (and, at the stricter level, sends, posts, publishes or changes settings; see risky.js). The user allows that one action, or refuses it.
-// What the action reaches is asked of the page just before (aim in content.js), so a name or a field is what is on the page now. It is a safety net on names and field types, not a
-// fence: a page that calls its buy button "Continue" gets by. A key sequence cannot be looked at key by key, so Enter and Space are pressed in a call of their own.
-const CLICKS = new Set(['left_click', 'double_click', 'triple_click', 'right_click']);
+//     (and, at the stricter level, sends, posts, publishes or changes settings; see risky.js), and a click or a key inside a payment frame of another site, whose buttons cannot be read.
+//     The user allows that one action, or refuses it.
+// What the input reaches is asked of the page at that moment (aim in content.js): the element at the point it is aimed at, or what has the focus, whatever tool the call was and whatever
+// ref it gave. The look comes with the call that finds the control (locate, hit, view and watch answer with it, see FRESH_MS), so that the check has no round trip of its own. A control is called by everything it says about itself (its aria-label, its text, its title, the alt of an image in it), so a page that labels its buy button "Continue"
+// does not get by. What the user allowed is the control they were shown: it is looked at again after the answer, and if it is another (or the page has moved) the user is asked again.
+// A page that cannot say what an input reaches (it is busy, or it answers with an error) is not acted on. It is a safety net on names and field types, not a fence: a page that calls its
+// buy button something else in every way, or draws it in a frame of another site that does not look like a payment, gets by.
 const lastOf = k => String(k).split('+').pop();                                  // "shift+Enter" is an Enter
 const isEnter = k => /^(?:enter|return)$/i.test(lastOf(k));
 const isSpace = k => /^(?:space|spacebar)$/i.test(lastOf(k));
-const isTyped = k => /^.$/u.test(k) || /^(?:space|spacebar)$/i.test(k);          // a character, as typed: not a combination with ctrl or cmd
-const FIELD_NAMES = { password: 'a password', card: 'a card', otp: 'a one-time code' };
+// A key that puts a character in the box that has the focus: a character (with shift or alt, as in shift+x), a space, a paste. Not a combination with ctrl or cmd (select all, copy), not Enter or Tab.
+const isTyped = k => {
+  const mods = String(k).split('+').slice(0, -1).map(m => m.toLowerCase()), last = lastOf(k);
+  return mods.some(m => ['ctrl', 'control', 'cmd', 'meta'].includes(m)) ? /^v$/i.test(last) : [...last].length === 1 || isSpace(k);
+};
+const FIELD_NAMES = { password: 'a password', card: 'a card', otp: 'a one-time code', pin: 'a PIN' };
+const into = kind => kind === 'login' ? 'a sign-in form from another site' : `${FIELD_NAMES[kind] ?? 'a secret'} field`;
 const shortName = n => { const t = [...clean(n, 61)]; return t.length > 60 ? `${t.slice(0, 59).join('')}…` : t.join(''); };       // (a page's words, shown in a window of the extension's: one line, not long)
+const GERUND = { click: 'clicking', 'right-click': 'right-clicking', 'double-click': 'double-clicking', 'triple-click': 'triple-clicking', 'drag from': 'dragging from', 'drag onto': 'dragging onto',
+  'press Enter': 'pressing Enter', 'press Space': 'pressing Space' };
 
-async function guard(s, name, args, tabId, url) {
-  const act = name === 'computer' ? actionOf(args) : name;
-  if (!CLICKS.has(act) && !['type', 'key', 'form_input'].includes(act)) return;
+// A frame of another site, whose page cannot be read: what it is is told by its title, its name and its address. A payment form (Stripe, Braintree and Adyen draw the card fields in a frame),
+// or a sign-in (an address that sensitive.js knows).
+const PAYMENT_FRAME = /card|cvc|cvv|expir|payment|stripe|braintree|adyen|checkout|secure/i;
+const frameKind = f => !f ? '' : PAYMENT_FRAME.test(`${f.title} ${f.name} ${f.src}`) ? 'card' : sensitiveUrl(f.src).sensitive ? 'login' : '';
+
+const AIM_MS = 1500;       // what an input reaches is looked at for this long: a page that does not say is not acted on (its click would wait for the same page, and land late)
+const FRESH_MS = 300;      // a look that came with the call that found the control is taken for this long; after it the page is asked again (the pace that glides slowly, a page that is busy)
+const couldNot = why => `The extension could not look at what this would reach (${why}), so it was not done. If the page is busy, wait a moment and try again; if it keeps failing, ask the user to do this step.`;
+// What the page says an input reaches. A ref that is gone is the one thing that may go unanswered: the action says so itself. Any other failure (the page is busy, the look throws) refuses.
+async function lookAt(tabId, ref, at, withNear) {
+  const got = await Promise.race([call(tabId, 'aim', [ref ?? null, at ?? null, !!withNear]).then(v => ({ v }), e => ({ e })), sleep(AIM_MS)]);
+  const e = got?.e;
+  if (e instanceof DialogOpen) throw e;                                          // (the page asks a question: that is what this call ends with)
+  if (e && /^fn is not a function/.test(e.message)) throw new Error('the check before an action needs this page reloaded: it was open before the extension was updated');
+  if (e && ref && /is stale or not found|is not a ref/.test(e.message)) return null;
+  if (!got || e) throw new Error(couldNot(e ? e.message : 'the page did not answer in time'));
+  return got.v;
+}
+
+async function gate(s, tabId, step) {
   await loadPerms();
-  const host = hostOf(url), level = confirmLevel();
-  const secrets = permMode === 'sensitive' && !!host && !s.allowed?.has(host) && !sites[host];       // secrets are asked about: this site is not allowed yet
-  const keys = act === 'key' ? String(args.text ?? args.value ?? args.key ?? '').trim().split(/\s+/) : [];
-  const presses = keys.some(k => isEnter(k) || isSpace(k)), typed = keys.some(isTyped);
-  const matters = act === 'type' || act === 'form_input' ? secrets : act === 'key' ? (level !== 'off' && presses) || (secrets && (presses || typed)) : level !== 'off' || secrets;
-  if (!matters) return;
-  if (keys.slice(1).some(k => isEnter(k) || isSpace(k))) {
-    throw new Error('Press Enter and Space in a call of their own (or a batch item of their own): the user is asked before an agent presses a button that buys, pays or deletes, or submits a form that has a password or a card, and what has the focus can only be looked at when the call starts.');
+  const level = confirmLevel(), act = step.act, key = step.key ?? '';
+  const press = act === 'key' && (isEnter(key) || isSpace(key));
+  const typing = act === 'type' || act === 'set' || (act === 'key' && isTyped(key));
+  const pressing = act === 'click' || act === 'drag' || press;
+  const confirms = level !== 'off' && pressing;                                      // it may buy, pay, delete
+  const watching = permMode === 'sensitive' && (pressing || typing);             // it may type a secret, or press the submit of a form that has one
+  if (!confirms && !watching) return;                                                // nothing to look at, and no call is made: a Tab, an input with the check off, a click in 'ask' mode
+  let url;                                                                       // the page's address, read when it is needed
+  const here = async () => url ??= (await chrome.tabs.get(tabId)).url;
+  let secrets = false;                                                           // secrets are asked about: this site is not allowed yet
+  if (watching) {
+    await checkSite(s, await here());                                            // the page may have moved on since the call began (a link, a redirect): its site is allowed first
+    const host = hostOf(url);
+    secrets = !!host && !s.allowed?.has(host) && !sites[host];
   }
-  // What it reaches: for form_input each of its fields; for a click or typing its ref or point; for a key what has the focus.
-  const refs = act === 'form_input' ? (args.fields != null ? fieldsOf(args.fields).map(f => f?.ref) : [args.ref]) : [args.ref ?? null];
-  for (const ref of refs) {
-    let seen;
-    try { seen = await call(tabId, 'aim', [ref ?? null, ref ? null : args.coordinate ?? null]); } catch (e) {
-      if (/not a function/.test(e.message)) throw new Error('the check before an action needs this page reloaded: it was open before the extension was updated');
-      return;                                                    // a ref that is stale, a page that cannot be scripted: the action says so itself
-    }
-    if (!seen) continue;
-    const key = keys[0] ?? '';
+  if (!confirms && !secrets) return;
+  if (level === 'all') await here();                                             // (a bare Save is a settings change on a page of settings, and nowhere else)
+
+  // The question this input comes to, for what it reaches: { ask } for a secret (the site's own question), { ask, key } for an action (key: the control and the words, as the user is shown them).
+  const question = async (seen, how) => {
+    const names = seen.names ?? [seen.name], frame = frameKind(seen.frame);
     // 1. a secret: typing into one, or pressing the submit of the form that has it
     if (secrets) {
-      const typing = act === 'type' || act === 'form_input' || (act === 'key' && isTyped(key));
-      const submitting = (CLICKS.has(act) && seen.submits) || (act === 'key' && ((isEnter(key) && (seen.input || seen.submits)) || (isSpace(key) && seen.submits)));
-      if (typing && seen.field) await checkSite(s, url, `type into ${FIELD_NAMES[seen.field] ?? 'a secret'} field`);
-      else if (submitting && seen.form?.field) await checkSite(s, url, `submit a form that has ${FIELD_NAMES[seen.form.field] ?? 'a secret'} field`);
+      const field = seen.field || (frame === 'card' || frame === 'login' ? frame : '');
+      const submitting = (act === 'click' && seen.submits) || (press && ((isEnter(key) && (seen.input || seen.submits)) || (isSpace(key) && seen.submits)));
+      if (typing && field) return { ask: () => checkSite(s, url, `type into ${into(field)}`) };
+      if (submitting && seen.form?.field) return { ask: () => checkSite(s, url, `submit a form that has ${into(seen.form.field)}`) };
+      if (press && field && !seen.field) return { ask: () => checkSite(s, url, field === 'login' ? `submit ${into(field)}` : `submit a form that has ${into(field)}`) };       // (Enter in a frame of another site: its form is not ours to read)
     }
-    // 2. a control that buys, pays, deletes (and at the stricter level sends, posts, publishes, changes settings)
-    if (level === 'off' || !(CLICKS.has(act) || (act === 'key' && (isEnter(key) || isSpace(key))))) continue;
-    let target = '', how = 'click';
-    if (CLICKS.has(act)) target = seen.acts ? seen.name : '';
-    else if (isEnter(key) && seen.input) { target = seen.form?.submit ?? ''; how = 'submit'; }               // Enter in a field presses its form's default button
-    else if (seen.acts && !(seen.role === 'link' && isSpace(key))) { target = seen.name; how = 'press'; }       // (Space does not follow a link)
-    if (!target || !riskyAction(target, level, url)) continue;
-    const shown = shortName(target), where = host ?? 'this page';
-    const will = how === 'click' ? `click “${shown}”` : how === 'submit' ? `press Enter to submit “${shown}”` : `press ${isEnter(key) ? 'Enter' : 'Space'} on “${shown}”`;
-    const doing = how === 'click' ? `clicking “${shown}”` : how === 'submit' ? `pressing Enter to submit “${shown}”` : `pressing ${isEnter(key) ? 'Enter' : 'Space'} on “${shown}”`;
-    await askUser(s, {
-      kind: 'act', key: `${s.id}|act|${where}|${how}|${shown}`, host: where, why: '', what: will, line: `${will} on ${where}`,
+    // 2. a control that buys, pays, deletes (and at the stricter level sends, posts, publishes, changes settings), or a payment frame, whose buttons cannot be read
+    if (!confirms) return null;
+    const click = step.button === 'right' ? 'right-click' : step.clicks === 3 ? 'triple-click' : step.clicks === 2 ? 'double-click' : 'click';
+    const verb = act === 'click' ? click : act === 'drag' ? how : `press ${isEnter(key) ? 'Enter' : 'Space'}`;
+    let said = [], rest = (n => `${act === 'key' ? 'on ' : ''}“${n}”`);
+    if (act === 'click' || act === 'drag') said = seen.acts ? names : [];
+    else if (isEnter(key) && seen.editable) {
+      // Enter in a box to type in: a one-line field presses its form's button; a box for several lines, or a field that has no form, may send what is typed when the page's script says so
+      // (a chat, a comment box): the buttons round it are asked about, at the stricter level only (it is a guess), and not for shift+Enter (a new line).
+      if (seen.input && seen.form) { said = [seen.form.submit]; rest = n => `to submit “${n}”`; }
+      else if (level === 'all' && !/(?:^|\+)(?:shift|alt)\+/i.test(key)) { said = [seen.form?.submit, ...seen.near]; rest = n => `(it may press “${n}”)`; }
+    } else if (seen.acts && !(seen.role === 'link' && isSpace(key))) said = names;       // (Space does not follow a link)
+    let shown = said.find(n => n && riskyAction(n, level, url));
+    if (shown == null && frame === 'card' && (act === 'click' || press)) {
+      shown = seen.frame.title || 'payment form';
+      rest = n => `in the payment form “${n}” of another site`;
+    }
+    if (shown == null) return null;
+    const where = hostOf(await here()) ?? 'this page', name = shortName(shown), will = `${verb} ${rest(name)}`, doing = `${GERUND[verb]} ${rest(name)}`;
+    const spec = {
+      kind: 'act', tabId, key: `${s.id}|act|${where}|${tabId}|${seen.id}|${will}`, host: where, why: '', what: will, line: `${will} on ${where}`,
       waiting: `Waiting for the user to allow ${doing} on ${where}: a prompt is open in the browser. Tell the user, or call again to keep waiting.`,
       no: `The user did not allow ${doing}. Don't retry; tell the user what you couldn't do.`,
-    });
+    };
+    return { ask: () => askUser(s, spec), key: spec.key };
+  };
+
+  // The look that came with the call that found the control (a locate, a hit, a view) is the first look, if it is fresh: the check costs no round trip of its own, and the page is asked
+  // only for a look after an answer, or when the call brought none.
+  const given = Array.isArray(step.seen) && Date.now() - step.seenAt < FRESH_MS ? step.seen : [];
+  const ref = act === 'set' ? step.ref : null;
+  const near = act === 'key';                                                    // (an Enter in a box to type in asks for the buttons round it)
+  const first = (i, at) => given[i] === undefined ? lookAt(tabId, ref, at, near) : given[i]?.error ? Promise.reject(new Error(couldNot(given[i].error))) : given[i];
+  let points = act === 'drag' ? [[step.from, 'drag from'], [step.to, 'drag onto']] : [[step.at ?? null, '']];
+  if (act === 'drag' && (await first(0, step.from))?.id === (await first(1, step.to))?.id) points = points.slice(0, 1);       // (it starts and ends on one control: a click on it, and one question)
+  let waited = false;                                                            // (the user was asked: what came with the call is old)
+  for (let round = 0; round < 3; round++) {
+    let moved = false;
+    for (const [i, [at, how]] of points.entries()) {
+      const seen = waited ? await lookAt(tabId, ref, at, near) : await first(i, at), q = seen && await question(seen, how);
+      if (!q) continue;
+      await q.ask();
+      waited = true;
+      if (!q.key) continue;
+      // What the user allowed is the control they were shown. The page had its time while they decided (45 s, or the two minutes an answer is kept): look again, and if it is another control,
+      // or says other words, the answer is not for it.
+      const now = await lookAt(tabId, ref, at, near);
+      if (!now || (await question(now, how))?.key !== q.key) { moved = true; break; }
+    }
+    if (!moved) return;
   }
+  throw new Error('The page changed while the user was deciding, so it was not done. Look at the page again, then try again.');
 }
 
 // A tab that closes while a call is working on it (the user closed it, or pressed Close tabs) fails the call with whatever the browser says at that moment:
@@ -429,7 +518,9 @@ async function expected(s, args, r, before) {                  // before: { tab,
   if (tabId == null || !s.tabs.has(tabId)) return add('Expect not checked: the tab is not open any more.');
   if (dialogOf(tabId)) return add('Expect not checked: the page is waiting on that dialog.');
   let got;
-  const done = await drawing(tabId, await chrome.tabs.get(tabId));          // (a tab nobody is looking at draws nothing, and the page cannot answer late there: it is drawn while it is waited for)
+  const tab = await chrome.tabs.get(tabId), not = await sayso(s, tab.url);          // (the page it ended on: what the expect reads from it is told, so the user has to have allowed it)
+  if (not) return add(`Expect not checked: the page is on ${not.host}, which the user has not allowed yet. read_page asks them.`);
+  const done = await drawing(tabId, tab);          // (a tab nobody is looking at draws nothing, and the page cannot answer late there: it is drawn while it is waited for)
   try { got = await verify(tabId, expectOf(args.expect), before.tab === tabId ? before.held : new Set()); } catch (e) {
     if (e instanceof DialogOpen) return add('Expect not checked: the page is waiting on that dialog.');
     throw new Unmet(`${said}\nExpect not checked (the action above was done): ${e.message}.`);
@@ -492,6 +583,26 @@ const OFF_LIMITS = [
 ];
 const offLimits = url => OFF_LIMITS.find(([re]) => re.test(url))?.[1];
 
+// What an agent may open with navigate or tabs_create: a web page, or the blank page. javascript: would run a script in the page that the tab is on (checkSite sees no site in it), file:
+// would let get_page_text read the user's disk, and data: and blob: draw pages that no site stands behind. (The browser's own pages are told by offLimits.) An address that is not one is
+// left for the browser to say so.
+function webOnly(url) {
+  let u;
+  try { u = new URL(fullUrl(String(url))); } catch { return ''; }
+  if (/^https?:$/.test(u.protocol) || (u.protocol === 'about:' && u.pathname === 'blank')) return '';
+  return `${u.protocol} addresses are not opened: an agent opens web pages (http: or https:) and about:blank. (javascript: would run a script in the page the tab is on, file: would read the user's disk.)`;
+}
+
+// The reply of an action carries the page it ended on (its title and address; an expect, its words). A page that the user has not allowed yet (a link led to it, a redirect, a click to
+// a checkout) is not told here: what it shows is for read_page to give, after the user's answer. Only the actions whose replies say a page are looked at (the others make no call).
+const TELLS_PAGE = new Set(['left_click', 'double_click', 'triple_click', 'right_click', 'key']);
+const tellsPage = (name, args) => name === 'navigate' || name === 'form_input' || (name === 'computer' && TELLS_PAGE.has(actionOf(args)));
+async function vetted(s, tabId, was, r) {
+  const now = await chrome.tabs.get(tabId).then(t => t.url, () => null);
+  if (!now || now === was) return r;
+  const q = await sayso(s, now);
+  return q ? `Done. The page it ended on is on ${q.host}, which the user has not allowed yet, so what it shows is not given here: read_page asks them.` : r;
+}
 // The first reply that uses a tab says which tab it is, on its first line (a model cannot close or switch to "its tab" without the number, and spent 6.5% of its
 // calls on finding it out): once for each tab. The side panel's agent works on the user's own tab and is not told.
 function mention(s, tabId, r) {
@@ -643,10 +754,10 @@ async function dispatchTool(s, name, args) {
     return list.length ? list.join('\n') : 'No tabs yet. Any tool call (or tabs_create) opens one.';
   }
   if (name === 'tabs_create') {
-    const no = offLimits(args.url || '');
+    const no = offLimits(args.url || '') || (args.url ? webOnly(args.url) : '');
     if (no) throw new Error(no);
     if (args.url) await checkSite(s, fullUrl(args.url));
-    const id = await newTab(s, args.url, args.foreground);
+    const id = await newTab(s, args.url && fullUrl(args.url), args.foreground);
     s.tabsTold.add(id);
     return `Created tabId=${id}`;
   }
@@ -700,9 +811,12 @@ async function dispatchTool(s, name, args) {
   if (name === 'download') return download(s, args);
   const fn = Object.hasOwn(tools, name) && tools[name];       // not a name every object has
   if (!fn) throw new Error(`unknown tool "${name}"`);
-  const no = name === 'navigate' && offLimits(args.url || '');
+  const to = name === 'navigate' && !/^(back|forward)$/.test(args.url);        // (an address to open, not a step in the history)
+  const no = name === 'navigate' && (offLimits(args.url || '') || (to ? webOnly(args.url) : ''));
   if (no) throw new Error(no);
+  if (to) args = { ...args, url: fullUrl(args.url) };                          // (the tab is told the address that was looked at, and checked, here)
   const tabId = await resolveTab(s, args);
+  if (!READ_ONLY.has(name) && !(name === 'computer' && args.action === 'screenshot') && !dialogOf(tabId)) await holds(tabId);       // (a screenshot is a read)
   const tab = await chrome.tabs.get(tabId);
   if (offLimits(tab.url || '') && !(name === 'computer' && args.action === 'screenshot')) {
     throw new Error('extensions cannot read this page (a browser page, view-source: or the Web Store). Open another tab with tabs_create, or close this one with tabs_close.');
@@ -710,15 +824,15 @@ async function dispatchTool(s, name, args) {
   const asked = dialogOf(tabId);                       // a confirm or prompt the page is waiting on: nothing else gets through
   if (asked && (!asked.told || !answers(name, args, asked))) return dialogLine(asked);        // (a question the agent has not been shown is shown first)
   await foreign(s, tabId, args, s.linked);
-  await checkSite(s, name === 'navigate' && !/^(back|forward)$/.test(args.url) ? fullUrl(args.url) : tab.url);
+  await checkSite(s, to ? args.url : tab.url);
   if (asks.has(tabId) && !READ_ONLY.has(name)) throw new Error(asks.get(tabId).result
     ? 'The user has answered your request_user in the browser. Call request_user to get their answer and the page they ended on.'
     : 'The user is handling this tab (request_user is pending). Call request_user again to wait for them, or with user_done: true if they told you they are finished.');
-  if (!asked) await guard(s, name, args, tabId, tab.url);          // (the key that answers a page's confirm is not a press of a button)
   const done = asked ? () => {} : await drawing(tabId, tab);       // (a page held by a dialog answers nothing but the dialog's answer, and the switch would wait for it)
   const over = acts(s, tabId, name);
   let r;
   try { r = await fn(tabId, args, s); } catch (e) { if (e instanceof DialogOpen) return dialogLine(e.dialog); throw e; } finally { done(); over(); }       // the page opened a dialog meanwhile: that is the result
+  if (typeof r === 'string' && tellsPage(name, args)) r = await vetted(s, tabId, tab.url, r);
   await Promise.all(attributing);                      // a download that this call started is told in its result (attribute)
   if (mayOpenTab(name, args)) await new Promise(res => setTimeout(res, 50));   // let tabs.onCreated land for popups
   r = mention(s, tabId, r);

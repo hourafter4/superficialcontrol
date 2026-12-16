@@ -41,9 +41,11 @@ async function answer(button) {
   const win = await ctx.waitForEvent('page', { predicate: p => p.url().includes('permission.html'), timeout: 20000 });
   await win.waitForSelector('#what');
   const asked = await win.textContent('#title'), buttons = await win.locator('button:visible').allInnerTexts();
-  await win.click(`#${button}`);
+  await press(win, `#${button}`);
   return { asked, buttons };
 }
+// The window goes as the answer is heard: a click that closes it may be reported as one on a page that was closed.
+const press = (win, sel) => win.click(sel).catch(e => { if (!/closed/i.test(e.message)) throw e; });
 const click = (r, extra = {}) => A.call('computer', { action: 'left_click', ref: r, ...extra });
 const refs = async () => text(await A.call('read_page', { full: true }));
 
@@ -120,11 +122,21 @@ test('Enter in a field presses the form\'s button: "Delete account" asks, a sear
   assert.equal(await title(), 'account deleted');
 });
 
-test('Enter and Space are pressed in a call of their own: a sequence cannot be looked at key by key', async () => {
+test('a key sequence is looked at key by key: an Enter after a Tab is on the control the Tab came to', async () => {
+  const host = new URL(base).host, before = await page.locator('#log li').count();
   await page.focus('#reason');
-  const err = await A.call('computer', { action: 'key', text: 'Tab Enter' }).then(() => null, e => e);
-  assert.match(err?.message || '', /^Press Enter and Space in a call of their own/);
-  assert.equal(await A.call('computer', { action: 'key', text: 'Tab Tab' }).then(() => 'ok'), 'ok', 'a sequence of other keys is not touched');
+  const [said, err] = await Promise.all([answer('deny'), A.call('computer', { action: 'key', text: 'Tab Enter' }).then(() => null, e => e)]);
+  assert.equal(said.asked, `Codex wants to press Enter on “Delete account” on ${host}`);
+  assert.equal(err?.message, 'The user did not allow pressing Enter on “Delete account”. Don\'t retry; tell the user what you couldn\'t do. (Already pressed: Tab. When you call again, send only the keys that are left: Enter.)');
+  assert.equal(await page.locator('#log li').count(), before, 'the form was not submitted');
+  await page.focus('#reason');
+  const [, out] = await Promise.all([answer('allow'), A.call('computer', { action: 'key', text: 'Tab Enter' })]);
+  assert.match(text(out), /Pressed Tab Enter/);
+  assert.equal(await page.locator('#log li').count(), before + 1, 'the Allow let the one Enter through');
+  assert.equal(await title(), 'account deleted');
+  await page.focus('#reason');
+  assert.equal(await A.call('computer', { action: 'key', text: 'Tab Tab' }).then(() => 'ok'), 'ok', 'a sequence of other keys asks nothing');
+  assert.equal(prompts().length, 0);
 });
 
 test('in a batch, each item is asked about: a refusal stops the batch there', async () => {
@@ -181,7 +193,7 @@ test('a call that waits 45 s without an answer says the prompt is open; the wind
   const second = click(r);                                         // the agent calls again: the same window, not another
   await sleep(500);
   assert.equal(prompts().length, 1);
-  await win.click('#allow');
+  await press(win, '#allow');
   assert.match(text(await second), /Clicked/);
   assert.equal(prompts().length, 0);
 });
@@ -196,7 +208,7 @@ test('an answer that came between two calls is kept for the one that comes again
   assert.match((await first)?.message, /a prompt is open/);
   await unskip(sw);
   const before = await page.locator('#log li').count();
-  await win.click('#deny');                                         // the user answers while no call is waiting
+  await press(win, '#deny');                                         // the user answers while no call is waiting
   const err = await click(r).then(() => null, e => e);
   assert.match(err?.message || '', /^The user did not allow clicking “Place order”/, 'the refusal is told, and the user is not asked again');
   assert.equal(prompts().length, 0);
@@ -220,7 +232,7 @@ test('the window cannot be answered by the page, by a script click, or by anothe
   assert.equal(heard, undefined, 'nobody answered the message');
   assert.equal(win.isClosed(), false, 'the question is still there');
   assert.equal(await page.locator('#log li').count(), before, 'nothing was clicked');
-  await win.click('#deny');                                                               // only the user, in that window
+  await press(win, '#deny');                                                               // only the user, in that window
   assert.match((await pending).message, /did not allow clicking “Place order”/);
 });
 
@@ -237,7 +249,7 @@ test('the Agents view says what an agent is waiting for', async () => {
   assert.equal(mine.state, 'waiting');
   assert.equal(mine.activity, `Waiting for you to allow click “Place order” on ${new URL(base).host}`);
   assert.equal(typeof mine.permWindow, 'number');
-  await win.click('#deny');
+  await press(win, '#deny');
   await pending;
 });
 
@@ -260,7 +272,7 @@ test('the agent in the side panel is asked about too, and the window says who as
   await win.waitForSelector('#what');
   assert.equal(await win.textContent('#who'), 'Side panel agent');
   assert.match(await win.textContent('#title'), /^Test model wants to click “Place order”/);
-  await win.click('#deny');
+  await press(win, '#deny');
   assert.match(await run, /The user did not allow clicking “Place order”/);
   await panel.close();
 });

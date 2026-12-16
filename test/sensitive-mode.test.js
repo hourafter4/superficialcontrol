@@ -34,13 +34,15 @@ before(async () => {
 after(async () => { for (const c of clients) c.close(); await ctx?.close(); srv?.close(); });
 const forget = () => sw.evaluate(() => chrome.storage.local.set({ sites: {} })).then(() => sleep(100));
 
+// The window goes as the answer is heard: a click that closes it may be reported as one on a page that was closed.
+const press = (win, sel) => win.click(sel).catch(e => { if (!/closed/i.test(e.message)) throw e; });
 // The user answers the window with a real click, and says what it asked.
 async function answer(button) {
   const win = await ctx.waitForEvent('page', { predicate: p => p.url().includes('permission.html'), timeout: 20000 });
   await win.waitForSelector('#title');
   await sleep(100);                                                  // (the window fills in what it asks a moment after it opens)
   const asked = await win.textContent('#title'), note = await win.textContent('#note');
-  await win.click(`#${button}`);
+  await press(win, `#${button}`);
   return { asked, note };
 }
 // An agent that has opened the fields page and listed it.

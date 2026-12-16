@@ -331,19 +331,23 @@ async function pageInfo(tabId) {
 // A point named by coordinates, with what is there (the nearest listed element and its ref, else its tag and text): so a click
 // that was aimed blind says what it hit. An older content script has no hit(): the point alone. The page answers on its main thread,
 // so a busy one is not waited for (the click goes on without the name); `look` false: the name would not be used (scroll).
-async function point(tabId, [x, y], look = true) {
-  let on = null;
+// seen: also what a click there reaches (aim in content.js), said with the answer: the check before the click (gate) takes it, and goes to the page for it only when it has none.
+async function point(tabId, [x, y], look = true, seen = false) {
+  let on = null, saw;
   if (look) {
-    const range = take(tabId, RANGE);
-    const got = await withTimeout(call(tabId, 'hit', [x, y, range?.floor]).catch(() => undefined), 700);      // undefined: no answer yet, and it may still give a number out
-    if (got !== undefined) { listed(tabId, got || '', range); on = got; }
+    const range = take(tabId, RANGE), args = [x, y, range?.floor];
+    const plain = () => call(tabId, 'hit', args).then(on => ({ on }));
+    const ask = (seen ? call(tabId, 'hitSeen', args).catch(e => /not a function/.test(e.message) ? plain() : Promise.reject(e)) : plain()).catch(() => undefined);       // (an older page script has no hitSeen)
+    const got = await withTimeout(ask, 700);      // undefined: no answer yet, and it may still give a number out
+    if (got !== undefined) { listed(tabId, got.on || '', range); on = got.on; saw = got.seen; }
   }
-  return { x, y, desc: `(${x}, ${y})${on ? ` on ${on}` : ''}` };
+  return { x, y, desc: `(${x}, ${y})${on ? ` on ${on}` : ''}`, ...(saw !== undefined ? { seen: saw, seenAt: Date.now() } : {}) };
 }
 
-async function target(tabId, args, look = true) {
-  if (args.ref) return call(tabId, 'locate', [args.ref]);
-  if (args.coordinate) return point(tabId, args.coordinate, look);
+// want: the point comes with what a click there reaches (see point).
+async function target(tabId, args, look = true, want = false) {
+  if (args.ref) { const loc = await call(tabId, 'locate', [args.ref, want]); if (loc.seen !== undefined) loc.seenAt = Date.now(); return loc; }
+  if (args.coordinate) return point(tabId, args.coordinate, look, want);
   throw new Error('need ref or coordinate');       // (usage() says so first, with the action's name)
 }
 
@@ -416,8 +420,14 @@ async function moveTo(tabId, loc, wait = false) {
   if (wait) await moved; else moved.catch(() => {});
 }
 
-async function click(tabId, loc, { button = 'left', clickCount = 1 } = {}) {
+// Every input that does something goes through gate(): the service worker looks at what the input is about to reach, the page as it is at that moment, and asks the user when settings say
+// so (see "asking before an action" in sw.js). It throws to refuse. Whatever tool led here (a click, type with a ref, a drag, a dropdown picked by form_input, an upload that clicks, a key
+// in a sequence), a press is looked at where it is made, at the point it is made at: not at what the call said it was about.
+const gate = (s, tabId, step) => s.gate(tabId, step);
+
+async function click(tabId, loc, s, { button = 'left', clickCount = 1 } = {}) {
   await moveTo(tabId, loc);
+  await gate(s, tabId, { act: 'click', at: [loc.x, loc.y], clicks: clickCount, button, ...(loc.seen !== undefined ? { seen: [loc.seen], seenAt: loc.seenAt } : {}) });
   for (let i = 1; i <= clickCount; i++) {
     await cdp(tabId, 'Input.dispatchMouseEvent', { type: 'mousePressed', x: loc.x, y: loc.y, button, clickCount: i });
     await cdp(tabId, 'Input.dispatchMouseEvent', { type: 'mouseReleased', x: loc.x, y: loc.y, button, clickCount: i });
@@ -458,7 +468,8 @@ async function pressKey(tabId, combo) {
   await cdp(tabId, 'Input.dispatchKeyEvent', { ...base, type: 'keyUp' });
 }
 
-async function typeText(tabId, text) {
+async function typeText(tabId, text, s, look) {
+  await gate(s, tabId, { act: 'type', ...look });                       // (into what has the focus now: a click before it may have moved it; look: what has it, as the call that watched it said)
   // Short strings are inserted in small chunks so the typing is visible; long ones go in at once.
   if (pace !== 'smooth' || text.length > 80) return cdp(tabId, 'Input.insertText', { text });
   for (let i = 0; i < text.length; i += 3) {
@@ -469,9 +480,10 @@ async function typeText(tabId, text) {
 
 // Press at one point, glide to another, release. HTML5 drag-and-drop is intercepted through CDP and
 // replayed as drag events, because a synthetic mouse can't drive the OS drag loop.
-async function drag(tabId, from, to) {
+async function drag(tabId, from, to, s) {
   const st = attached.get(tabId);
   await moveTo(tabId, from);
+  await gate(s, tabId, { act: 'drag', from: [from.x, from.y], to: [to.x, to.y], ...(from.seen !== undefined && to.seen !== undefined ? { seen: [from.seen, to.seen], seenAt: Math.min(from.seenAt, to.seenAt) } : {}) });       // (a drag that starts and ends on one control is a click on it)
   await cdp(tabId, 'Input.setInterceptDrags', { enabled: true });
   let dragData = null;
   st.drag = d => { dragData = d; };
@@ -734,7 +746,7 @@ export function verdict(got) {
 // page leaves it up (a list of checkboxes stays open after a tick, over what is below it). It is only picked if the page took it: nothing changed is an error, so that a batch
 // stops and the agent does not go on as if it were set. What the page says is given in part (a long option, a long value): the reply is not the page.
 const shortly = (t, n = 80) => t.length > n ? t.slice(0, n - 1) + '…' : t;
-async function pick(tabId, a, loc) {
+async function pick(tabId, a, loc, s) {
   const want = String(a.value), q = JSON.stringify(shortly(want));
   if (!want.trim()) throw new Error(`${loc.desc} is a dropdown: form_input needs the text of the option to choose, and the value is empty`);
   const look = () => call(tabId, 'choices', [a.ref, want, Date.now() - (drove.get(tabId) || 0)]);
@@ -742,7 +754,7 @@ async function pick(tabId, a, loc) {
   let c = await look();
   const was = c.value, opened = !c.open;
   if (c.says && opened) return `already shows ${JSON.stringify(shortly(c.value))}`;                // set, not toggled
-  if (opened) { await click(tabId, loc); await settle(tabId); c = await look(); }
+  if (opened) { await click(tabId, loc, s); await settle(tabId); c = await look(); }
   let up = c.open, said, failed;                                                     // up: the list is there now (not once the page has gone on to another page)
   try {
     if (!c.hit) {
@@ -753,7 +765,7 @@ async function pick(tabId, a, loc) {
     const text = JSON.stringify(shortly(c.hit.text));
     if (c.hit.selected === true) said = `already ${text} (selected)`;                      // a checkbox clicked again would be cleared
     else {
-      await click(tabId, c.hit);
+      await click(tabId, c.hit, s);
       await settle(tabId);
       const now = await look().catch(e => { if (/stale or not found|did not respond/.test(e.message)) return null; throw e; });
       up = !!now?.open;
@@ -767,16 +779,16 @@ async function pick(tabId, a, loc) {
       else throw new Error(`clicked ${text}, but ${loc.desc} still shows ${shows}: the page did not take it (read_page shows what changed)`);
     }
   } catch (e) { failed = e; }
-  const left = opened && up && await shut(tabId, a, look);
+  const left = opened && up && await shut(tabId, a, look, s);
   if (failed) throw failed;
   return said + (left ? ' (its list is still open: click it to close it)' : '');
 }
 // Close a list that this call opened and the page left up: click what opens it, as a user does (a page may ignore the first click after a tick: cvbankas.lt), and once more.
 // Not Escape: in a dialog it closes the dialog, and the choice with it. True if it is still up.
-async function shut(tabId, a, look) {
+async function shut(tabId, a, look, s) {
   for (let i = 0; i < 2; i++) {
     try {
-      await click(tabId, await call(tabId, 'locate', [a.ref]));                           // (where it is now: the page may have scrolled to the option)
+      await click(tabId, await call(tabId, 'locate', [a.ref]), s);                        // (where it is now: the page may have scrolled to the option)
       await settle(tabId);
       if (!(await look()).open) return false;
     } catch { return false; }                                                          // (the page has gone on, and the list with it)
@@ -786,12 +798,13 @@ async function shut(tabId, a, look) {
 
 // One field of form_input: where it is, what the page says when it is set (a dropdown the page draws is picked with clicks). With more to do after it (the next field, the next
 // action of a batch), text typed into a box that offers a list is not a choice made: that is a failure, so that they are not done on it.
-async function setField(tabId, a, s, more = false) {
-  const loc = await call(tabId, 'locate', [a.ref]);
+async function setField(tabId, a, s, more = false, looked = false) {
+  const loc = await call(tabId, 'locate', [a.ref, 'ref']), seenAt = Date.now();                 // (with what the ref is, for the check before it is set)
   await begin(tabId, s, `Setting ${loc.desc}`);
   await moveTo(tabId, loc);
+  if (!looked) await gate(s, tabId, { act: 'set', ref: a.ref, ...(loc.seen !== undefined ? { seen: [loc.seen], seenAt } : {}) });       // (looked: the fields of a list were all looked at before the first was set)
   let r = await orDialog(tabId, call(tabId, 'setValue', [a.ref, a.value])) ?? 'the page opened a dialog';
-  if (r?.pick) r = await pick(tabId, a, loc);
+  if (r?.pick) r = await pick(tabId, a, loc, s);
   ov(tabId, 'ripple', [loc.x, loc.y]);
   ov(tabId, 'highlight', [null]);
   if (more && /\(typed only: pick an option/.test(r)) throw new Error(`${loc.desc}: the text is typed, but no option is picked: click an option of its list`);
@@ -869,8 +882,9 @@ export const tools = {
     // Several fields in one call: each as form_input sets one, each result said. The first that fails ends it (what follows may need it: a dropdown that shows the next field),
     // and the reply says which were not set. A page that opens a dialog meanwhile ends it too, and the dialog is the end of the reply.
     const list = fieldsOf(a.fields), lines = [];
+    for (const f of list) await gate(s, tabId, { act: 'set', ref: f.ref });          // all of them are looked at before the first is set: a refusal leaves the form as it was
     for (const [i, f] of list.entries()) {
-      try { lines.push(`${i + 1}. ${await setField(tabId, { ref: f.ref, value: f.value }, s, true)}`); } catch (e) {
+      try { lines.push(`${i + 1}. ${await setField(tabId, { ref: f.ref, value: f.value }, s, true, true)}`); } catch (e) {
         const later = list.length - i - 1;
         if (e instanceof DialogOpen) { lines.push(`${i + 1}. ${f.ref}: the page opened a dialog${later ? `; ${later} later field(s) not set` : ''}`); return lines.join('\n'); }
         lines.push(`${i + 1}. ${f.ref}: FAILED ${e.message}`);
@@ -903,7 +917,7 @@ export const tools = {
       const chooser = new Promise(r => { st.chooser = r; });
       await cdp(tabId, 'Page.setInterceptFileChooserDialog', { enabled: true });
       try {
-        await click(tabId, loc);
+        await click(tabId, loc, s);
         const c = await withTimeout(chooser, 3000);
         if (!c) throw new Error(`${loc.desc} did not open a file chooser. Use the ref of the upload button or file input, or read_page with filter "all" after opening the upload dialog.`);
         if (c.mode === 'selectSingle' && a.paths.length > 1) throw new Error(`${loc.desc} takes one file; got ${a.paths.length}`);
@@ -923,10 +937,10 @@ export const tools = {
     let out = '';
     switch (act) {
       case 'left_click': case 'double_click': case 'triple_click': case 'right_click': {
-        const loc = await target(tabId, a);
+        const loc = await target(tabId, a, true, true);
         await begin(tabId, s, `Clicking ${loc.desc}`);
         const urlBefore = (await chrome.tabs.get(tabId)).url;
-        await click(tabId, loc, { button: act === 'right_click' ? 'right' : 'left',
+        await click(tabId, loc, s, { button: act === 'right_click' ? 'right' : 'left',
           clickCount: act === 'double_click' ? 2 : act === 'triple_click' ? 3 : 1 });
         await settle(tabId);
         if (a.ref && loc.off === false && loc.submits) await working(tabId, a.ref);
@@ -935,10 +949,10 @@ export const tools = {
         break;
       }
       case 'left_click_drag': {
-        const from = a.start_ref ? await call(tabId, 'locate', [a.start_ref]) : await point(tabId, a.start_coordinate);
-        const to = await target(tabId, a);
+        const from = a.start_ref ? await target(tabId, { ref: a.start_ref }, true, true) : await point(tabId, a.start_coordinate, true, true);
+        const to = await target(tabId, a, true, true);
         await begin(tabId, s, `Dragging ${from.desc} to ${to.desc}`);
-        const kind = await drag(tabId, from, to);
+        const kind = await drag(tabId, from, to, s);
         await settle(tabId);
         out = `Dragged ${from.desc} to ${to.desc} (${kind} drag).`;
         break;
@@ -959,15 +973,15 @@ export const tools = {
           break;
         }
         if (a.ref || a.coordinate) {
-          const loc = await target(tabId, a);
+          const loc = await target(tabId, a, true, true);
           await begin(tabId, s, `Typing into ${loc.desc}`);
-          await click(tabId, loc);
+          await click(tabId, loc, s);
           if (a.clear) await pressKey(tabId, 'ctrl+a');
         } else await begin(tabId, s, 'Typing');
         const typed = String(text);
-        await withTimeout(call(tabId, 'watch', [a.ref ?? null]).catch(() => null), 700);       // (to tell afterwards whether the text reached the field; an older page script has no such thing, and says nothing)
+        const watched = await withTimeout(call(tabId, 'watch', [a.ref ?? null, true]).catch(() => null), 700), seenAt = Date.now();       // (to tell afterwards whether the text reached the field, and what has the focus now; an older page script has no such thing, and says nothing)
         await ov(tabId, 'typing', [typed]);
-        await typeText(tabId, typed);
+        await typeText(tabId, typed, s, watched?.seen !== undefined ? { seen: [watched.seen], seenAt } : undefined);
         // Text that went nowhere is not "Typed 1 chars.": a reply that reads as success sent a model back to read the page and try again. Text that went in and is not in the box
         // (a widget took it) says what the box shows: a model that types it again, or sets it with form_input, has it twice.
         const said = await withTimeout(call(tabId, 'landed', [typed]).catch(() => null), 1500) || {};
@@ -994,9 +1008,19 @@ export const tools = {
           break;
         }
         await begin(tabId, s, `Pressing ${keys}`);
-        const view = () => withTimeout(call(tabId, 'view', []).catch(() => null), 700);       // (null: an older page script has none, or the page is busy: then nothing is said about it)
-        const was = await view();
-        for (const k of keys.split(/\s+/)) await pressKey(tabId, k);
+        const view = look => withTimeout(call(tabId, 'view', [look]).catch(() => null), 700);       // (null: an older page script has none, or the page is busy: then nothing is said about it)
+        const was = await view(true), seen = was?.seen, seenAt = Date.now();                        // (the look at what has the focus comes with it: the first key is gated on that)
+        if (was) delete was.seen;
+        const list = keys.split(/\s+/);
+        for (const [i, k] of list.entries()) {
+          // Each key is looked at when it is pressed, at what has the focus then (an Enter after a Tab is on the control the Tab came to). A refusal says which keys were already pressed:
+          // the call that comes again sends the rest, not the keys that moved the focus once already.
+          try { await gate(s, tabId, { act: 'key', key: k, ...(i === 0 && seen !== undefined ? { seen: [seen], seenAt } : {}) }); } catch (e) {
+            if (i && !(e instanceof DialogOpen)) throw new Error(`${e.message} (Already pressed: ${list.slice(0, i).join(' ')}. When you call again, send only the keys that are left: ${list.slice(i).join(' ')}.)`);
+            throw e;
+          }
+          await pressKey(tabId, k);
+        }
         await settle(tabId);
         const now = was && await view();
         if (now && JSON.stringify(now) === JSON.stringify(was)) unmoved.add(tabId);

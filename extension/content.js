@@ -664,10 +664,12 @@
     return same.length ? ` Other controls with that name: ${same.slice(0, 4).join(', ')} (they may be in other rows).` : '';
   }
 
-  function locate(ref) {
+  function locate(ref, look) {
     const e = el(ref);
     if (!visible(e)) throw new Error(`${refOf.get(e)} is hidden now (the page no longer shows it).${replacement(e)} Re-read the page.`);
-    return place(e);
+    const loc = place(e);
+    if (look) loc.seen = look === 'ref' ? looked(null, false, ref) : looked([loc.x, loc.y]);       // what a click there reaches (a field that is set: what the ref is), said with the answer: the check costs no round trip of its own
+    return loc;
   }
   // Where an element is in the top viewport (scrolled into view if it is not), and what to call it.
   function place(e) {
@@ -716,13 +718,15 @@
   // and what is in that field and selected (a listing gives a value only up to 60 characters).
   const focusIds = new WeakMap();
   let focusCount = 0;
-  const view = () => {
+  const view = look => {
     const f = document.activeElement;
     if (f && !focusIds.has(f)) focusIds.set(f, ++focusCount);
     let inner = 0;
     for (let e = f; e; e = e.parentElement) inner += e.scrollTop + e.scrollLeft;
     const text = typeof f?.value === 'string' ? f.value.length : f?.isContentEditable ? f.innerText.length : 0;
-    return { x: scrollX, y: scrollY, focus: f ? focusIds.get(f) : 0, inner, text, sel: [f?.selectionStart ?? 0, f?.selectionEnd ?? 0] };
+    const v = { x: scrollX, y: scrollY, focus: f ? focusIds.get(f) : 0, inner, text, sel: [f?.selectionStart ?? 0, f?.selectionEnd ?? 0] };
+    if (look) v.seen = looked(null, true);                    // (what a key reaches, said with the answer, as locate does for a click)
+    return v;
   };
 
   // What a click at (x, y) lands on, for a click by coordinates to say what it hit: the nearest listed element around the point,
@@ -732,7 +736,8 @@
     let e = document.elementFromPoint(x, y);
     for (let i = 0; e && i < 5; i++) {
       let inner = null;
-      if (e.shadowRoot) inner = e.shadowRoot.elementFromPoint(x, y);
+      const root = e.shadowRoot || (typeof chrome !== 'undefined' && chrome.dom?.openOrClosedShadowRoot?.(e));       // (a closed one too: a button of a web component is as much a button)
+      if (root) inner = root.elementFromPoint(x, y);
       else if (e.tagName === 'IFRAME' && e.contentDocument) {
         const b = e.getBoundingClientRect();
         x -= b.left + e.clientLeft; y -= b.top + e.clientTop;
@@ -756,6 +761,11 @@
     }
     const page = e === document.documentElement || e === document.body, t = page ? '' : clip(e.innerText, 40);
     return `<${e.tagName.toLowerCase()}>${t ? ' ' + JSON.stringify(t) : ''}`;
+  }
+
+  // hit(), and what a click at that point reaches (aim), in one answer.
+  function hitSeen(x, y, floor) {
+    return { on: hit(x, y, floor), seen: looked([x, y]) };
   }
 
   // ---------- find ----------
@@ -1209,16 +1219,22 @@
   }
 
   // ---------- what an action is about to touch ----------
-  // Asked by the service worker before it clicks, types or presses a key (guard in sw.js), to decide whether the user is asked first: what the action will reach, by ref, by
-  // point, or (neither given) what has the focus: its role and name; whether it is a field that holds a secret (a password, a card, a one-time code); and, for a control in a form
-  // or a field of one, the name of the form's submit button and whether the form has such a field. It only reads: nothing is scrolled, drawn or clicked, and no value is said.
-  const word = src => new RegExp(`(?<![a-z])(?:${src})(?![a-z])`, 'i');
+  // Asked by the service worker (gate in sw.js) just before an input goes in (the press of a click, a key, the text typed, a field set), to decide whether the user is asked first:
+  // what the input will reach, by ref, by point, or (neither given) what has the focus: its role and every name it goes by; whether it is a field that holds a secret (a
+  // password, a card, a one-time code); and, for a control in a form or a field of one, the name of the form's submit button and whether the form has such a field. It only
+  // reads: nothing is scrolled, drawn or clicked, and no value is said.
+  // Unicode letters count as letters: "Kortelės numeris" is a card number.
+  const word = src => new RegExp(`(?<!\\p{L})(?:${src})(?!\\p{L})`, 'iu');
   // What a checkout or a sign-in calls its fields, when it does not say with autocomplete: a card number, its security code, its expiry; a code that is sent or generated.
-  const CARD = word(String.raw`card[\s_-]*(?:num(?:ber)?|no|nr|security|verification)|cc[\s_-]*(?:num(?:ber)?|no|exp|csc|cvc|cvv)|cardnumber|ccnum|cvv2?|cvc2?|cvn|csc|credit[\s_-]*card|debit[\s_-]*card|expir(?:y|ation)|exp[\s_-]*(?:date|month|year)|mm[\s_/-]*yy|kortel\w*[\s_-]*numer\w*|kartennummer|kreditkarte|num[eé]ro[\s_-]*de[\s_-]*carte|n[uú]mero[\s_-]*(?:de|do|da)[\s_-]*(?:tarjeta|cart[aã]o)`);
-  const OTP = word(String.raw`otp|totp|one[\s_-]*time|2fa|mfa|two[\s_-]*factor|verification[\s_-]*code|security[\s_-]*code|auth(?:entication|enticator)?[\s_-]*code|sms[\s_-]*code|passcode|authenticator|vienkartin\w*|patvirtinimo[\s_-]*kod\w*|verifizierungscode|best[aä]tigungscode|code[\s_-]*de[\s_-]*v[eé]rification|c[oó]digo[\s_-]*de[\s_-]*(?:verificaci[oó]n|seguridad|verifica[cç][aã]o)`);
-  const PASSWORD = word(String.raw`password|passwd|pwd|slapta[zž]od\w*|passwort|mot[\s_-]*de[\s_-]*passe|contrase[nñ]a|senha`);
+  const CARD = word(String.raw`card[\s_-]*(?:num(?:ber)?|no|nr|security|verification)|cc[\s_-]*(?:num(?:ber)?|no|exp|csc|cvc|cvv)|cardnumber|ccnum|cvv2?|cvc2?|cvn|csc|credit[\s_-]*card|debit[\s_-]*card|expir(?:y|ation)|exp[\s_-]*(?:date|month|year)|mm[\s_/-]*yy|kortel\p{L}*[\s_-]*numer\p{L}*|kartennummer|kreditkarte|num[eé]ro[\s_-]*de[\s_-]*carte|n[uú]mero[\s_-]*(?:de|do|da)[\s_-]*(?:tarjeta|cart[aã]o)`);
+  const OTP = word(String.raw`otp|totp|one[\s_-]*time|2fa|mfa|two[\s_-]*factor|verification[\s_-]*code|security[\s_-]*code|auth(?:entication|enticator)?[\s_-]*code|sms[\s_-]*code|passcode|authenticator|vienkartin\p{L}*|patvirtinimo[\s_-]*kod\p{L}*|verifizierungscode|best[aä]tigungscode|code[\s_-]*de[\s_-]*v[eé]rification|c[oó]digo[\s_-]*de[\s_-]*(?:verificaci[oó]n|seguridad|verifica[cç][aã]o)`);
+  const PASSWORD = word(String.raw`password|passwd|pwd|slapta[zž]od\p{L}*|passwort|mot[\s_-]*de[\s_-]*passe|contrase[nñ]a|senha`);
   const NOT_A_PASSWORD = /hint|forgot|reset|rule|requirement|strength|manager|show|reveal|toggle/i;
-  // 'password', 'card', 'otp', or '' for a field that is none of them (and for what is not a field).
+  // A PIN, and a short numeric box that is just called "code" (not a zip, a coupon or a promo code: those say so).
+  const PIN = word(String.raw`pin`);
+  const CODE = word(String.raw`code|kodas|kodą|kod|c[oó]digo`);
+  const NOT_A_CODE = /zip|postal|post|promo|coupon|discount|voucher|gift|referral|invite|area|country|colou?r|source|captcha/i;
+  // 'password', 'card', 'otp', 'pin', or '' for a field that is none of them (and for what is not a field).
   function secretKind(e) {
     if (!editable(e)) return '';
     if (e.type === 'password') return 'password';
@@ -1227,37 +1243,82 @@
     if (tokens.some(k => k.startsWith('cc-'))) return 'card';
     if (tokens.includes('one-time-code')) return 'otp';
     if (e.isContentEditable || e.tagName === 'TEXTAREA') return '';
-    const said = [e.name, e.id, e.getAttribute('aria-label'), e.placeholder, name(e, role(e))].filter(v => typeof v === 'string').join(' ');
+    const said = [e.name, e.id, e.getAttribute('aria-label'), e.placeholder, name(e, role(e))].filter(v => typeof v === 'string').join(' ').replace(/(\p{Ll})(\p{Lu})/gu, '$1 $2');       // (creditCardNumber is "credit Card Number")
     if (CARD.test(said)) return 'card';
     if (OTP.test(said)) return 'otp';
+    if (PIN.test(said)) return 'pin';
+    if (e.getAttribute('inputmode') === 'numeric' && e.maxLength > 0 && e.maxLength <= 8 && CODE.test(said) && !NOT_A_CODE.test(said)) return 'otp';
     // A password the page shows (a "show password" switch makes it a text box): still called one, and autocomplete says so more often than not.
     if (['text', ''].includes(e.type) && PASSWORD.test(said) && !NOT_A_PASSWORD.test(said)) return 'password';
     return '';
   }
-  // An iframe of another site that holds a payment field (Stripe, Braintree and Adyen draw the card number in one): the field itself cannot be read, its frame says what it is.
-  const PAYMENT_FRAME = /card|cvc|cvv|expir|payment|stripe|braintree|adyen|checkout|secure/i;
-  const secretFrame = f => f.tagName === 'IFRAME' && PAYMENT_FRAME.test(`${f.title} ${f.name} ${f.src}`);
 
   const SUBMITS = e => (e.tagName === 'BUTTON' && e.type === 'submit') || (e.tagName === 'INPUT' && (e.type === 'submit' || e.type === 'image'));
+  // A <form> answers .elements, .querySelectorAll, .tagName and the like with a control of its own name (<input name="elements">): its controls are asked of the prototype, not of it.
+  const QSA = Element.prototype.querySelectorAll;
+  const FORM_CONTROLS = Object.getOwnPropertyDescriptor(HTMLFormElement.prototype, 'elements').get;
+  const controlsOf = f => { try { return [...FORM_CONTROLS.call(f)]; } catch { return [...QSA.call(f, 'input,textarea,select,button')]; } };       // (a form's, with the ones that belong to it from outside; else the box's)
   // The box that a control's form is: its <form>, or, on a page that has none round its fields, the nearest box up to four levels that holds a secret field and not many controls.
   function formOf(e) {
     if (e.form) return e.form;
     let box = e.parentElement;
     for (let up = 0; box && box !== document.body && up < 4; box = box.parentElement, up++) {
-      const fields = [...box.querySelectorAll('input,textarea,select')];
+      const fields = [...QSA.call(box, 'input,textarea,select')];
       if (fields.length <= 14 && fields.some(f => visible(f) && secretKind(f))) return box;
     }
     return null;
   }
-  const controlsOf = f => f.elements ? [...f.elements] : [...f.querySelectorAll('input,textarea,select,button')];
   const secretIn = f => { for (const c of controlsOf(f)) if (visible(c) && secretKind(c)) return secretKind(c); return ''; };
   // The control that Enter in a field presses: the first submit button of its form.
   const defaultSubmit = f => { const b = controlsOf(f).find(SUBMITS); return b && !b.disabled ? b : null; };
-  const NOT_ACTS = new Set(['textbox', 'searchbox', 'checkbox', 'radio', 'switch', 'combobox', 'listbox', 'spinbutton', 'slider', 'option', 'menuitemcheckbox', 'menuitemradio', 'tab', 'heading', 'img']);
+  // (An option of a list the page draws is a control: a menu that has "Delete everything" among its options deletes when it is picked.)
+  const NOT_ACTS = new Set(['textbox', 'searchbox', 'checkbox', 'radio', 'switch', 'combobox', 'listbox', 'spinbutton', 'slider', 'menuitemcheckbox', 'menuitemradio', 'tab', 'heading', 'img']);
 
-  function aim(ref, at) {
-    const e = ref ? el(ref) : at ? under(at[0], at[1]) : focused() ?? document.activeElement;
+  // Every name a control goes by, for the words that a user would call it by: the page may label it one thing (aria-label) and show another (its text), a link made of an image says
+  // it in the image's alt, and a box with no role (a div that has a click handler, with an icon in it) is what the small box round it says. A plain paragraph's words are not a name.
+  function namesOf(t, r, generic) {
+    const out = new Set(), add = v => { v = norm(typeof v === 'string' ? v : ''); if (v && !(generic && v.length > 40)) out.add(clip(v)); };
+    const own = e => {
+      const words = norm(e.innerText || e.textContent);
+      add(e.getAttribute('aria-label')); add(e.getAttribute('title')); add(words);
+      if (e.tagName === 'INPUT' && ['button', 'submit', 'reset'].includes(e.type)) add(e.value);
+      if (e.tagName === 'IMG' || (e.tagName === 'INPUT' && e.type === 'image')) add(e.getAttribute('alt'));
+      // What is made of pictures is called by them (a link that is an image, a button that is an icon with a title in it); one that has words is called by its words, and not by the
+      // alt of a product's photo in it.
+      if (!words) for (const i of [...QSA.call(e, 'img[alt],[aria-label],svg title')].slice(0, 6)) add(i.getAttribute('alt') ?? i.getAttribute('aria-label') ?? i.textContent);
+    };
+    add(name(t, r));
+    own(t);
+    if (generic) for (let p = t.parentElement, up = 0; p && p !== document.body && up < 4; p = p.parentElement, up++) {
+      try { if (p.childElementCount > 8 || norm(p.innerText).length > 40) break; own(p); } catch { break; }       // (a small box: a big one is a part of the page)
+    }
+    return [...out];
+  }
+  // The buttons round a box to type in: for a page that sends what is typed with Enter (a chat, a comment box) and has no form to say so. The nearest box that has some, four levels out
+  // at most, and not a whole page of them.
+  function near(t) {
+    for (let box = t.parentElement, up = 0; box && box !== document.body && up < 4; box = box.parentElement, up++) {
+      const found = [...QSA.call(box, 'button,[role=button],input[type=submit],input[type=button]')].filter(b => visible(b) && !disabled(b) && !b.contains(t));
+      if (found.length > 8) break;
+      if (found.length) return found.flatMap(b => namesOf(b, role(b), false));
+    }
+    return [];
+  }
+
+  // Which element and which page, said as one string: the same one a moment later is the same control (an Allow is for the control the user was shown, not for another of the
+  // same name, and not for what a page puts there in the meantime).
+  const epoch = Math.random().toString(36).slice(2);
+  const aimIds = new WeakMap();
+  let aimCount = 0;
+  const idOf = e => { if (!aimIds.has(e)) aimIds.set(e, ++aimCount); return `${epoch}.${aimIds.get(e)}`; };
+
+  // withNear: the buttons round a box to type in too (for an Enter in it: nothing else asks for them).
+  function aim(ref, at, withNear) {
+    let e = ref ? el(ref) : at ? under(at[0], at[1]) : focused() ?? document.activeElement;
     if (!e || e === document.body || e === document.documentElement) return null;
+    // A label passes a click (and the focus, which is where typing goes) on to its control: that is what it reaches.
+    const label = e.closest('label');
+    if (label?.control && label.control !== e && !e.closest('a[href],button,input,select,textarea,[role=button],[role=link]')) e = label.control;
     let t = e;
     if (at && !ref) {                                       // a click lands on text or an icon inside the button: the button is what it presses
       for (let p = e; p; p = p.parentElement || p.getRootNode().host || p.ownerDocument.defaultView.frameElement) {
@@ -1266,18 +1327,26 @@
       }
     }
     const r = role(t), generic = !(r && INTERACTIVE.has(r)), said = name(t, r);
-    const field = secretKind(t) || (secretFrame(e) ? 'card' : '');
-    const f = t.tagName === 'IFRAME' ? null : formOf(t);
+    const framed = t.tagName === 'IFRAME';                  // (a frame of another site: its page is not ours to read, so its title, name and address are what is known of it)
+    const f = framed ? null : formOf(t);
     const button = f && defaultSubmit(f);
     return {
-      role: r || '', name: generic && said.length > 40 ? '' : said,       // (what a plain paragraph says is not what a button is called)
-      acts: !NOT_ACTS.has(r) && !editable(t) && !(t.tagName === 'LABEL' && t.control),
-      field,
+      id: idOf(t), role: r || '', name: generic && said.length > 40 ? '' : said,       // (what a plain paragraph says is not what a button is called)
+      names: framed ? [t.title, t.name].filter(Boolean).map(v => clip(v)) : namesOf(t, r, generic),
+      acts: !NOT_ACTS.has(r) && !editable(t),
+      field: secretKind(t),
       input: t.tagName === 'INPUT' && editable(t),                        // Enter in it submits its form
+      editable: editable(t), near: withNear && editable(t) ? near(t) : [],            // (Enter in a box to type in may send it: a chat, a comment box)
       submits: t.form ? SUBMITS(t) : !!f && r === 'button',                     // (a page with no form round its fields: any button in the box that holds a secret field)
       form: f ? { submit: button ? name(button, role(button)) : '', field: secretIn(f) } : null,
+      frame: framed ? { title: clip(t.title), name: clip(t.name), src: String(t.getAttribute('src') || '').slice(0, 300) } : null,
     };
   }
+
+  // aim, as an answer that is given with another: a page that makes it throw says so, and the service worker refuses only if it needed the look.
+  const looked = (at, withNear, ref) => { try { return aim(ref ?? null, at, withNear); } catch (e) { return { error: e.message }; } };
+  // watch, and what has the focus, where the typing that follows goes (see aim).
+  const watchSeen = (ref, look) => { const ok = watch(ref); return look ? { ok, seen: looked(null) } : ok; };
 
   // ---------- expect ----------
   // The lines of text the page shows, as a user reads them: what a block holds is a line, and a <br> ends one. Through open shadow roots, however deep (a slot has what is put in
@@ -1669,5 +1738,5 @@
   // and each lookup by coordinates is given the first number to use, from a range of its own (a number below the counter changes nothing).
   // `floors` says so: a script without it is seeded once by the service worker that injects it.
   const seed = n => { if (n > nextRef) nextRef = n; };
-  window.__sc = { readPage, find, expects, glance, watch, landed, locate, setValue, choices, locked, view, pageText, overlay, seed, markFileInput, unmark, scrollAt, hit, aim, seek, settled, floors: true };
+  window.__sc = { readPage, find, expects, glance, watch: watchSeen, landed, locate, setValue, choices, locked, view, pageText, overlay, seed, markFileInput, unmark, scrollAt, hit, hitSeen, aim, seek, settled, floors: true };
 })();

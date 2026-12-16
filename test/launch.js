@@ -46,8 +46,8 @@ export async function launch({ profile = '.profiles/test', scHome, video, headle
   if (!sw) sw = await ctx.waitForEvent('serviceworker');
   // animate: 'fast' (the default), 'smooth' (demo recordings) or false
   // Automation skips the site-permission prompt unless a test asks for it (permMode: 'ask' or 'sensitive'), and the question before a click that buys, pays or deletes
-  // (confirmActions: 'money' or 'all'): fixtures have buttons called Delete and Pay.
-  await sw.evaluate(v => chrome.storage.local.set(v), { permMode, confirmActions });
+  // (confirmActions: 'money' or 'all'): fixtures have buttons called Delete and Pay. confirmActions: null leaves it unset, as it is for a user who never opened the setting: 'money'.
+  await sw.evaluate(v => chrome.storage.local.set(v), { permMode, ...(confirmActions === null ? {} : { confirmActions }) });
   if (animate !== 'fast') await sw.evaluate(v => chrome.storage.local.set({ animate: v }), animate === true ? 'smooth' : animate);
   if (downloads) await saveIn(ctx, sw, downloads);
   return { ctx, sw };

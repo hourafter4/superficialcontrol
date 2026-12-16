@@ -91,7 +91,7 @@ export async function launchRaw({ profile = '.profiles/raw', scHome, dpr = 1, pe
   };
   // The worker is listed before its code has run: ask until it has `chrome`.
   for (let i = 0; i < 50; i++) {
-    try { await raw.worker(`chrome.storage.local.set(${JSON.stringify({ permMode, confirmActions })})`); break; } catch (e) { if (i === 49) throw e; await sleep(100); }
+    try { await raw.worker(`chrome.storage.local.set(${JSON.stringify({ permMode, ...(confirmActions === null ? {} : { confirmActions }) })})`); break; } catch (e) { if (i === 49) throw e; await sleep(100); }
   }
   return raw;
 }
