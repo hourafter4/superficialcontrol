@@ -23,7 +23,12 @@ Superficial lets AI agents work in the Chrome you already use, and shows you eve
 
 Coding agents that support MCP, and plain scripts, can drive it through a free local bridge. The built-in side panel does the same with a model you bring.
 
-WHAT'S NEW IN 0.3.1
+WHAT'S NEW IN 0.3.2
+• Agents can download files: from a link or from the button that starts the download, with your sign-ins, and they get the saved file to work with. This needs Chrome's "Manage your downloads" permission; an agent only sees the files it downloaded itself.
+• At a sign-in the agent now waits for you, up to 10 minutes (you can change this in settings), and carries on by itself when you press Done.
+• A clearer outline around the tab the agent is using.
+
+IN 0.3.1
 • Connect a model in a couple of taps: pick your provider, follow its short steps, and the connection is checked before it is saved.
 • One-command setup for coding agents (see below).
 • The cursor and status stay on screen while the agent thinks, so you can always see who is in control.
@@ -51,7 +56,7 @@ FAST AND COMPACT
 • Clicks and typing arrive as real mouse and keyboard events
 • Each action answers with only what changed, so the model rarely needs to read the page again
 • Several actions per model call
-• Handles dialogs, pop-up tabs, frames, custom dropdowns, file uploads and drag and drop
+• Handles dialogs, pop-up tabs, frames, custom dropdowns, file uploads, downloads and drag and drop
 
 BRING YOUR OWN MODEL TO THE SIDE PANEL
 The Ask view is a built-in chat agent. Click the toolbar icon, open the settings and press your provider. Most major AI providers are supported, as well as a model running on your own computer and any compatible address. Each one shows the few steps it needs: paste a key, or sign in. Your key stays in this browser profile and is sent only to the provider you chose; Disconnect removes it.

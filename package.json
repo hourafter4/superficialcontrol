@@ -1,6 +1,6 @@
 {
   "name": "superficial-control",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "type": "module",
   "description": "Connects coding agents (Claude Code, Codex, Cursor and more) to the Superficial Control Chrome extension. Run: npx superficial-control setup",
   "bin": {
