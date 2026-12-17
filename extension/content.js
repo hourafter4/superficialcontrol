@@ -199,12 +199,29 @@
     // Unlabelled checkboxes/radios (custom-styled lists, e.g. a todo row): use the row's text.
     if (r === 'checkbox' || r === 'radio') {
       const p = el.parentElement;
-      if (p && p.querySelectorAll('input,button,select,textarea').length === 1) return clip(p.innerText);
-      let n = el.nextSibling;                          // "<input> checkbox 1<br>" style
-      while (n && n.nodeType === 3 && !n.textContent.trim()) n = n.nextSibling;
-      return clip(n?.nodeType === 3 ? n.textContent : n?.innerText || '');
+      if (p && p.querySelectorAll('input,button,select,textarea').length === 1 && norm(p.innerText)) return clip(p.innerText);
+      return clip(chipText(el));
     }
     return clip(el.innerText || el.textContent);
+  }
+
+  // The words beside a checkbox or radio that no label wraps or points to: what follows it ("<input> checkbox 1<br>", or a chip: a span with the words, maybe after a box that draws
+  // the mark), as far as the next control; when it is alone in a box of its own (a span that holds only it), what follows that box. Not what comes before it: that is more likely the
+  // heading of the group.
+  function chipText(el) {
+    for (let box = el, up = 0; box && up < 3; box = box.parentElement, up++) {
+      for (let n = box.nextSibling, looked = 0; n && looked < 4; n = n.nextSibling) {
+        if (n.nodeType === 1) {
+          if (n.matches(CONTROLS) || n.querySelector(CONTROLS)) break;                  // (the next option starts here)
+          looked++;
+        }
+        const t = n.nodeType === 3 ? norm(n.data) : n.nodeType === 1 && shown(n) ? norm(n.innerText) : '';
+        if (t) return t;
+      }
+      const p = box.parentElement;
+      if (!p || p === document.body || p.querySelectorAll('input,button,select,textarea').length !== 1) break;
+    }
+    return '';
   }
 
   // What a dropdown the page draws shows as its choice: its own text, without the list it opens (that is its options, not its value). A box to type in shows what
@@ -542,6 +559,22 @@
   const WIDGET = /^https?:\/\/(www\.)?(google\.com|recaptcha\.net)\/recaptcha\/(api2|enterprise)\/anchor|^https?:\/\/([\w-]+\.)*(challenges\.cloudflare\.com|hcaptcha\.com)\//i;
   const CHECK_PARTS = 'script[src*="/cdn-cgi/challenge-platform/"][src*="/orchestrate/"],form[action*="__cf_chl_"],form[action*="/cdn-cgi/l/chk_jschl"],#cf-challenge-running,#cf-hcaptcha-container,script[src*=".captcha-delivery.com/"],#px-captcha';
   const CHECK_WORDS = /^(just a moment|attention required|checking your browser|checking if the site connection is secure|performing security verification|verif(y|ying) (that )?you are (a )?human|(confirm|prove) you are (a )?human|human verification|are you a (robot|human)|our systems have detected unusual traffic)/i;
+  // The same in the languages that Cloudflare, Google and the sites with a check of their own write it in (de, fr, es, pt, pl, it, lt), as `fold` writes them (no accents, lower case;
+  // the Polish l with a stroke as an l). The "one moment" titles and the questions are the whole title or line ("Un momento para recordar" and "Sei un robot? Il film" are not
+  // checks); the rest begin it, as the English ones do.
+  const CHECK_LOCAL = [
+    /^(?:einen moment(?: bitte)?|nur einen moment|un instant|un momento|solo un momento|un attimo|um momento|so um momento|chwileczke|palaukite|tik akimirka|akimirka)(?:\.{2,3}|\u2026)?$/,
+    /^[\u00bf\u00a1]?(?:sind sie ein roboter|etes-vous un robot|eres un robot|voce e um robo|czy jestes robotem|sei un robot|ar esate robotas)\s*\??$/,
+    new RegExp('^(?:' + [
+      'uberprufung, ob sie ein mensch|uberprufen sie, ob sie ein mensch|verifizierung, dass sie ein mensch|bestatigen sie, dass sie ein mensch|achtung erforderlich|ungewohnlicher datenverkehr|unsere systeme haben ungewohnlichen datenverkehr|sicherheitsuberprufung wird durchgefuhrt|ihr browser wird uberpruft|uberprufung, ob die verbindung zur website sicher ist',
+      'verification que vous etes (?:un )?humain|verifiez que vous etes (?:un )?humain|confirmez que vous etes (?:un )?humain|attention requise|trafic inhabituel|nos systemes ont detecte un trafic exceptionnel|verification de securite en cours|verification de votre navigateur|verifier si la connexion au site est securisee',
+      'verificando que eres (?:un ser )?humano|verifica que eres (?:un ser )?humano|confirma que eres (?:un ser )?humano|se requiere atencion|atencion requerida|trafico inusual|nuestros sistemas han detectado trafico poco habitual|realizando verificacion de seguridad|comprobando si la conexion del sitio es segura|comprobando tu navegador',
+      'verificando se (?:voce )?e humano|verifique se (?:voce )?e humano|confirme que (?:voce )?e humano|atencao necessaria|trafego incomum|nossos sistemas detectaram trafego incomum|executando verificacao de seguranca|verificando se a conexao do site e segura|verificando seu navegador',
+      'weryfikacja, czy jestes czlowiekiem|potwierdz, ze jestes czlowiekiem|zweryfikuj, czy jestes czlowiekiem|wymagana uwaga|nietypowy ruch|nasze systemy wykryly nietypowy ruch|przeprowadzanie weryfikacji bezpieczenstwa|sprawdzanie, czy polaczenie ze strona jest bezpieczne|sprawdzanie przegladarki',
+      'verifica che sei (?:un essere )?umano|verifica di essere (?:un essere )?umano|conferma di essere (?:un essere )?umano|attenzione richiesta|traffico insolito|i nostri sistemi hanno rilevato traffico insolito|verifica di sicurezza in corso|verifica del browser in corso|verifica che la connessione al sito sia sicura',
+      'patvirtinkite, kad esate zmogus|patikrinama, ar esate zmogus|irodykite, kad esate zmogus|reikalingas demesys|neiprastas srautas|musu sistemos aptiko neiprasta srauta|atliekama saugumo patikra|tikrinama, ar svetaines rysys saugus|tikrinama jusu narsykle',
+    ].join('|') + ')'),
+  ];
   const FILLABLE = 'input:not([type=hidden],[type=submit],[type=button],[type=reset],[type=image],[type=checkbox],[type=radio]),textarea,select,[contenteditable=""],[contenteditable=true],[role=textbox],[role=searchbox],[role=combobox]';
   function botCheck() {
     const frames = [...document.querySelectorAll('iframe[src]')].filter(visible).map(f => f.src);
@@ -550,7 +583,7 @@
     const refused = [403, 429, 503].includes(performance.getEntriesByType('navigation')[0]?.responseStatus);
     if ((body.length > 1500 && !refused) || [...document.querySelectorAll(FILLABLE)].some(visible)) return false;
     const lines = body.split('\n').map(norm).filter(Boolean).slice(0, 6);
-    return frames.some(src => WIDGET.test(src) && !/[?&]size=invisible/.test(src)) || [norm(document.title), ...lines].some(l => CHECK_WORDS.test(l));
+    return frames.some(src => WIDGET.test(src) && !/[?&]size=invisible/.test(src)) || [norm(document.title), ...lines].some(l => CHECK_WORDS.test(l) || CHECK_LOCAL.some(re => re.test(fold(l).replace(/\u0142/g, 'l'))));
   }
 
   // filter: 'interactive' (controls + headings), 'all' (+ structure), 'viewport' (interactive, on or near screen only)

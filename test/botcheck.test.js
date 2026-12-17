@@ -45,6 +45,17 @@ const DIALOG = `<div role="dialog" aria-modal="true" aria-labelledby="dlg" style
   <button aria-label="Add photos or video">Media</button> <button disabled>Reply</button>
 </div>`;
 
+// [title, first line] of Cloudflare's "Just a moment..." page, as it is written for the visitor of each language.
+const LOCAL_CHECKS = {
+  de: ['Einen Moment…', 'Überprüfung, ob Sie ein Mensch sind. Dies kann einige Sekunden dauern.'],
+  fr: ['Un instant…', 'Vérification que vous êtes un humain. Cela peut prendre quelques secondes.'],
+  es: ['Un momento…', 'Verificando que eres humano. Esto puede tardar unos segundos.'],
+  pt: ['Um momento…', 'Verificando se você é humano. Isso pode levar alguns segundos.'],
+  pl: ['Chwileczkę…', 'Weryfikacja, czy jesteś człowiekiem. Może to potrwać kilka sekund.'],
+  it: ['Un momento…', 'Verifica che sei umano. Questo può richiedere alcuni secondi.'],
+  lt: ['Palaukite…', 'Patvirtinkite, kad esate žmogus. Tai gali užtrukti kelias sekundes.'],
+};
+
 const routes = {
   '/status/1': html(`Maya on X: &quot;${SAID}&quot; / X`, `
     <header><nav aria-label="Primary"><a href="/home">Home</a> <a href="/explore">Explore</a> <a href="/notifications">Notifications</a></nav></header>
@@ -81,6 +92,19 @@ const routes = {
   '/datadome-403': `<html lang="en"><head><title>example.test</title><style>#cmsg{animation: A 1.5s;}@keyframes A{0%{opacity:0;}99%{opacity:0;}100%{opacity:1;}}</style></head><body style="margin:0"><p id="cmsg">Please enable JS and disable any ad blocker</p><script data-cfasync="false">var dd={'rt':'c','cid':'AHrlqAAAAAMADkmLaANYCqwA','hsh':'229542D5C186C7F5A5BB092FBDD92B','t':'fe','s':48621,'host':'geo.captcha-delivery.com'}</script><script data-cfasync="false" src="https://ct.captcha-delivery.com/c.js"></script></body></html>`,
   '/cf-script': html('Example Store', `<h1>Example Store</h1>${filler(24)}`, ORCHESTRATE),
   '/px': html('Example Store', `<h1>Example Store</h1>${filler(24)}<div id="px-captcha" role="main" aria-label="Human verification challenge"></div>`),
+  // The same checks in other languages (Cloudflare's "Just a moment..." and its line under the name of the site; Google's "unusual traffic"; a site's own gate), and pages that have
+  // look-alike words and are not checks.
+  ...Object.fromEntries(Object.entries(LOCAL_CHECKS).map(([lang, [title, line]]) => [`/cf-${lang}`, html(title, `<h1>example.test</h1><p>${line}</p>`)])),
+  '/cf-block-fr': html('Attention requise ! | Cloudflare', `<div id="cf-wrapper"><h1>Désolé, vous avez été bloqué</h1><p>Vous ne pouvez pas accéder à example.test</p><p>Cloudflare Ray ID: 8a1b2c3d4e5f</p></div>`),
+  '/sorry-pl': html('http://127.0.0.1/search?q=x', `<h1>Informacje o tej stronie</h1><p>Nasze systemy wykryły nietypowy ruch w Twojej sieci komputerowej. Ta strona sprawdza, czy to naprawdę Ty wysyłasz żądania, a nie robot.</p>`),
+  '/sorry-lt': html('http://127.0.0.1/search?q=x', `<h1>Apie šį puslapį</h1><p>Mūsų sistemos aptiko neįprastą srautą iš jūsų kompiuterių tinklo.</p>`),
+  '/gate-de': html('example.test', '<h1>Bestätigen Sie, dass Sie ein Mensch sind</h1><p>Schließen Sie die Prüfung ab, um fortzufahren.</p><button>Weiter</button>'),
+  '/gate-es': html('example.test', '<h1>¿Eres un robot?</h1><p>Haz clic para continuar.</p><button>Continuar</button>'),
+  '/memory-es': html('Un momento para recordar', '<h1>Un momento para recordar</h1><p>Fotos de la familia, 2019.</p><a href="/album">Ver álbum</a>'),
+  '/film-it': html('Sei un robot? Il film', '<h1>Sei un robot? Il film</h1><p>Una commedia del 2018, 94 minuti.</p><a href="/cast">Cast</a>'),
+  '/order-de': html('Wir überprüfen Ihre Bestellung', '<h1>Bestätigen Sie Ihre E-Mail-Adresse</h1><form><label>E-Mail <input name="e" type="email"></label><br><button type="button">Bestätigen</button></form>'),
+  '/order-fr': html('Vérification de votre commande', '<h1>Merci pour votre achat</h1><p>Votre commande sera expédiée demain.</p><a href="/suivi">Suivre</a>'),
+  '/article-de': html('Sind Sie ein Roboter? Warum CAPTCHAs die Menschen scheitern lassen', `<h1>Sind Sie ein Roboter?</h1>${filler(24)}`),
 };
 
 const refusing = { '/cf-branded': 1, '/datadome-403': 1 };         // pages that are served with 403, as the real ones are
@@ -127,6 +151,11 @@ for (const [what, path, shows] of [
   ['a signup form with a reCAPTCHA puzzle that waits to be asked for', '/recaptcha-waiting', /textbox "Email"/],
   ['a page with the words as its heading, long, from a server that answered 200', '/refused', /heading "Verifying you are human"/],
   ['a short page the server refused (403) without a word of a check', '/forbidden?status=403', /heading "Forbidden"/],
+  ['a Spanish page titled "Un momento para recordar": the words of a check are not the whole title', '/memory-es', /heading "Un momento para recordar"/],
+  ['an Italian page about a film, "Sei un robot? Il film": the question is not the whole title', '/film-it', /heading "Sei un robot\? Il film"/],
+  ['a German form that asks to confirm an e-mail address, under a title that says the order is checked', '/order-de', /textbox "E-Mail"/],
+  ['a French page that says the order is checked and will be sent', '/order-fr', /heading "Merci pour votre achat"/],
+  ['a long German article whose title and first heading ask "Sind Sie ein Roboter?"', '/article-de', /heading "Sind Sie ein Roboter\?"/],
 ]) test(`not a bot-check: ${what}`, async () => {
   const seen = await open(path);
   assert.match(seen, shows, 'the page was read');
@@ -147,6 +176,12 @@ for (const [what, path, shows] of [
   ['Cloudflare\'s challenge script in a long page', '/cf-script', /heading "Example Store"/],
   ['PerimeterX\'s box in a long page', '/px', /heading "Example Store"/],
   ['a long page the server refused (403) that has the words as its heading', '/refused?status=403', /heading "Verifying you are human"/],
+  ...Object.entries(LOCAL_CHECKS).map(([lang, [title]]) => [`Cloudflare's "Just a moment..." in ${{ de: 'German', fr: 'French', es: 'Spanish', pt: 'Portuguese', pl: 'Polish', it: 'Italian', lt: 'Lithuanian' }[lang]} (${title})`, `/cf-${lang}`, /heading "example\.test"/]),
+  ['Cloudflare\'s "Attention Required!" block page in French', '/cf-block-fr', /heading "Désolé, vous avez été bloqué"/],
+  ['Google\'s "unusual traffic" page in Polish', '/sorry-pl', /heading "Informacje o tej stronie"/],
+  ['Google\'s "unusual traffic" page in Lithuanian', '/sorry-lt', /heading "Apie šį puslapį"/],
+  ['a page whose first line, in German, says to confirm that you are human, with nothing to fill in', '/gate-de', /heading "Bestätigen Sie, dass Sie ein Mensch sind"/],
+  ['a page whose first line, in Spanish, asks "¿Eres un robot?", with nothing to fill in', '/gate-es', /heading "¿Eres un robot\?"/],
 ]) test(`a bot-check: ${what}`, async () => {
   const seen = await open(path);
   assert.match(seen, shows, 'the page was read');
