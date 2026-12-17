@@ -5,7 +5,6 @@ What is planned for Superficial, roughly in order. Shipped items move to the rel
 ## In progress
 
 - **A separate browser profile for agents.** Agents work in a Chrome profile of their own, apart from the user's main sign-ins (branch `agent-browser`).
-- **Harder real-site benchmark.** Tasks where browser tools differ (every server passes the current 10), to find what to fix next.
 
 ## Next
 
@@ -14,8 +13,5 @@ What is planned for Superficial, roughly in order. Shipped items move to the rel
 
 ## Smaller fixes
 
-- Name radio buttons whose label is a sibling element, not a wrapper.
-- Recognise bot-check pages in languages other than English.
-- Make the Disconnect test in `test/providers.test.js` hold up when the full suite runs under load.
 - Decide the final shape of the `expect` argument.
 - Run the benchmarks on more models than DeepSeek V4.1 Flash.
