@@ -23,9 +23,13 @@ Superficial lets AI agents work in the Chrome you already use, and shows you eve
 
 Coding agents that support MCP, and plain scripts, can drive it through a free local bridge. The built-in side panel does the same with a model you bring.
 
-WHAT'S NEW IN 0.3.2
+WHAT'S NEW IN 0.3.3
+• Asks before the agent buys, pays or deletes something: a window shows what it is about to press, and nothing happens until you allow it. You can widen this to sending, posting and changing settings, or turn it off.
+• A new site setting, "Ask only for sensitive sites": everyday reading needs no question, while banking, payment, health and account pages, and any password or card field, still ask you first.
 • Agents can download files: from a link or from the button that starts the download, with your sign-ins, and they get the saved file to work with. This needs Chrome's "Manage your downloads" permission; an agent only sees the files it downloaded itself.
 • At a sign-in the agent now waits for you, up to 10 minutes (you can change this in settings), and carries on by itself when you press Done.
+• Works on more of the web: controls inside embedded frames from other sites, sliders, date pickers, pages that are still loading data, and clicks on something covered by a pop-up are reported instead of lost.
+• Long pages are read in shorter, folded replies, so agents use fewer tokens and finish faster.
 • A clearer outline around the tab the agent is using.
 
 IN 0.3.1
@@ -49,7 +53,7 @@ SIGN-INS STAY WITH YOU
 When the agent reaches a login, two-factor check, CAPTCHA or a decision it shouldn't make, it hands you the tab and waits. You finish, press "Done", and it carries on. Password fields are masked: the agent is told a field is filled, never what is in it.
 
 YOU DECIDE WHICH SITES
-The first time an agent reads or acts on a site, a window asks: "Always allow on this site", "Allow for this session" or "Don't allow". Change your mind any time in the side panel settings.
+The first time an agent reads or acts on a site, a window asks: "Always allow on this site", "Allow for this session" or "Don't allow". In the side panel settings you can instead have it ask only for sensitive sites (banking, payments, health, accounts), and choose whether it asks before the agent buys, pays or deletes something. Change your mind any time.
 
 FAST AND COMPACT
 • The model reads a page as one line per element with a stable reference, several times smaller than a raw page dump

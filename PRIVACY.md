@@ -1,7 +1,7 @@
 # Privacy policy
 
 **Superficial Control** (the Chrome extension and its local bridge) · by [LYSIU](https://lysiu.com)
-Effective 15 December 2026.
+Effective 17 December 2026.
 
 ## Short version
 
