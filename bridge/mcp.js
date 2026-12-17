@@ -51,8 +51,8 @@ const TOOLS = {
     inputSchema: { url: z.string(), tabId, foreground, ...about, expect },
   },
   read_page: {
-    description: 'Read the page as an accessibility tree, one element per line: role "name" [ref_N] state. Use the ref_N handles with computer/form_input. Refs stay valid until the page navigates. filter "interactive" (default) lists controls and headings; "all" adds structure (lists, tables, landmarks). Alerts, status messages and field errors are listed too (alert "text"). A dropdown the page draws is a combobox with its value; once it is open its options are listed (option "text"). If nothing changed since your last read_page it says so instead of repeating the listing; pass full: true to list everything again.',
-    inputSchema: { filter: z.enum(['interactive', 'all']).optional(), full: z.boolean().optional().describe('List everything even if nothing changed since your last read_page'), tabId },
+    description: 'Read the page as an accessibility tree, one element per line: role "name" [ref_N] state. Use the ref_N handles with computer/form_input. Refs stay valid until the page navigates. filter "interactive" (default) lists controls and headings; "all" adds structure (lists, tables, landmarks). Alerts, status messages and field errors are listed too (alert "text"). A dropdown the page draws is a combobox with its value; once it is open its options are listed (option "text"). If nothing changed since your last read_page it says so instead of repeating the listing; pass full: true to list everything again. A long page is listed with the runs of rows that are alike folded after the third ("… 48 more rows like these"): find looks in them, and within: ref lists one part of the page (a list, a table, a form, a row; a heading, its section).',
+    inputSchema: { filter: z.enum(['interactive', 'all']).optional(), full: z.boolean().optional().describe('List everything even if nothing changed since your last read_page'), within: ref.optional().describe('List only what is inside this element (a ref from a listing): a list, a table, a form, a row; a heading lists its section'), tabId },
   },
   get_page_text: {
     description: 'Visible text of the page (main/article if present). Use for reading content; use read_page to find things to click.',
@@ -141,7 +141,10 @@ async function call(name, args, extra) {
 
 // A key a tool does not have is refused, not dropped: an `expect` that was never checked is worse than one that was refused.
 for (const [name, def] of Object.entries(TOOLS)) {
-  server.registerTool(name, { ...def, inputSchema: z.strictObject(def.inputSchema) }, async (args, extra) => {
+  // (A key that the tool does not have is refused with the keys that it has: a model that sent `ref` to read_page was told only that "ref" is not one.)
+  const takes = Object.keys(def.inputSchema).join(', ');
+  const strict = z.strictObject(def.inputSchema, { error: iss => iss.code === 'unrecognized_keys' ? `Unrecognized key${iss.keys.length > 1 ? 's' : ''}: ${iss.keys.map(k => JSON.stringify(k)).join(', ')}. ${name} takes ${takes}` : undefined });
+  server.registerTool(name, { ...def, inputSchema: strict }, async (args, extra) => {
     try {
       const content = await call(name, await prepare(browser(), name, args), extra);
       return { content: rulesSaid ? content : withRules(content) };

@@ -562,13 +562,22 @@
   // the lines it has not given before), since the answer is in it. Messages (alerts, status, field errors) are listed whatever it is.
   // inFrame: the number of the frame this script is in, when the service worker reads a frame of another site for the page (see wide): its refs carry it, and its listing is only
   // controls and messages (the notes and the page's text are the page's own).
-  async function readPage(filter = 'interactive', maxChars = 40000, sinceInput, mode = 'full', by, after = false, floor, inFrame) {
+  // opts.cap: how long a listing may be (characters): above it, long runs of rows that are alike are cut to their first three, each with a line that says how many are left out and how
+  // to see them (foldRows), and above cap and a half what is left is cut at the end. opts.within: a ref, to list only what is inside that element (a section, a row, a list), as far as
+  // the page goes: a heading stands for the section it heads, a control for itself.
+  async function readPage(filter = 'interactive', maxChars = 40000, sinceInput, mode = 'full', by, after = false, floor, inFrame, opts = {}) {
     const late = () => { if (by && Date.now() > by) throw new Error('the page was too busy to read in time'); };
     late();
     seed(floor);
     if (inFrame != null && !tag) tag = `f${inFrame}_`;
     await quiet(sinceInput);
     cells = new WeakMap(); pickerOn = false;
+    let part = null;
+    if (opts.within) {
+      const e = el(opts.within), r = role(e);
+      if (!visible(e)) throw new Error(`${refOf.get(e)} is not shown now (the page hides it). Read the page again.`);
+      part = r === 'heading' ? { children: headedBy(e) } : e.tagName === 'IFRAME' || (r && INTERACTIVE.has(r) && r !== 'listbox' && r !== 'treeitem') ? { children: [e] } : e;
+    }
     const near = filter === 'viewport';
     let out, ids, size, truncated, controls, total, named, twins, heard, known, talking, inner, blind, wall;   // the listing, the key each line is about, ...
     const add = (line, key) => { out.push(line); ids.push(key); };
@@ -651,12 +660,48 @@
         talking = was;
       }
     };
+    // Runs of lines that have the same roles in the same order, again and again (the revisions of a history, the files of a release: eight rows, or twenty lines of one role), are cut
+    // to their first three, those that save most first, until the listing is under its cap. A line says how many rows are left out, and, when what is left out is not much, the ref
+    // of the box they are in, to read with within. A period that starts a row of the page each time (an li, a tr) is the row; of the same size, the shortest.
+    const foldRows = limit => {
+      const roles = out.map(l => /^ *([a-z]+)/.exec(l)?.[1] ?? '');
+      const rowOf = i => byRef.get(ids[i])?.deref()?.closest('li,tr,[role=row],[role=listitem],article');
+      const startsRows = (from, p, reps) => { for (let k = 1; k < reps; k++) { const a = rowOf(from + k * p); if (!a || a === rowOf(from + k * p - 1)) return false; } return true; };
+      const runs = [];
+      for (let i = 0; i < roles.length;) {
+        const found = [];
+        for (let p = 1; p <= 12 && i + 2 * p <= roles.length; p++) {
+          let reps = 1;
+          for (let more = true; more && i + (reps + 1) * p <= roles.length;) {
+            for (let j = 0; j < p && more; j++) more = roles[i + reps * p + j] === roles[i + j];
+            if (more) reps++;
+          }
+          if (reps >= (p === 1 ? 20 : 8)) found.push({ p, reps, from: i, rows: startsRows(i, p, reps) });
+        }
+        const most = Math.max(0, ...found.map(f => f.p * f.reps)), rows = found.filter(f => f.rows && f.p * f.reps >= most * 0.9);
+        const best = (rows.length ? rows : found).sort((a, b) => b.p * b.reps - a.p * a.reps || a.p - b.p)[0];
+        if (best) { runs.push(best); i += best.p * best.reps; } else i++;
+      }
+      const saves = r => out.slice(r.from + 3 * r.p, r.from + r.p * r.reps).reduce((n, l) => n + l.length + 1, 0);
+      const done = [];
+      for (const r of runs.sort((a, b) => saves(b) - saves(a))) { if (size <= limit) break; size -= saves(r); done.push(r); }
+      for (const r of done.sort((a, b) => b.from - a.from)) {          // (from the end: the places before are what they were)
+        const [lo, hi] = [r.from + 3 * r.p, r.from + r.p * r.reps], first = byRef.get(ids[lo])?.deref(), last = byRef.get(ids[hi - 1])?.deref();
+        let box = first && last ? first : null;
+        while (box && !box.contains(last)) box = box.parentElement;
+        const into = box && box !== document.body && box !== document.documentElement && hi - lo <= 300 ? `, or read_page with within: "${refFor(box)}" lists them` : '';
+        const marker = `… ${r.reps - 3} more rows like these (${r.p} line${r.p > 1 ? 's' : ''} each: ${[...new Set(roles.slice(r.from, r.from + r.p))].slice(0, 4).join(', ')}): find looks in them${into}`;
+        controls -= ids.slice(lo, hi).filter(k => k.startsWith('ref_')).length;
+        out.splice(lo, hi - lo, marker); ids.splice(lo, hi - lo, `fold:${ids[lo]}`);
+        size += marker.length + 1;
+      }
+    };
     let tick;                         // when the page was last written to as of this listing
     const scan = () => {
       seen(watcher.takeRecords());
       tick = ticks;
       out = []; ids = []; size = 0; truncated = false; controls = total = 0; named = []; twins = []; heard = 0; known = new Set(); talking = false; inner = []; blind = false; wall = undefined;
-      walk(document.body || document.documentElement, 0);
+      walk(part || document.body || document.documentElement, 0);
       // Controls that share a role and a name (twelve "Remove" buttons) carry what their row says first (its first cell with text, in 40
       // characters), which is what tells the rows apart and does not change when a cell elsewhere in the row does: a clock in every row would
       // otherwise turn each delta into the whole listing. A row whose first cell is the same as another twin's carries what the whole row says,
@@ -684,9 +729,19 @@
     // A static splash ("Loading…") reads as settled. When the page has nothing to list (not just nothing near the screen), give it up
     // to 3 s more to show its controls, reading again after each settle: it may show them by changing an attribute, which the observer
     // doesn't see. Only while the document is young (8 s): an old one with nothing to list is just text.
-    for (const until = performance.now() + (inFrame == null ? 3000 : 1000); !total && !truncated && performance.now() < Math.min(until, 8000);) {
+    for (const until = performance.now() + (inFrame == null ? 3000 : 1000); !part && !total && !truncated && performance.now() < Math.min(until, 8000);) {
       await quiet(0, 150, until - performance.now());
       scan();
+    }
+    if (opts.cap && size > opts.cap) {
+      foldRows(opts.cap);
+      const hard = Math.round(opts.cap * 1.5);
+      if (size > hard) {
+        let cut = 0;
+        while (out.length > 1 && size > hard - 150) { size -= out.pop().length + 1; if (ids.pop().startsWith('ref_')) controls--; cut++; }
+        const more = `(+${cut} more lines: find searches the whole page, and read_page with within lists a part of it)`;
+        out.push(more); ids.push('fold:end'); size += more.length + 1;
+      }
     }
     const notes = [];
     if (truncated) notes.push(inFrame == null ? `… truncated at ${maxChars} chars; use get_page_text or scroll` : '… the frame has more controls: find searches it');
@@ -767,6 +822,20 @@
     }
     lastRead = mode === 'read' ? { filter, text } : null;   // only a read_page the agent asked for counts: a listing inside another tool's reply may never reach the model (harnesses trim or hide output)
     return text;
+  }
+
+  // What a heading heads: it and what follows it up to the next heading of its level or above (a heading that is alone in its box: the box, and what follows that).
+  function headedBy(h) {
+    const HEAD = 'h1,h2,h3,h4,h5,h6,[role=heading]', level = e => Number(/^H([1-6])$/.exec(e.tagName)?.[1] ?? e.getAttribute('aria-level') ?? 2), mine = level(h);
+    let from = h;
+    while (!from.nextElementSibling && from.parentElement && from.parentElement !== document.body) from = from.parentElement;
+    const kids = [];
+    for (let n = from; n; n = n.nextElementSibling) {
+      const head = n.matches(HEAD) ? n : n.querySelector(HEAD);
+      if (n !== from && head && level(head) <= mine) break;
+      kids.push(n);
+    }
+    return kids;
   }
 
   // "27", "ref27" and "[ref_27]" (as the listing writes it) are ref_27: a model that reads the listing sloppily should not have to read the page again for it.

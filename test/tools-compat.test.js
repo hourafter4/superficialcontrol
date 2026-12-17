@@ -199,3 +199,26 @@ test('a key that a tool has not is refused on every tool, not dropped: find, rea
     assert.equal(r.content[0].text, "this browser's Superficial Control is older than this tool: reload the extension to use expect", 'an older extension is not sent an expect it would drop');
   });
 });
+
+test('read_page takes within, a ref in the ways models write one; an extension that does not say it has it is not sent it; a key that read_page has not is refused with the keys it has', async () => {
+  const read = await tool('read_page');
+  assert.deepEqual(Object.keys(read.inputSchema.properties).sort(), ['filter', 'full', 'tabId', 'within']);
+  assert.match(read.description, /within: ref lists one part of the page/);
+  caps = null; got = [];
+  const old = await call('read_page', { within: 'ref_51' });
+  assert.equal(old.isError, true);
+  assert.equal(old.content[0].text, "this browser's Superficial Control is older than this tool: reload the extension to use within");
+  assert.deepEqual(sent(), [], 'nothing was sent');
+  const plain = await call('read_page', { full: true });
+  assert.notEqual(plain.isError, true, 'a read_page without within goes to any extension');
+  caps = ['within']; got = [];
+  await fresh(async c => {
+    for (const within of ['ref_51', 51, '[ref_51]']) await c.callTool({ name: 'read_page', arguments: { within } });
+    assert.deepEqual(sent().map(c => c.args), [{ within: 'ref_51' }, { within: 'ref_51' }, { within: 'ref_51' }]);
+    const bad = await c.callTool({ name: 'read_page', arguments: { ref: 'ref_51' } });
+    assert.equal(bad.isError, true);
+    assert.match(bad.content[0].text, /Unrecognized key: "ref"\. read_page takes filter, full, within, tabId/, 'the keys it has are said: a model that sent ref is told to send within');
+    const two = await c.callTool({ name: 'read_page', arguments: { ref: 1, junk: 2 } });
+    assert.match(two.content[0].text, /Unrecognized keys: "ref", "junk"\. read_page takes /);
+  });
+});

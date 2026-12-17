@@ -66,7 +66,7 @@ export function fix(tool, args = {}) {
 // one just scrolls a screen), so they are sent only to an extension that says it has them: `tabs_context` with caps: true answers
 // "sc-caps {...}" from a newer one, and with its list of tabs from an older one.
 const needs = (tool, a) => [...(tool === 'computer' && a.to_text != null ? ['to_text'] : []), ...(tool === 'find' ? ['find'] : []), ...(tool === 'download' ? ['download'] : []),
-  ...(a.expect != null ? ['expect'] : []), ...(tool === 'form_input' && a.fields != null ? ['fields'] : [])];
+  ...(tool === 'read_page' && a.within != null ? ['within'] : []), ...(a.expect != null ? ['expect'] : []), ...(tool === 'form_input' && a.fields != null ? ['fields'] : [])];
 async function abilities(client) {
   if (client.caps?.length) return client.caps;                 // asked once when it said something; an older one is asked again: it may have been reloaded
   const [first] = await client.call('tabs_context', { caps: true });

@@ -833,6 +833,7 @@ export function usage(name, a) {
   switch (name) {
     case 'navigate': return a.url ? null : 'navigate needs url, e.g. {url: "https://example.com"} (or "back", "forward")';
     case 'find': return String(a.query ?? '').trim() ? null : 'find needs query, e.g. {query: "Add to cart"}';
+    case 'read_page': return a.within == null || (typeof a.within === 'string' && a.within.trim()) ? null : 'read_page within is a ref, e.g. {within: "ref_51"}: it lists only what is inside that element';
     case 'download': {
       const given = ['url', 'ref', 'id'].filter(k => a[k] != null);
       if (given.length !== 1) return given.length ? `download takes one of url, ref or id, not ${given.join(' and ')}` : 'download needs url, ref or id, e.g. {url: "https://example.com/report.pdf"}, {ref: "ref_3"} (clicks what starts the download) or {id: 12} (waits for a download that a click started)';
@@ -1100,14 +1101,22 @@ export const tools = {
   async read_page(tabId, a, s) {
     await begin(tabId, s, 'Reading page');
     const redo = unseen.delete(tabId);                // a listing that was never delivered: the page counts it as shown, this one is whole
-    const mode = a.full || redo ? 'full' : a.now ? 'delta' : 'read';
+    const within = a.within == null ? '' : String(a.within).trim();
+    const mode = a.full || redo || within ? 'full' : a.now ? 'delta' : 'read';
     // 40000 is readPage's own default size; the time since the last input, the mode, when we stop waiting, whether this is the listing
     // that follows an action (it adds the page's text) and the next ref number of the session go after it, so an older content.js ignores
     // them (and answers with the whole listing, which is read as one).
     const range = take(tabId, RANGE);
-    let r = await call(tabId, 'readPage', [a.filter || 'interactive', 40000, Date.now() - (drove.get(tabId) || 0), mode, Date.now() + PAGE_DEADLINE, !!a.now, range?.floor]);
+    // A part of the page is read where it is: in the frame a ref of a frame is in. A listing is cut short (cap, 20000 characters; 12000 after an action): see foldRows in content.js.
+    let into = 0;
+    if (within && frameOf(within)) {
+      const known = framesOf.get(tabId)?.get(frameOf(within));
+      if (!known) throw new Error(`${within} is in a frame of another site that is not listed now: read_page lists it again`);
+      into = (await frameFor(tabId, s, known.iframe)).id;
+    }
+    let r = await call(tabId, 'readPage', [a.filter || 'interactive', 40000, Date.now() - (drove.get(tabId) || 0), mode, Date.now() + PAGE_DEADLINE, !!a.now, range?.floor, into || undefined, within ? { within } : { cap: a.now ? 12000 : 20000 }], into);
     listed(tabId, r.delta ?? r, range);
-    r = await withFrames(tabId, s, a, mode, r);                // (a frame of another site that the page's listing names: its controls, under its line)
+    if (!into) r = await withFrames(tabId, s, a, mode, r);                // (a frame of another site that the page's listing names: its controls, under its line)
     const tree = r.delta ?? r;
     const was = told.get(tabId), info = await pageInfo(tabId), loading = stillLoading(tabId);
     if (r.delta) {                      // a delta lists controls only: say when the title or address is not what the agent was last given

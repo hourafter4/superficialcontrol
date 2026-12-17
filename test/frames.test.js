@@ -71,6 +71,17 @@ test('what a click in the frame changes in it is listed as what is new, and a fi
   assert.match(text(await A.call('read_page', { full: true })), /^textbox "Email for the newsletter" \[ref_f\d+_\d+\] value="bo@example.org"$/m);
 });
 
+test('read_page within a ref of the frame lists that control of the frame; within the iframe line, what is in the frame', async () => {
+  await open();
+  const tree = text(await A.call('read_page', { full: true }));
+  const one = text(await A.call('read_page', { within: ref(tree, /^button "Accept all"/) }));
+  assert.equal(one.split('\n').filter(l => /\[ref_/.test(l)).length, 1, one);
+  assert.match(one, /^button "Accept all" \[ref_f\d+_\d+\]$/m);
+  const inside = text(await A.call('read_page', { within: ref(tree, /^iframe "SP Consent Message"/) }));
+  assert.match(inside, /^button "Accept all" \[ref_f\d+_\d+\]$/m, 'a frame is read through: its controls are in it');
+  assert.doesNotMatch(inside, /link "Business"/, 'and the page behind it is not');
+});
+
 test('an ad, though it is big and of another site, is not read for the page', async () => {
   const nav = await open('frame-ad.html');
   assert.match(nav, /^iframe \(cross-origin, not readable: use a screenshot and coordinates\) at x=\d+ y=\d+ w=600 h=400$/m);
