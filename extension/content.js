@@ -1038,6 +1038,12 @@
     return v;
   };
 
+  // The shadow root of an element, a closed one too (a button of a web component is as much a button): the browser tells an extension of it, for an HTML element. Asked about an SVG one (the
+  // picture of an icon button, which is what a click at its middle lands on) it throws, and the check of what a click reaches ended in "could not look", and the click was not made.
+  function shadowOf(e) {
+    if (e.shadowRoot) return e.shadowRoot;
+    try { return (typeof chrome !== 'undefined' && chrome.dom?.openOrClosedShadowRoot?.(e)) || null; } catch { return null; }
+  }
   // What a click at (x, y) lands on, for a click by coordinates to say what it hit: the nearest listed element around the point,
   // with its ref (which is then good to use), else its tag and text.
   // The element at a point of the top viewport, down into same-origin frames and open shadow roots (an iframe of another site is the element: its page is not ours to read).
@@ -1045,7 +1051,7 @@
     let e = document.elementFromPoint(x, y);
     for (let i = 0; e && i < 5; i++) {
       let inner = null;
-      const root = e.shadowRoot || (typeof chrome !== 'undefined' && chrome.dom?.openOrClosedShadowRoot?.(e));       // (a closed one too: a button of a web component is as much a button)
+      const root = shadowOf(e);
       if (root) inner = root.elementFromPoint(x, y);
       else if (e.tagName === 'IFRAME' && e.contentDocument) {
         const b = e.getBoundingClientRect();
@@ -1511,7 +1517,7 @@
   function focused() {
     let a = document.activeElement;
     for (let i = 0; a && i < 5; i++) {
-      const root = a.shadowRoot || (typeof chrome !== 'undefined' && chrome.dom?.openOrClosedShadowRoot?.(a));
+      const root = shadowOf(a);
       if (root?.activeElement) a = root.activeElement;
       else if (a.tagName === 'IFRAME') { try { if (!a.contentDocument) return undefined; a = a.contentDocument.activeElement; } catch { return undefined; } } else break;
     }
