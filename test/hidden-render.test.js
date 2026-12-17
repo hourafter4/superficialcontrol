@@ -187,8 +187,9 @@ test('a click that starts a transition returns when it has ended, and the screen
     return timed(A.call('computer', { action: 'left_click', ref: ref(nav, /button "Next slide"/) }));
   });
   assert.ok(ms < 1900, `the click took ${Math.round(ms)} ms (the page has a 600 ms transition; it used to sit out about 2 s for a transition that could not run)`);
-  // On a quiet machine the reply already says so; one that is busy can list the page a moment early, so the page is asked until it has: its transitionend has run.
-  await until(async () => /Slide 2/.test(text(out)) || /Slide 2/.test(text(await A.call('read_page', { full: true }))), `the page to say it has arrived (the reply was: ${text(out).slice(0, 200)})`, 15000);
+  // On a quiet machine the reply already says so; one that is busy can list the page a moment early, so the page is asked until it has: its transitionend has run. (Asked for its text:
+  // read_page lists controls, and the words "Slide 2" are in a span.)
+  await until(async () => /Slide 2/.test(text(out)) || /Slide 2/.test(text(await A.call('get_page_text', {}))), `the page to say it has arrived (the reply was: ${text(out).slice(0, 200)})`, 15000);
   const shot = await A.call('computer', { action: 'screenshot' });
   const [w] = claimed(shot);
   const view = JSON.parse(await raw.page('slider.html', `JSON.stringify(view.getBoundingClientRect())`));
