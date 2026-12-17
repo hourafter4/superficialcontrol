@@ -96,6 +96,7 @@ export async function release(tabId) {
   lit.delete(tabId);
   if (held.delete(tabId)) await cdp(tabId, 'Page.handleJavaScriptDialog', { accept: false }).catch(() => {});
   forget(tabId);
+  clearTimeout(attached.get(tabId)?.netOff);
   attached.delete(tabId);
   await chrome.debugger.detach({ tabId }).catch(() => {});             // (also one that a worker before this one attached: this one has no record of it)
 }
@@ -114,7 +115,7 @@ export function orDialog(tabId, p) {
   return Promise.race([p, opened]).finally(() => off?.());
 }
 
-chrome.debugger.onDetach.addListener(src => { attached.delete(src.tabId); held.delete(src.tabId); forget(src.tabId); });
+chrome.debugger.onDetach.addListener(src => { clearTimeout(attached.get(src.tabId)?.netOff); attached.delete(src.tabId); held.delete(src.tabId); forget(src.tabId); });
 chrome.tabs.onRemoved.addListener(id => { lit.delete(id); held.delete(id); watching.delete(id); unseen.delete(id); attached.delete(id); forget(id); lastPos.delete(id); spaceOf.get(id)?.listed.delete(id); spaceOf.delete(id); notes.delete(id); opened.delete(id); drove.delete(id); told.delete(id); unmoved.delete(id); stirred.delete(id); framesOf.delete(id); });
 // Notes for the next tool result in a tab (dialogs handled, popups opened, ...).
 export const notes = new Map();   // tabId -> string[]
@@ -153,6 +154,8 @@ chrome.debugger.onEvent.addListener((src, method, params) => {
   if (method === 'Page.windowOpen') opened.set(src.tabId, { at: Date.now(), url: params.url });
   if (method === 'Input.dragIntercepted') st.drag?.(params.data);
   if (method === 'Page.fileChooserOpened') st.chooser?.(params);
+  if (method === 'Network.requestWillBeSent') { if (NET_TYPES.has(params.type) && !NOT_DATA.test(params.request.url)) st.pending.set(params.requestId, { url: params.request.url, method: params.request.method, at: Date.now() }); }
+  else if (method === 'Network.loadingFinished' || method === 'Network.loadingFailed') st.pending.delete(params.requestId);
   if (method === 'Page.frameStartedLoading' && params.frameId === st.mainFrame) {
     st.loading = true; held.delete(src.tabId); framesOf.delete(src.tabId);       // (the frames of the page it leaves are gone with it)
     spaceOf.get(src.tabId)?.listed.delete(src.tabId);              // the refs of the page it leaves are gone with it: they are not "from" this tab any more
@@ -169,7 +172,7 @@ async function attach(tabId) {
   await chrome.debugger.attach({ tabId }, '1.3');
   await cdp(tabId, 'Page.enable');
   const { frameTree } = await cdp(tabId, 'Page.getFrameTree');
-  const st = { mainFrame: frameTree.frame.id, loading: false, waiters: [], at: Date.now() };       // (at: the debugging bar comes with the debugger, see screenshot())
+  const st = { mainFrame: frameTree.frame.id, loading: false, waiters: [], at: Date.now(), pending: new Map(), net: null, mark: 0, netOff: 0 };       // (at: the debugging bar comes with the debugger, see screenshot(); pending: see "requests in flight")
   attached.set(tabId, st);
   return st;
 }
@@ -203,11 +206,52 @@ export async function drawing(tabId, tab) {
   };
 }
 
-// After an action: give the page a beat to start navigating; if it did, wait for it to finish (capped).
-async function settle(tabId, startWait = 120, cap = 10000) {
+// ---------- requests in flight ----------
+// A page that draws itself from data (a list from a fetch, a form from an XHR) has not finished when its load event has: what it is still waiting for is the requests it has sent and not had
+// answered. The debugger's Network domain says so; it is switched on when a call works on the tab, stays on while a request is pending (60 s at most) and NET_LINGER after the last call
+// (a page that streams or polls sends it many events, and none are asked for while nobody acts). Only fetch and XHR count, not what a page sends to count or sell (NOT_DATA), and only
+// a request sent since the call began is waited for (what the page was doing before is not what the action did). A call waits for them PENDING_WAIT ms at most (a navigation NAV_WAIT), and
+// a listing says when some are still pending (stillLoading).
+const NET_TYPES = new Set(['XHR', 'Fetch']);
+const NOT_DATA = /google-analytics|googletagmanager|doubleclick|googlesyndication|facebook\.(net|com\/tr)|hotjar|segment\.(io|com)|sentry|datadog|newrelic|nr-data|clarity\.ms|mixpanel|amplitude|optimizely|quantserve|scorecardresearch|taboola|outbrain|criteo|adnxs|bat\.bing|linkedin\.com\/px|tiktok|\/collect(\?|$|\/)|\/beacon|\/pixel|telemetry|analytics|\/log(ging)?(\?|$|\/)|\/track(ing)?(\?|$|\/)/i;
+const NET_LINGER = 10000, PENDING_WAIT = 1500, NAV_WAIT = 2500, STILL_AFTER = 1500, REQUEST_LIFE = 120000;
+async function watchNet(tabId) {
+  const st = attached.get(tabId);
+  if (!st) return;
+  st.mark = Date.now();
+  clearTimeout(st.netOff);
+  st.netOff = setTimeout(function off() {
+    if (st.pending.size && Date.now() - st.mark < 60000) { st.netOff = setTimeout(off, NET_LINGER); return; }
+    st.net = null; st.pending.clear();
+    cdp(tabId, 'Network.disable').catch(() => {});
+  }, NET_LINGER);
+  st.net ??= cdp(tabId, 'Network.enable').then(() => true, () => { st.net = null; return false; });
+  await st.net;
+}
+const sentSince = (st, at) => [...st.pending.values()].filter(r => r.at >= at && Date.now() - r.at < REQUEST_LIFE);
+async function quiesce(tabId, ms) {
+  const st = attached.get(tabId);
+  if (!st?.net || !ms) return;
+  for (const end = Date.now() + ms; Date.now() < end && !busy(tabId) && sentSince(st, st.mark - 50).length;) await orDialog(tabId, sleep(50));
+}
+// What to tell about the requests that have been pending for a while, or ''.
+function stillLoading(tabId) {
+  const st = attached.get(tabId);
+  if (!st?.net) return '';
+  const now = Date.now(), old = [...st.pending.values()].filter(r => now - r.at >= STILL_AFTER && now - r.at < REQUEST_LIFE).sort((a, b) => a.at - b.at);
+  if (!old.length) return '';
+  const [first] = old;
+  let path = first.url.slice(0, 80);
+  try { const u = new URL(first.url); path = `${u.pathname}${u.search ? '?…' : ''}`.slice(0, 80); } catch { /* not an address: as it is */ }
+  return `(Still loading: ${old.length} request${old.length === 1 ? '' : 's'} pending, the oldest ${first.method} ${path} for ${Math.round((now - first.at) / 1000)} s. What the page draws from ${old.length === 1 ? 'it' : 'them'} is not here yet: wait, then read_page again.)`;
+}
+
+// After an action: give the page a beat to start navigating; if it did, wait for it to finish (capped); then, a moment more for the requests that it sent (see above).
+async function settle(tabId, startWait = 120, cap = 10000, requests = PENDING_WAIT) {
   await sleep(startWait);
   const st = attached.get(tabId);
   if (st?.loading) await orDialog(tabId, withTimeout(new Promise(r => st.waiters.push(r)), cap));
+  await quiesce(tabId, requests);
 }
 
 // A click that starts a navigation or a form's submit may not have started it yet: cvbankas.lt cancels the submit, disables its button, runs its tracking and sends the form
@@ -1027,6 +1071,7 @@ export const tools = {
     await attach(tabId);
     const url = a.url;
     await begin(tabId, s, url === 'back' || url === 'forward' ? `Going ${url}` : `Opening ${url}`);
+    await watchNet(tabId);
     if (url === 'back' || url === 'forward') {
       const h = await cdp(tabId, 'Page.getNavigationHistory');
       const e = h.entries[h.currentIndex + (url === 'back' ? -1 : 1)];
@@ -1038,7 +1083,7 @@ export const tools = {
       if (r.isDownload) return `${full} is a file, not a page: Chrome downloads it instead of opening it, and this tab stays on ${await pageInfo(tabId)}`;       // (the browser answers net::ERR_ABORTED)
       if (r.errorText) throw new Error(`navigation failed: ${r.errorText}`);
     }
-    await settle(tabId, 150, 15000);
+    await settle(tabId, 150, 15000, NAV_WAIT);
     await begin(tabId, s, 'Opened page');
     return 'Navigated. ' + await pageInfo(tabId);
   },
@@ -1058,13 +1103,13 @@ export const tools = {
     listed(tabId, r.delta ?? r, range);
     r = await withFrames(tabId, s, a, mode, r);                // (a frame of another site that the page's listing names: its controls, under its line)
     const tree = r.delta ?? r;
-    const was = told.get(tabId), info = await pageInfo(tabId);
+    const was = told.get(tabId), info = await pageInfo(tabId), loading = stillLoading(tabId);
     if (r.delta) {                      // a delta lists controls only: say when the title or address is not what the agent was last given
-      if (info === was) return tree;
+      if (info === was) return loading ? `${tree}\n${loading}` : tree;
       const [head, ...rest] = tree.split('\n');
-      return [head, `Page: ${info}`, ...rest].join('\n');
+      return [head, `Page: ${info}`, ...rest, ...(loading ? [loading] : [])].join('\n');
     }
-    const page = `${info}\n${tree || '(no interactive elements found)'}`;
+    const page = `${info}\n${tree || '(no interactive elements found)'}${loading ? `\n${loading}` : ''}`;
     return a.now ? `Page now:\n${page}` : page;
   },
 
@@ -1087,6 +1132,8 @@ export const tools = {
     if (/^(Nothing on the page matches|No control or heading has)/.test(found)) {
       const hits = await inFrames(tabId, s, query).catch(() => null);
       if (hits) return hits;
+      const loading = stillLoading(tabId);                // (the page may not have drawn it yet)
+      if (loading) return `${found}\n${loading}`;
     }
     return found;
   },
@@ -1156,6 +1203,7 @@ export const tools = {
         if (loc.covered) throw new Error(coveredSays(loc, 'clicked'));
         await begin(tabId, s, `Clicking ${loc.desc}`);
         const urlBefore = (await chrome.tabs.get(tabId)).url;
+        await watchNet(tabId);
         await click(tabId, loc, s, { button: act === 'right_click' ? 'right' : 'left',
           clickCount: act === 'double_click' ? 2 : act === 'triple_click' ? 3 : 1 });
         await settle(tabId);
@@ -1231,6 +1279,7 @@ export const tools = {
         const was = await view(true), seen = was?.seen, seenAt = Date.now();                        // (the look at what has the focus comes with it: the first key is gated on that)
         if (was) delete was.seen;
         const list = keys.split(/\s+/);
+        await watchNet(tabId);
         for (const [i, k] of list.entries()) {
           // Each key is looked at when it is pressed, at what has the focus then (an Enter after a Tab is on the control the Tab came to). A refusal says which keys were already pressed:
           // the call that comes again sends the rest, not the keys that moved the focus once already.
@@ -1256,6 +1305,7 @@ export const tools = {
           break;
         }
         await begin(tabId, s, `Scrolling ${dir}`);
+        await watchNet(tabId);
         const amt = (a.scroll_amount || 3) * 100;
         const [dx, dy] = { up: [0, -amt], down: [0, amt], left: [-amt, 0], right: [amt, 0] }[dir];
         // A tab that is hidden all the same (drawing() could not switch it on) never takes a wheel turn (it would scroll when the tab is shown):
@@ -1267,6 +1317,7 @@ export const tools = {
           await cdp(tabId, 'Input.dispatchMouseEvent', { type: 'mouseWheel', x: loc.x, y: loc.y, deltaX: dx, deltaY: dy });
           await sleep(200);
         }
+        await quiesce(tabId, PENDING_WAIT);                   // (a page that loads more when it is scrolled to: its rows are in the listing that follows)
         out = `Scrolled ${dir}.`;
         break;
       }

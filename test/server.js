@@ -44,6 +44,12 @@ export function serve(port = 0) {
   const srv = http.createServer((req, res) => {
     if (req.url.startsWith('/llm/')) return llm(req, res, calls);
     if (req.url.startsWith('/files/')) return files(req, res);
+    // GET /delay/<ms>[?n=<count>]: a JSON list of <count> items (3 unless said), after <ms> (a page that draws itself from data it asks for)
+    if (req.url.startsWith('/delay/')) {
+      const u = new URL(req.url, 'http://x'), ms = Number(u.pathname.slice('/delay/'.length)) || 0, n = Number(u.searchParams.get('n') ?? 3);
+      const t = setTimeout(() => { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify(Array.from({ length: n }, (_, i) => `Item ${i + 1}`))); }, ms);
+      return void res.on('close', () => clearTimeout(t));
+    }
     if (req.url.startsWith('/redirect?to=')) { res.writeHead(302, { location: decodeURIComponent(req.url.slice('/redirect?to='.length)) }); return res.end(); }       // (a page that sends on to another)
     const f = path.join(dir, path.normalize(new URL(req.url, 'http://x').pathname).replace(/^\/+/, '') || 'form.html');
     if (!f.startsWith(dir) || !fs.existsSync(f)) { res.writeHead(404); return res.end('not found'); }
