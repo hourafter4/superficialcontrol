@@ -43,6 +43,56 @@ What the numbers say:
 - Two of the 24 passes did not follow the route the prompt asked for: guardian #2 typed `/business` into the address after 18 calls of clicks that did nothing, and nvd #1 read NVD's REST API in a second tab after the page never drew its form. The checks look at the answer, so both count. The pass of Playwright MCP's `nvd` used the form.
 - Of Superficial's 28 tool errors, 11 are `expect` failing on the Guardian (each one right: the click had done nothing), 7 are `view-source:` refused (one in each of 3 steam, 3 pyhref and 1 nvd attempts: the model asks for the markup when the listing hides what it needs), 3 `is a slider, not a form field`, 3 `stale or not found`.
 
+## Result after the fixes (2026-12-17)
+
+The fixes of the findings below were made (one commit each, with tests) and the tier run again: Superficial Control from frozen snapshots of three commits, 3 attempts per task each, and Playwright MCP 0.0.87 again, 2 per task. Same model, tasks, loop and limits. The run above had the extension's confirmation before risky actions off; these have it as a user has it (`--user-settings`). 68c6eaa ran side by side with Playwright MCP, e69d54c and 9ac99b8 alone, so their wall times compare with the first's less well. Rows and traces: `bench/results/real-hard-final-9ac99b8.json` (the last), `real-hard-final-e69d54c.json`, `real-hard-new-68c6eaa.json`, `real-hard-playwright-b.json`.
+
+```
+node bench/real/run.mjs --suite hard --ref 9ac99b8 --label hard-final --user-settings --env-file <your .env>
+node bench/real/run.mjs --suite hard --server playwright --label hard-playwright-b --repeat 2 --env-file <your .env>
+node bench/real/cmp.mjs "Superficial Control (9ac99b8)=bench/results/real-hard-final-9ac99b8.json" "Playwright MCP=bench/results/real-hard-playwright-b.json"
+```
+
+| server | passed | median calls | calls in all | input tokens | output tokens | median wall s | tool errors | list cost USD |
+|---|---|---|---|---|---|---|---|---|
+| Superficial Control (9ac99b8) | 30/30 | 16 | 504 | 7.33M | 102k | 55.0 | 19 | 0.353 |
+| Superficial Control (e69d54c) | 30/30 | 17 | 555 | 7.72M | 116k | 53.0 | 17 | 0.378 |
+| Superficial Control (68c6eaa) | 28/30 | 15.5 | 509 | 7.05M | 109k | 60.3 | 21 | 0.357 |
+| Superficial Control (64c5699, the table above) | 24/30 | 19 | 696 | 15.10M | 214k | 133.8 | 28 | 0.340 |
+| Playwright MCP 0.0.87 (this run) | 19/20 | 17 | 384 | 7.76M | 67k | 73.3 | 9 | 0.284 |
+| Playwright MCP 0.0.87 (the table above) | 18/20 | 16.5 | 386 | 6.70M | 61k | 124.6 | 11 | 0.125 |
+
+Per task, the last Superficial run (9ac99b8) against Playwright MCP of this run (same columns as above):
+
+| task | Superficial: passed | calls of each attempt | s | tokens | errors | Playwright MCP: passed | calls | s | tokens | errors |
+|---|---|---|---|---|---|---|---|---|---|---|
+| steam | 3/3 | P11 P12 P14 | 53 | 125k | 1 | 1/2 | P29 **F34** | 150 | 1148k | 1 |
+| owid | 3/3 | P11 P16 P11 | 47 | 157k | 2 | 2/2 | P19 P17 | 85 | 460k | 0 |
+| guardian | 3/3 | P13 P7 P7 | 26 | 83k | 3 | 2/2 | P17 P16 | 70 | 326k | 2 |
+| pyhref | 3/3 | P26 P33 P14 | 144 | 476k | 3 | 2/2 | P8 P10 | 20 | 62k | 0 |
+| quotes-scroll | 3/3 | P20 P9 P11 | 72 | 135k | 0 | 2/2 | P6 P5 | 49 | 36k | 0 |
+| nvd | 3/3 | P16 P30 P23 | 69 | 323k | 0 | 2/2 | P31 P30 | 170 | 704k | 4 |
+| books-all | 3/3 | P15 P14 P19 | 59 | 185k | 0 | 2/2 | P9 P15 | 47 | 110k | 0 |
+| wp-history | 3/3 | P20 P30 P17 | 63 | 574k | 10 | 2/2 | P15 P15 | 47 | 243k | 0 |
+| visa | 3/3 | P17 P17 P16 | 48 | 140k | 0 | 2/2 | P34 P28 | 80 | 545k | 2 |
+| mdn-compat | 3/3 | P10 P25 P20 | 46 | 244k | 0 | 2/2 | P21 P25 | 89 | 243k | 0 |
+
+What the numbers say:
+
+- Superficial passes 30 of 30 twice and 28 of 30 once, Playwright MCP 19 of 20 (steam #2 answered 1,045 results, not 964); before it was 24 of 30 against 18 of 20. The two failures of 68c6eaa: `books-all` #1 counted 24 for 23 (the model, after reading all six pages), and `nvd` #1 ran out of calls at 40 (it typed the start of the range, Tab, Escape, and the end of it into another box; it found the range typed whole at call 39) with four clicks of the calendar's arrows refused by a bug that the first run could not show, since its check of what a click reaches was off: `chrome.dom.openOrClosedShadowRoot` throws for an SVG element, the middle of an icon button (fixed in e69d54c, `icon-click.test.js`; it was in the code of every earlier commit, for every user who has the setting as it comes). A pass rate of 30 of 30 against 19 of 20 is a sign, not a measurement.
+- Per attempt Superficial uses 16.8 calls and 244k input tokens (9ac99b8), Playwright MCP 19.2 and 388k; the median wall time of an attempt is 55 s against 73 s; before, Superficial used 23.2 calls and 503k tokens and 134 s. It has fewer median calls on 6 of the 10 tasks (steam 12 against 31.5, guardian 7 against 16.5, owid 11 against 18, visa 17 against 31, nvd 23 against 30.5, mdn-compat 20 against 23), Playwright MCP on 4 (pyhref 9 against 26, quotes-scroll 5.5 against 11, books-all 12 against 15, wp-history 15 against 20). The three Superficial runs differ from each other by what the model does (owid took 11 calls in one run and 24 in another, pyhref 15, 21 and 26): one attempt is worth plus or minus ten calls.
+- Replies: the 30 attempts' replies were 2.19M characters, now 1.34M; the share of them in replies above 10k was 58%, now 44% (Playwright MCP: 75%, its longest 512k); replies above 20k were 23 and are 8 (the longest, 62k, is 30k, which is where a listing is cut).
+- What the traces show of each fix: the covered click (finding 1) says `Not clicked: link "Business" is covered by iframe "SP Consent Message"` and `button "Show revisions" is covered by <div> "8"` (3 and 7 times in the last run) where it said `Clicked`; the frame (2) is listed under its line (`iframe "SP Consent Message" [ref_N] (cross-origin; its controls follow)`) and its `Accept all` clicked by ref: guardian 3 of 3 in 7 to 13 calls (it was 1 of 3 at the 40-call cap); `type` and the slider (3, 4): steam 3 of 3 in 11 to 14 calls (it was 1 of 3 in 32 to 40), the tag listed in the reply of `type`, the price set by `form_input` ("value set to 0; it shows "Free""); the date box (6): nvd 3 of 3 in 16, 30 and 23 calls (it was 1 of 3), the days of the calendar named by their date, `form_input` on the date box answering `value set, and Tab pressed so that the page takes it`; folded rows and `within` (7): the listings of wp-history carry lines such as `… 6 more rows like these (2 lines each: link): find looks in them`. The pending loads (5) and the radio chips and languages of bot-checks (the small ones) did not come up in this tier: `(Still loading: ...)` appeared in the replies of nvd in two runs, and what it says is what the tests of `pending.test.js` pin.
+
+Where Playwright MCP is still ahead, and why:
+
+- `pyhref` (14 to 33 calls against 8 and 10, and three `view-source:` refusals again): the listing has a link's name and not its address (finding 8, not done in this round). Playwright MCP's `browser_evaluate` reads `element.href`, and is 104 of its 384 calls.
+- `quotes-scroll` and `books-all` (11 against 5.5, 15 against 12): it counts and sums in one `browser_evaluate`; Superficial has no JavaScript tool and reads the page by `get_page_text` and a scroll.
+- `wp-history` (574k tokens against 243k, 10 tool errors): the replies of `read_page` there are still 30k characters (the cut), because Wikipedia's history is a list for each day (a `ul` after an `h4`) and a day has fewer than eight rows, so there is no run to fold (a run of rows has to be of one parent); and 7 of the errors are the covered click: the calendar of the date box lies over "Show revisions", Escape does not close it, Enter in the date box does, and the reply says only "Answer or close that first".
+- More tool errors, 19 against 9: 7 of them that covered click, 3 `view-source:`, 3 `Not clicked: link "Business" is covered by iframe` (the right answer; the model then clicks in the frame).
+
+Cost of the fixes per action, `bench/ab-latency.js` (two headless Chromiums, one per build, taken in turns round after round so that the machine's load hits both alike; baseline b4393f6 against the last commit 9ac99b8, with the confirmation check on, as a user has it; 12 samples a call, 5 rounds; median ms): click by ref 335.5 against 336.0, type 57.9 against 58.4, type of 21 characters 59.2 against 60.1, key Enter 337.7 against 337.8, form_input 55.8 against 55.9, a batch of five 806.0 against 807.9, a click on a big page 340.5 against 339.9, navigate 369.6 against 369.8 (a page that fetches data 370.2 against 370.2, a page with a frame 370.2 against 371.5). Every action is within 1.5%, and the spread of the medians of the rounds (2 to 13 ms) is larger than any difference. The reads that take a millisecond or seven (read_page of a big page 7.0 against 7.3, find 1.0 against 1.0, get_page_text 0.7 against 0.8) are within the noise: with 320 samples a call, read_page of the big page was 6.3 against 5.8 ms. With the check off (c5d577a) the same: click 337.8 against 337.1, type 58.0 against 58.2, key 339.5 against 339.6, batch 808.3 against 808.5.
+
 ## The tasks
 
 Every oracle is a fixed fact, or is read again when the attempt ends for data that moves (`volatile`), so that a site that changed in between cannot fail a correct answer. `--preflight` runs all oracles and checks that each `good` answer passes and each `bad` one fails. Each oracle value was also compared with what the page itself shows, in a hand-driven session (steam 959; nvd: the page shows 8351, the API 8354, so 0.5% is accepted) or in the passing answers of the pilot attempts, which read it off the page.
