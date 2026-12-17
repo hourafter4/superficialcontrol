@@ -39,7 +39,7 @@ export const errorSays = e => one(String(e?.message ?? e ?? '').split('\n')[0].r
 // The entry for a finished call: { t, a, c, act, url, el, note, out, err }. rec: what the call filled in as it went ({ act, url, el, note, allowed }).
 export function entryOf(rec, agent, color, e, now) {
   const out = outcomeOf(e, rec.allowed), el = one(rec.el, 100), note = one(rec.note, 120);
-  return { t: now, a: one(agent, 60), c: color, act: rec.act, url: placeOf(rec.url), ...(el && { el }), ...(note && { note }), out, ...(out === 'error' && { err: errorSays(e) }) };
+  return { t: now, a: one(agent, 60), c: color, act: one(rec.act, 40), url: placeOf(rec.url), ...(el && { el }), ...(note && { note }), out, ...(out === 'error' && { err: errorSays(e) }) };
 }
 
 // What is kept: not older than LOG_DAYS, and not more than max.
