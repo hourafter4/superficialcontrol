@@ -16,8 +16,15 @@
   const LANDMARK = new Set(['heading', 'navigation', 'main', 'form', 'dialog', 'list', 'listitem',
     'table', 'row', 'cell', 'img', 'banner', 'contentinfo', 'region', 'article']);
 
+  // The cells of an open date picker (its days, its months, its years) are spans and table cells with a click handler: no role, no tab stop, so they were not controls to the tree, and
+  // the way to a date that a page asks for was a calendar that nothing could be clicked in. pickCells finds them in the dialog or grid that is being listed; they are buttons, named for
+  // what they are ("1 March 2022").
+  let pickerOn = false;
+  let cells = new WeakMap();      // element -> its name (made again with each listing: a picker that draws its next month in the same spans has other days in them)
+
   function role(el) {
     if (el.tagName === 'IFRAME' || el.tagName === 'FRAME') return null;   // read through, never a leaf
+    if (pickerOn && cells.has(el)) return 'button';
     const r = el.getAttribute('role');
     // Whatever the page made it of (a button, a div), a control that opens a list of choices is a combobox: it shows one, and it has options.
     if (el.getAttribute('aria-haspopup') === 'listbox' && (!r || r === 'button') && !['SELECT', 'INPUT', 'TEXTAREA'].includes(el.tagName)) return 'combobox';
@@ -172,6 +179,7 @@
   }
 
   function name(el, r) {
+    if (pickerOn) { const n = cells.get(el); if (n) return n; }
     const aria = el.getAttribute('aria-label');
     if (aria) return clip(aria);
     const lb = el.getAttribute('aria-labelledby');
@@ -249,6 +257,85 @@
     return { now: get('value', 'aria-valuenow', null), min: get('min', 'aria-valuemin', range ? '0' : null), max: get('max', 'aria-valuemax', range ? '100' : null) };
   }
 
+  const EN_MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+  let monthNames = null;
+  // 0 to 11 for the name of a month, long or short, in the language of the page or English (case and accents aside), else -1.
+  function monthIndex(t) {
+    monthNames ??= [...new Set([document.documentElement.lang || 'en', 'en'])].flatMap(loc => ['long', 'short'].map(style => {
+      try { const f = new Intl.DateTimeFormat(loc, { month: style, timeZone: 'UTC' }); return Array.from({ length: 12 }, (_, i) => fold(f.format(new Date(Date.UTC(2021, i, 15)))).replace(/\.$/, '')); } catch { return []; }
+    }));
+    const w = fold(t).replace(/\.$/, '');
+    for (const names of monthNames) { const i = names.indexOf(w); if (i >= 0) return i; }
+    return -1;
+  }
+  // In a dialog or grid that is being listed: the cells that take a click (a pointer over them, nothing refusing it) and are days (28 or more of them), months or years (6 or more
+  // of them). A day is named with its month and year, which the header says (the first month and year before the first cell); the days before the first 1 are the month before, those
+  // after the days run out the month after, as a grid shows them.
+  function pickCells(box) {
+    const all = [], walker = document.createTreeWalker(box, NodeFilter.SHOW_ELEMENT);
+    while (walker.nextNode()) if (all.push(walker.currentNode) > 400) return;       // (a big box is a table of data, not a picker; and what is counted here is bounded)
+    const leaves = [];
+    for (const c of all) {
+      if (c.childElementCount || ['SCRIPT', 'STYLE', 'svg', 'path'].includes(c.tagName)) continue;
+      const t = norm(c.textContent);
+      if (!t || t.length > 20 || !visible(c)) continue;
+      const label = norm(c.getAttribute('aria-label'));
+      leaves.push({ c, t, named: !!label && label !== t });         // (a cell that has a name of its own, the date, keeps it)
+    }
+    const takes = ({ c, named }) => {
+      if (named || c.disabled || c.closest('[aria-disabled=true]') || /disabled/i.test(c.getAttribute('class') || '')) return false;
+      const cs = getComputedStyle(c);
+      return cs.cursor === 'pointer' && cs.pointerEvents !== 'none';
+    };
+    const set = (c, n) => { if (!cells.has(c)) cells.set(c, n); };        // (the box that holds the header, and so knows the month, is met before the table inside it: its names stay)
+    const seq = leaves.filter(l => /^\d{1,2}$/.test(l.t) && +l.t >= 1 && +l.t <= 31), ok = new Set(seq.length >= 28 ? seq.filter(takes).map(l => l.c) : []);
+    if (ok.size >= 28) {
+      let month = -1, year = 0;
+      for (const l of leaves) {
+        if (l.c === seq[0].c || (seq[0].c.compareDocumentPosition(l.c) & Node.DOCUMENT_POSITION_FOLLOWING)) break;
+        const m = /^(\p{L}+\.?)\s+((?:19|20)\d\d)$/u.exec(l.t);
+        if (month < 0) { const i = monthIndex(m ? m[1] : l.t); if (i >= 0) month = i; }
+        if (!year) { const y = m ? m[2] : /^(?:19|20)\d\d$/.test(l.t) ? l.t : ''; if (y) year = +y; }
+      }
+      const nums = seq.map(l => +l.t), start = nums.indexOf(1);
+      let end = start < 0 ? 0 : start + 1;
+      while (end < nums.length && nums[end] === nums[end - 1] + 1) end++;
+      seq.forEach((l, i) => {
+        if (!ok.has(l.c)) return;
+        if (month < 0 || !year) { set(l.c, l.t); return; }
+        let m = month + (start < 0 ? 0 : i < start ? -1 : i >= end ? 1 : 0), y = year;
+        if (m < 0) { m += 12; y--; } else if (m > 11) { m -= 12; y++; }
+        set(l.c, `${l.t} ${EN_MONTHS[m]} ${y}`);
+      });
+      pickerOn = true;
+    }
+    const months = leaves.filter(l => /^\p{L}{3,12}\.?$/u.test(l.t) && monthIndex(l.t) >= 0), years = leaves.filter(l => /^(?:19|20)\d\d$/.test(l.t));
+    for (const group of [months, years]) {
+      const cells6 = group.length >= 6 ? group.filter(takes) : [];
+      if (cells6.length >= 6) { for (const l of cells6) set(l.c, l.t); pickerOn = true; }
+    }
+  }
+
+  // A date as a date input takes it, 2022-03-01, from the ways one writes it: 03/01/2022 (month first, as 06/28/2022; day first when the first number is over 12, or with dots), 1 March 2022,
+  // March 1, 2022. Anything else is left as it is.
+  function isoDate(v) {
+    const t = norm(v), pad = n => String(n).padStart(2, '0');
+    let m;
+    if (/^\d{4}-\d{2}-\d{2}$/.test(t)) return t;
+    if ((m = /^(\d{4})[/.](\d{1,2})[/.](\d{1,2})$/.exec(t))) return `${m[1]}-${pad(m[2])}-${pad(m[3])}`;
+    if ((m = /^(\d{1,2})[/.](\d{1,2})[/.](\d{4})$/.exec(t))) { const dayFirst = +m[1] > 12 || t.includes('.'); return `${m[3]}-${pad(dayFirst ? m[2] : m[1])}-${pad(dayFirst ? m[1] : m[2])}`; }
+    if ((m = /^(\d{1,2})\s+(\p{L}+\.?),?\s+(\d{4})$/u.exec(t)) && monthIndex(m[2]) >= 0) return `${m[3]}-${pad(monthIndex(m[2]) + 1)}-${pad(m[1])}`;
+    if ((m = /^(\p{L}+\.?)\s+(\d{1,2}),?\s+(\d{4})$/u.exec(t)) && monthIndex(m[1]) >= 0) return `${m[3]}-${pad(monthIndex(m[1]) + 1)}-${pad(m[2])}`;
+    return v;
+  }
+  // A field that takes a date by what is typed in it: a date input, or a box that opens a calendar (aria-haspopup dialog or grid), or one whose placeholder is a date format.
+  const NATIVE_DATES = ['date', 'datetime-local', 'month', 'week'];
+  const DATE_FORMAT = /\b(?:mm|dd|yyyy|yy)[\/.-](?:mm|dd|yyyy|yy)\b/i;
+  // (a box that opens a dialog or a grid is a date when its label, placeholder, name or id says so: date, data, datum, fecha)
+  const isDate = e => e.tagName === 'INPUT' && (NATIVE_DATES.includes(e.type) || DATE_FORMAT.test(e.placeholder || '') ||
+    (/^(dialog|grid)$/.test(e.getAttribute('aria-haspopup') || '') && /dat|fech/i.test(`${e.getAttribute('aria-label') || ''} ${e.placeholder || ''} ${e.name || ''} ${e.id || ''}`)));
+  const typedDate = e => isDate(e) && !NATIVE_DATES.includes(e.type);
+
   function state(el, r, n) {
     const s = [];
     if (['checkbox', 'radio', 'switch', 'menuitemradio', 'menuitemcheckbox'].includes(r)) {
@@ -272,6 +359,7 @@
       if (v && el.type === 'password') s.push('filled');       // never send a password to the agent
       else if (v) s.push('value=' + JSON.stringify(clip(v, 60)));
     }
+    if (isDate(el)) s.push('date');
     if (el.disabled === true || el.getAttribute('aria-disabled') === 'true') s.push('disabled');       // (a <form> answers .disabled with its field of that name)
     const expanded = clip(el.getAttribute('aria-expanded'), 10);      // (one line: what a page writes there cannot end it and start another)
     if (expanded) s.push('expanded=' + expanded);
@@ -480,6 +568,7 @@
     seed(floor);
     if (inFrame != null && !tag) tag = `f${inFrame}_`;
     await quiet(sinceInput);
+    cells = new WeakMap(); pickerOn = false;
     const near = filter === 'viewport';
     let out, ids, size, truncated, controls, total, named, twins, heard, known, talking, inner, blind, wall;   // the listing, the key each line is about, ...
     const add = (line, key) => { out.push(line); ids.push(key); };
@@ -501,6 +590,7 @@
         if (['SCRIPT', 'STYLE', 'NOSCRIPT', 'TEMPLATE', 'svg', 'HEAD'].includes(el.tagName)) continue;
         if (el.getAttribute('aria-hidden') === 'true') continue;
         const r = role(el);
+        if ((r === 'dialog' || r === 'grid') && visible(el)) pickCells(el);        // (before what is in it: its cells are controls)
         const control = r && INTERACTIVE.has(r);
         const listable = r && (control || r === 'heading' || (filter === 'all' && LANDMARK.has(r)));
         // A live region that is not a control: what it says is a line of its own, and what is inside it is not said again.
@@ -901,6 +991,7 @@
     for (const el of root.children) {
       if (el === overlayHost || ['SCRIPT', 'STYLE', 'NOSCRIPT', 'TEMPLATE', 'svg', 'HEAD'].includes(el.tagName) || el.getAttribute('aria-hidden') === 'true') continue;
       const r = role(el), control = r && INTERACTIVE.has(r);
+      if ((r === 'dialog' || r === 'grid') && visible(el)) pickCells(el);
       if (control || r === 'heading') yield [el, r];
       if (control && r !== 'listbox' && r !== 'treeitem') {
         if (r === 'combobox' && el.tagName !== 'SELECT' && el.tagName !== 'INPUT') for (const list of el.querySelectorAll('[role=listbox]')) yield* listables(list, frames);
@@ -958,6 +1049,7 @@
   function find(query, floor, inFrame) {
     seed(floor);
     if (inFrame != null && !tag) tag = `f${inFrame}_`;
+    cells = new WeakMap(); pickerOn = false;
     const said = String(query ?? ''), q = fold(said), words = q.split(' ').filter(Boolean), asked = JSON.stringify(clip(said, 60));
     if (!words.length) throw new Error('find needs words to look for, e.g. {query: "Add to cart"}');
     const frames = { blind: false }, rows = new Map(), close = [], strong = words.filter(w => w.length >= 3);
@@ -1191,19 +1283,22 @@
     } else {
       const W = e.ownerDocument.defaultView;   // the element may live in an iframe's window
       const proto = e.tagName === 'TEXTAREA' ? W.HTMLTextAreaElement.prototype : W.HTMLInputElement.prototype;
-      Object.getOwnPropertyDescriptor(proto, 'value').set.call(e, String(value));
+      if (typedDate(e)) e.focus({ preventScroll: true });                // (as a person does it: the box is clicked, the date typed, Tab pressed; Tab has to leave something)
+      Object.getOwnPropertyDescriptor(proto, 'value').set.call(e, e.type === 'date' ? isoDate(String(value)) : String(value));
     }
     e.dispatchEvent(new Event('input', { bubbles: true }));
     e.dispatchEvent(new Event('change', { bubbles: true }));
     // Said as it is: a field that took something else shows what it has, not what was asked. A mask that wrote the value another way ("(555) 123-4567") is a note; a field that
     // is empty now, or has none of it (a number box that refuses "27,500", a date it cannot read, a page that puts its own value back), did not take it: a failure, so that
     // the next field of the call, and the click after it in a batch, are not made on it.
+    if (e.type === 'date') value = isoDate(String(value));          // (what the box was given: the date as it takes it)
     const now = e.tagName === 'SELECT' || e.type === 'password' ? null : e.isContentEditable ? e.innerText : e.value;
     if (now != null && !same(now, String(value))) {
       const shows = JSON.stringify(clip(now, 40));
       if (!kept(now, value)) throw new Error(`${r || e.tagName.toLowerCase()} ${JSON.stringify(name(e, r))}: the field did not keep the value: it shows ${shows} now. It may refuse this format (a number box takes digits only), or the page may put its own value back.`);
       return `value set, but it shows ${shows} now`;
     }
+    if (typedDate(e)) return { tab: true };       // (a date typed in a box that opens a calendar: the page takes it when the box loses the focus; the service worker presses Tab)
     return r === 'combobox' && e.tagName !== 'SELECT' ? 'value set (typed only: pick an option from the list)' : 'value set';       // (a box that offers a list: the text is not a choice)
   }
 
@@ -1236,6 +1331,7 @@
     const e = el(ref), n = sliderNumbers(e);
     return { now: Number(n.now), min: Number(n.min), max: Number(n.max), text: sliderText(e) };
   }
+  function shownNow(ref) { return clip(shows(el(ref)), 80); }
   function focusOn(ref) { const e = el(ref); e.focus({ preventScroll: true }); return document.activeElement === e || e.contains(document.activeElement); }
 
   // The lists a dropdown the page draws opens: those it points to, those inside it, and the choices right after it. What a list offers: its options, else what it is made of.
@@ -1898,5 +1994,5 @@
   // and each lookup by coordinates is given the first number to use, from a range of its own (a number below the counter changes nothing).
   // `floors` says so: a script without it is seeded once by the service worker that injects it.
   const seed = n => { if (n > nextRef) nextRef = n; };
-  window.__sc = { readPage, find, expects, glance, watch: watchSeen, landed, locate, setValue, choices, locked, view, pageText, overlay, seed, markFileInput, unmark, scrollAt, hit, hitSeen, aim, seek, settled, frameInfo, frameBox, wideFrames, sliderNow, focusOn, floors: true };
+  window.__sc = { readPage, find, expects, glance, watch: watchSeen, landed, locate, setValue, choices, locked, view, pageText, overlay, seed, markFileInput, unmark, scrollAt, hit, hitSeen, aim, seek, settled, frameInfo, frameBox, wideFrames, sliderNow, focusOn, shownNow, floors: true };
 })();

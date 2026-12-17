@@ -151,7 +151,8 @@ test('form_input says what a field shows when it is not what it was given: a mas
   assert.equal(text(await A.call('form_input', { ref: at(/spinbutton "Term"/), value: 4 })), 'spinbutton "Term": value set', 'a number for a number box');
   const hint = ' It may refuse this format (a number box takes digits only), or the page may put its own value back.';
   assert.equal(await fails(A.call('form_input', { ref: at(/spinbutton "Term"/), value: '27,500' })), 'spinbutton "Term": the field did not keep the value: it shows "" now.' + hint, 'a number box that refuses the comma');
-  assert.equal(await fails(A.call('form_input', { ref: at(/textbox "Date"/), value: '15 Mar 2027' })), 'textbox "Date": the field did not keep the value: it shows "" now.' + hint, 'a date it cannot read');
+  assert.equal(await fails(A.call('form_input', { ref: at(/textbox "Date"/), value: 'the week after next' })), 'textbox "Date": the field did not keep the value: it shows "" now.' + hint, 'a date it cannot read');
+  assert.equal(text(await A.call('form_input', { ref: at(/textbox "Date"/), value: '15 Mar 2027' })), 'textbox "Date": value set', 'a date as people write it is the date the field takes (2027-03-15)');
   assert.equal(await fails(A.call('form_input', { ref: at(/textbox "Locked"/), value: 'x' })), 'textbox "Locked": the field did not keep the value: it shows "keep" now.' + hint, 'a page that puts its own value back');
 });
 

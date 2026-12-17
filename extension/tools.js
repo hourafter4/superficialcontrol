@@ -1058,6 +1058,12 @@ async function setField(tabId, a, s, more = false, looked = false) {
   let r = await orDialog(tabId, call(tabId, 'setValue', [a.ref, a.value])) ?? 'the page opened a dialog';
   if (r?.pick) r = await pick(tabId, a, loc, s);
   else if (r?.slide) r = await slide(tabId, a, loc);
+  else if (r?.tab) {                                      // a date typed in a box that opens a calendar counts when the box loses the focus: as a person does it, with Tab
+    await pressKey(tabId, 'Tab');
+    await sleep(60);
+    const now = await call(tabId, 'shownNow', [a.ref]).catch(() => null);
+    r = `value set, and Tab pressed so that the page takes it${now ? `; the field shows ${JSON.stringify(shortly(now, 60))}` : ''}`;
+  }
   ov(tabId, 'ripple', [loc.x, loc.y]);
   ov(tabId, 'highlight', [null]);
   if (more && /\(typed only: pick an option/.test(r)) throw new Error(`${loc.desc}: the text is typed, but no option is picked: click an option of its list`);

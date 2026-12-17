@@ -1,0 +1,53 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Dates</title>
+<style>body{font:16px system-ui;margin:30px;max-width:640px}label{display:block;margin:10px 0}input{font:inherit;padding:4px;width:300px}
+#dp{border:1px solid #888;padding:8px;width:260px;background:#fff}#dp button{font:inherit;padding:2px 8px;cursor:pointer}
+#dp table{border-collapse:collapse}#dp td,#dp th{width:34px;height:30px;text-align:center}#dp td span,#dp .cell{cursor:pointer;display:inline-block;width:30px;line-height:28px}
+#dp .other{color:#999}#dp .head{display:flex;gap:6px;align-items:center;margin-bottom:6px}#dp .grid{display:grid;grid-template-columns:repeat(4,1fr);gap:4px}</style></head>
+<body><h1>Search</h1>
+<!-- As nvd.nist.gov's date range (PrimeNG): a box that says combobox and opens a dialog with a calendar. The days, the months and the years are spans with a click handler: no role, no tab stop. A date
+     typed in the box counts when the box loses the focus. -->
+<label>Published Date(s) <input id="range" type="text" role="combobox" aria-haspopup="dialog" aria-expanded="false" aria-label="Published Date(s)" placeholder="mm/dd/yyyy - mm/dd/yyyy"></label>
+<label>Birthday <input id="bday" type="date" aria-label="Birthday"></label>
+<div id="dp" role="dialog" aria-label="Choose Date" hidden></div>
+<p id="committed"></p>
+<script>
+const NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+let year = 2022, month = 2, view = 'days';
+const pad = n => String(n).padStart(2, '0');
+window.log = [];
+function draw() {
+  const dp = document.getElementById('dp');
+  const head = `<div class="head"><button type="button" aria-label="Previous Month" id="prev">‹</button><button type="button" aria-label="Choose Month" id="cm">${NAMES[month]}</button><button type="button" aria-label="Choose Year" id="cy">${year}</button><button type="button" aria-label="Next Month" id="next">›</button></div>`;
+  let body = '';
+  if (view === 'days') {
+    const first = new Date(year, month, 1).getDay(), days = new Date(year, month + 1, 0).getDate(), before = new Date(year, month, 0).getDate();
+    const cells = [];
+    for (let i = first - 1; i >= 0; i--) cells.push([before - i, -1]);
+    for (let d = 1; d <= days; d++) cells.push([d, 0]);
+    for (let d = 1; cells.length % 7; d++) cells.push([d, 1]);
+    body = '<table role="grid"><thead><tr>' + ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'].map(w => `<th scope="col"><span>${w}</span></th>`).join('') + '</tr></thead><tbody>';
+    for (let i = 0; i < cells.length; i += 7) body += '<tr>' + cells.slice(i, i + 7).map(([d, o]) => `<td><span class="${o ? 'other' : ''}" data-d="${d}" data-o="${o}"${d === 16 && !o ? ' tabindex="0"' : ''}>${d}</span></td>`).join('') + '</tr>';
+    body += '</tbody></table>';
+  } else if (view === 'months') body = '<div class="grid">' + NAMES.map((n, i) => `<span class="cell" data-m="${i}">${n.slice(0, 3)}</span>`).join('') + '</div>';
+  else { const from = year - (year % 10); body = '<div class="grid">' + Array.from({ length: 10 }, (_, i) => `<span class="cell" data-y="${from + i}">${from + i}</span>`).join('') + '</div>'; }
+  dp.innerHTML = head + body;
+}
+dp.addEventListener('click', e => {
+  const t = e.target;
+  if (t.id === 'prev') { month--; if (month < 0) { month = 11; year--; } view = 'days'; }
+  else if (t.id === 'next') { month++; if (month > 11) { month = 0; year++; } view = 'days'; }
+  else if (t.id === 'cm') view = 'months';
+  else if (t.id === 'cy') view = 'years';
+  else if (t.dataset.m != null) { month = +t.dataset.m; view = 'days'; }
+  else if (t.dataset.y != null) { year = +t.dataset.y; view = 'days'; }
+  else if (t.dataset.d != null) {
+    let m = month + +t.dataset.o, y = year;
+    if (m < 0) { m = 11; y--; } else if (m > 11) { m = 0; y++; }
+    range.value = `${pad(m + 1)}/${pad(+t.dataset.d)}/${y}`; log.push('picked ' + range.value); dp.hidden = true; range.setAttribute('aria-expanded', 'false'); return;
+  } else return;
+  draw();
+});
+range.addEventListener('focus', () => { dp.hidden = false; range.setAttribute('aria-expanded', 'true'); draw(); });
+range.addEventListener('click', () => { dp.hidden = false; range.setAttribute('aria-expanded', 'true'); draw(); });
+range.addEventListener('blur', () => { const m = /^(\d\d)\/(\d\d)\/(\d{4})(?: - (\d\d)\/(\d\d)\/(\d{4}))?$/.exec(range.value.trim()); if (m) { committed.textContent = 'committed ' + range.value; window.dateTaken = range.value; document.title = 'committed'; } });
+</script></body></html>
