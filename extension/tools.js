@@ -1107,14 +1107,14 @@ export const tools = {
     // that follows an action (it adds the page's text) and the next ref number of the session go after it, so an older content.js ignores
     // them (and answers with the whole listing, which is read as one).
     const range = take(tabId, RANGE);
-    // A part of the page is read where it is: in the frame a ref of a frame is in. A listing is cut short (cap, 20000 characters; 12000 after an action): see foldRows in content.js.
+    // A part of the page is read where it is: in the frame a ref of a frame is in. A listing is cut short (cap, 20000 characters; 12000 after an action; a part read with within, 30000): see foldRows in content.js.
     let into = 0;
     if (within && frameOf(within)) {
       const known = framesOf.get(tabId)?.get(frameOf(within));
       if (!known) throw new Error(`${within} is in a frame of another site that is not listed now: read_page lists it again`);
       into = (await frameFor(tabId, s, known.iframe)).id;
     }
-    let r = await call(tabId, 'readPage', [a.filter || 'interactive', 40000, Date.now() - (drove.get(tabId) || 0), mode, Date.now() + PAGE_DEADLINE, !!a.now, range?.floor, into || undefined, within ? { within } : { cap: a.now ? 12000 : 20000 }], into);
+    let r = await call(tabId, 'readPage', [a.filter || 'interactive', 40000, Date.now() - (drove.get(tabId) || 0), mode, Date.now() + PAGE_DEADLINE, !!a.now, range?.floor, into || undefined, within ? { within, hard: 30000 } : { cap: a.now ? 12000 : 20000 }], into);
     listed(tabId, r.delta ?? r, range);
     if (!into) r = await withFrames(tabId, s, a, mode, r);                // (a frame of another site that the page's listing names: its controls, under its line)
     const tree = r.delta ?? r;

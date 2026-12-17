@@ -12,14 +12,17 @@ body.dense li{margin:0;height:12px;line-height:12px;font-size:10px;white-space:n
 <p><button type="button" id="more">Load older revisions</button> <button type="button" id="rename">Rename revisions</button></p>
 <script>
 const q = new URLSearchParams(location.search), rows = +(q.get('rows') || 60), links = +(q.get('links') || 8);
-const LABELS = ['cur', 'prev', 'time', 'user', 'talk', 'contribs', 'undo', 'thank'];
+const LABELS = ['cur', 'prev', 'time', 'user', 'talk', 'contribs', 'undo', 'thank'], irregular = q.get('irregular');      // ?irregular=1: some rows have a link more (rollback), some one less (thank)
 let shown = 0, word = 'edit';
 if (q.get('dense')) document.body.classList.add('dense');
 function more(n) {
   const ul = document.getElementById('hist');
   for (let i = 0; i < n; i++, shown++) {
     const li = document.createElement('li');
-    li.innerHTML = Array.from({ length: links }, (_, k) => `<a href="#r${shown + 1}-${k}">Revision ${shown + 1}: ${LABELS[k]} (${word} by Editor ${(shown + 1) % 7} of the page)</a>`).join('');
+    const labels = LABELS.slice(0, links);
+    if (irregular && (shown + 1) % 3 === 0) labels.push('rollback');
+    if (irregular && (shown + 1) % 5 === 0) labels.splice(labels.indexOf('thank'), 1);
+    li.innerHTML = labels.map((label, k) => `<a href="#r${shown + 1}-${k}">Revision ${shown + 1}: ${label} (${word} by Editor ${(shown + 1) % 7} of the page)</a>`).join('');
     ul.append(li);
   }
 }

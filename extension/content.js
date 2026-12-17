@@ -693,14 +693,37 @@
         talking = was;
       }
     };
-    // Runs of lines that have the same roles in the same order, again and again (the revisions of a history, the files of a release: eight rows, or twenty lines of one role), are cut
-    // to their first three, those that save most first, until the listing is under its cap. A line says how many rows are left out, and, when what is left out is not much, the ref
-    // of the box they are in, to read with within. A period that starts a row of the page each time (an li, a tr) is the row; of the same size, the shortest.
+    // Runs of rows are cut to their first three, those that save most first and only as many as it takes to get under the cap. A row is a box of the page that is one of eight or more
+    // beside each other of the same kind (the li of a list, the tr of a table, articles): whatever is in each, so that a history in which one revision has a link more than the next is a
+    // run too. What is not in rows (a nav of links, a wall of buttons) is a run when lines that have the same roles in the same order come again and again (twenty of one role, or eight
+    // times two or more); a period that starts a row of the page each time is the row, and of the same size, the shortest. A line says how many rows are left out, to use find, and,
+    // when the box they are in has at most 300 controls, its ref, to read with within.
     const foldRows = limit => {
-      const roles = out.map(l => /^ *([a-z]+)/.exec(l)?.[1] ?? '');
-      const rowOf = i => byRef.get(ids[i])?.deref()?.closest('li,tr,[role=row],[role=listitem],article');
+      const ROWS = 'li,tr,[role=row],[role=listitem],article';
+      const rowOf = i => byRef.get(ids[i])?.deref()?.closest(ROWS);
+      const rolesOf = (from, to) => [...new Set(out.slice(from, to).map(l => /^ *([a-z]+)/.exec(l)?.[1] ?? ''))].slice(0, 4).join(', ');
+      const runs = [], taken = new Set();
+      // 1. rows of the page
+      const groups = [];
+      for (let i = 0; i < out.length; i++) {
+        const row = rowOf(i), last = groups.at(-1);
+        if (last && last.row === row) last.to = i + 1; else groups.push({ row, from: i, to: i + 1 });
+      }
+      for (let g = 0; g < groups.length;) {
+        const row = groups[g].row;
+        let h = g;
+        if (row) while (h + 1 < groups.length && groups[h + 1].row && groups[h + 1].row.parentElement === row.parentElement && groups[h + 1].row.tagName === row.tagName) h++;
+        if (h - g + 1 >= 8) {
+          const sizes = groups.slice(g, h + 1).map(x => x.to - x.from), same = sizes.every(n => n === sizes[0]);
+          const run = { lo: groups[g + 3].from, hi: groups[h].to, rows: h - g - 2, per: `${same ? '' : 'about '}${Math.round(sizes.reduce((n, m) => n + m, 0) / sizes.length)} line${sizes[0] > 1 || !same ? 's' : ''} each`, roles: rolesOf(groups[g].from, groups[g].to) };
+          runs.push(run);
+          for (let i = groups[g].from; i < groups[h].to; i++) taken.add(i);
+          g = h + 1;
+        } else g++;
+      }
+      // 2. lines that come again and again
+      const roles = out.map((l, i) => taken.has(i) ? `#${i}` : /^ *([a-z]+)/.exec(l)?.[1] ?? '');
       const startsRows = (from, p, reps) => { for (let k = 1; k < reps; k++) { const a = rowOf(from + k * p); if (!a || a === rowOf(from + k * p - 1)) return false; } return true; };
-      const runs = [];
       for (let i = 0; i < roles.length;) {
         const found = [];
         for (let p = 1; p <= 12 && i + 2 * p <= roles.length; p++) {
@@ -713,19 +736,19 @@
         }
         const most = Math.max(0, ...found.map(f => f.p * f.reps)), rows = found.filter(f => f.rows && f.p * f.reps >= most * 0.9);
         const best = (rows.length ? rows : found).sort((a, b) => b.p * b.reps - a.p * a.reps || a.p - b.p)[0];
-        if (best) { runs.push(best); i += best.p * best.reps; } else i++;
+        if (best) { runs.push({ lo: best.from + 3 * best.p, hi: best.from + best.p * best.reps, rows: best.reps - 3, per: `${best.p} line${best.p > 1 ? 's' : ''} each`, roles: rolesOf(best.from, best.from + best.p) }); i += best.p * best.reps; } else i++;
       }
-      const saves = r => out.slice(r.from + 3 * r.p, r.from + r.p * r.reps).reduce((n, l) => n + l.length + 1, 0);
+      const saves = r => out.slice(r.lo, r.hi).reduce((n, l) => n + l.length + 1, 0);
       const done = [];
       for (const r of runs.sort((a, b) => saves(b) - saves(a))) { if (size <= limit) break; size -= saves(r); done.push(r); }
-      for (const r of done.sort((a, b) => b.from - a.from)) {          // (from the end: the places before are what they were)
-        const [lo, hi] = [r.from + 3 * r.p, r.from + r.p * r.reps], first = byRef.get(ids[lo])?.deref(), last = byRef.get(ids[hi - 1])?.deref();
+      for (const r of done.sort((a, b) => b.lo - a.lo)) {          // (from the end: the places before are what they were)
+        const first = byRef.get(ids[r.lo])?.deref(), last = byRef.get(ids[r.hi - 1])?.deref();
         let box = first && last ? first : null;
         while (box && !box.contains(last)) box = box.parentElement;
-        const into = box && box !== document.body && box !== document.documentElement && hi - lo <= 300 ? `, or read_page with within: "${refFor(box)}" lists them` : '';
-        const marker = `… ${r.reps - 3} more rows like these (${r.p} line${r.p > 1 ? 's' : ''} each: ${[...new Set(roles.slice(r.from, r.from + r.p))].slice(0, 4).join(', ')}): find looks in them${into}`;
-        controls -= ids.slice(lo, hi).filter(k => k.startsWith('ref_')).length;
-        out.splice(lo, hi - lo, marker); ids.splice(lo, hi - lo, `fold:${ids[lo]}`);
+        const into = box && box !== document.body && box !== document.documentElement && box.querySelectorAll(CONTROLS).length <= 300 ? `, or read_page with within: "${refFor(box)}" lists them` : '';
+        const marker = `… ${r.rows} more rows like these (${r.per}: ${r.roles}): find looks in them${into}`;
+        controls -= ids.slice(r.lo, r.hi).filter(k => k.startsWith('ref_')).length;
+        out.splice(r.lo, r.hi - r.lo, marker); ids.splice(r.lo, r.hi - r.lo, `fold:${ids[r.lo]}`);
         size += marker.length + 1;
       }
     };
@@ -766,15 +789,13 @@
       await quiet(0, 150, until - performance.now());
       scan();
     }
-    if (opts.cap && size > opts.cap) {
-      foldRows(opts.cap);
-      const hard = Math.round(opts.cap * 1.5);
-      if (size > hard) {
-        let cut = 0;
-        while (out.length > 1 && size > hard - 150) { size -= out.pop().length + 1; if (ids.pop().startsWith('ref_')) controls--; cut++; }
-        const more = `(+${cut} more lines: find searches the whole page, and read_page with within lists a part of it)`;
-        out.push(more); ids.push('fold:end'); size += more.length + 1;
-      }
+    if (opts.cap && size > opts.cap) foldRows(opts.cap);
+    const hard = opts.hard ?? (opts.cap ? Math.round(opts.cap * 1.5) : 0);
+    if (hard && size > hard) {
+      let cut = 0;
+      while (out.length > 1 && size > hard - 150) { size -= out.pop().length + 1; if (ids.pop().startsWith('ref_')) controls--; cut++; }
+      const more = `(+${cut} more lines: find searches the whole page, and read_page with within lists ${opts.within ? 'a smaller part of this one' : 'a part of it'})`;
+      out.push(more); ids.push('fold:end'); size += more.length + 1;
     }
     const notes = [];
     if (truncated) notes.push(inFrame == null ? `… truncated at ${maxChars} chars; use get_page_text or scroll` : '… the frame has more controls: find searches it');

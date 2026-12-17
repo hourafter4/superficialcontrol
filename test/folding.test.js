@@ -81,6 +81,32 @@ test('a box of at most 300 lines that was folded can be read whole: the line giv
   assert.match(whole, /^History — /, 'with the page line first');
 });
 
+test('rows that are not all alike are folded as well: a history in which a revision has a link more than the next', async () => {
+  await open('?irregular=1');
+  const all = text(await A.call('read_page', { full: true }));
+  assert.ok(all.length < 20000 && all.length > 2500, `${all.length} characters`);
+  assert.match(all, /^link "Revision 3: rollback /m, 'the third row has its extra link');
+  assert.doesNotMatch(all, /Revision 4: cur/);
+  assert.match(all, /^… 57 more rows like these \(about 8 lines each: link\): find looks in them$/m, all.slice(0, 3500));
+  assert.match(text(await A.call('find', { query: 'Revision 59: user' })), /^1 match for "Revision 59: user":/);
+});
+
+test('the box that is offered to read has at most 300 controls, whatever the number of lines that were folded', async () => {
+  await open('?rows=76&links=4');
+  const all = text(await A.call('read_page', { full: true }));
+  assert.match(all, /^… 73 more rows like these \(4 lines each: link\): find looks in them$/m, 'folded: 292 lines, in a box of 304 controls: not offered');
+  await open('?rows=75&links=4');
+  assert.match(text(await A.call('read_page', { full: true })), /^… 72 more rows like these \(4 lines each: link\): find looks in them, or read_page with within: "ref_\d+" lists them$/m, 'a box of 300 is');
+});
+
+test('a part read with within is cut at 30000 characters, and says what it is a part of', async () => {
+  await open('?rows=120');
+  const nav = text(await A.call('read_page', { full: true }));
+  const part = text(await A.call('read_page', { within: ref(nav, /^heading "Revisions"/) }));
+  assert.ok(part.length > 28000 && part.length < 31000, `${part.length} characters`);
+  assert.match(part, /\n\(\+\d+ more lines: find searches the whole page, and read_page with within lists a smaller part of this one\)(\n… truncated at 40000 chars[^\n]*)?$/, 'and, when the page was not read to the end either, that');
+});
+
 test('read_page within a heading lists its section; within a control, that control; within a ref that is gone, it says so', async () => {
   await open();
   const nav = text(await A.call('read_page', { full: true }));
@@ -91,8 +117,10 @@ test('read_page within a heading lists its section; within a control, that contr
   const one = text(await A.call('read_page', { within: ref(nav, /^button "Show revisions"/) }));
   assert.equal(one.split('\n').filter(l => /\[ref_\d+\]/.test(l)).length, 1);
   assert.match(one, /^button "Show revisions" \[ref_\d+\]$/m);
-  const revisions = text(await A.call('read_page', { within: ref(nav, /^heading "Revisions"/) }));
-  assert.equal((revisions.match(/^link "Revision \d+: /gm) || []).length, 480, 'all of the section, as far as the page goes: it is not folded');
+  await open('?rows=40');
+  const shorter = text(await A.call('read_page', { full: true }));
+  const revisions = text(await A.call('read_page', { within: ref(shorter, /^heading "Revisions"/) }));
+  assert.equal((revisions.match(/^link "Revision \d+: /gm) || []).length, 320, 'all of the section, as far as the page goes: it is not folded');
   assert.doesNotMatch(revisions, /File \d/);
   await assert.rejects(A.call('read_page', { within: 'ref_99999' }), /ref_99999 is stale or not found/);
   await assert.rejects(A.call('read_page', { within: '  ' }), /read_page within is a ref/);
