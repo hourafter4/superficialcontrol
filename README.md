@@ -38,8 +38,12 @@ Claude in Chrome feels fast and smooth because of how it's built, not only becau
   - links that open a new tab join the agent's session and tab group, without switching you away from your tab;
   - same-origin iframes are read and clicked like the main page; a big iframe of another site (a consent wall, an embedded form) is read too: its controls are listed under its `iframe` line with refs of their own (`ref_f4_27`) that click, type and form_input take, and the user is asked about its site as about a page;
   - shadow DOM is read;
-  - file uploads and HTML5 drag-and-drop work;
-  - custom-styled checkboxes are found and named from their row's text.
+  - file uploads, downloads (`download`, with your sign-ins) and HTML5 drag-and-drop work;
+  - custom-styled checkboxes are found and named from their row's text, and radios named by a chip beside them;
+  - sliders are listed with their value and range and set by number or by the page's own words; calendar days are buttons named by date, and a date field takes a date as people write it;
+  - a page still fetching data is waited for briefly, and a listing says what is still loading;
+  - a click on something covered by a pop-up is not made, and the agent is told what covers it;
+  - long pages come back folded: runs of similar rows are shown three at a time, and `read_page` can read inside one box (`within`).
 - **Handing over to you.** When a page needs your login, 2FA, a CAPTCHA, or a decision, the agent calls `request_user`:
   - the tab comes to the front, macOS shows a notification, and a card asks you to finish and press **Done, continue**;
   - the card stays up through sign-in redirects;
@@ -238,18 +242,32 @@ Same model (DeepSeek V4.1 Flash), same loop, prompt, caps and checkers, the same
 - Superficial needs the fewest model calls (the others need 37% to 48% more) and the least time, because each action's reply already shows the page.
 - It is not the cheapest in tokens: browser-use and DevTools `--slim` send fewer, with tiny prompts and page reads done by JavaScript the model writes.
 - Superficial was tuned on these same ten tasks, so read its row as a best case for sites it hasn't seen.
+- 0.3.3 against 0.3.1 on these tasks, at the same time and with the default settings: both 30/30, median 6.5 calls.
+
+### Harder tasks
+
+Ten tasks picked because browser tools differ on them: long multi-step forms, date pickers, embedded frames of other sites, infinite scroll, long histories. Same model and loop; Superficial with its default settings. Details and the per-task table: [bench/real/HARD.md](bench/real/HARD.md).
+
+| server | passed | calls per attempt | input tokens per attempt | median time |
+|---|---|---|---|---|
+| **Superficial 0.3.3** | 30/30 | 16.8 | 244k | 55 s |
+| Playwright MCP 0.0.87 | 19/20 | 19.2 | 388k | 73 s |
+
+- Superficial needs fewer calls on 6 of the 10 tasks. Playwright MCP needs fewer on 4, mostly where one JavaScript call can count or sum a page, or read a link's address; Superficial has no tool that runs page JavaScript.
+- One attempt varies by about ten calls either way, so read the pass counts as a sign, not a measurement.
 
 ## Evaluation
 
 Everything below was measured on 2026-12-09, unless noted.
 
-- **Tests.** `npm test` runs 33 end-to-end and unit tests in a throwaway Chromium profile. They cover:
+- **Tests.** `npm test` runs 754 end-to-end and unit tests in throwaway headless Chromium profiles. They cover:
   - tools, refs, batching, keys and screenshots;
   - session isolation and the MCP protocol;
   - dialogs, pop-up tabs, iframes, drag-and-drop and upload;
   - the handoff flow;
   - the overlay, checked by pixel tests: visible to you, absent from the model's screenshots;
-  - the side-panel agent, against a streaming mock model.
+  - the side-panel agent, against a streaming mock model;
+  - site access, confirm before acting, the action log and downloads.
 - **Real sites.** `node scripts/capability-check.js` drives 15 web patterns on the-internet.herokuapp.com and TodoMVC (React). **15/15 pass** in Google Chrome 158.
 - **Real harnesses in real Chrome.** All tasks were completed with correct answers:
   - **omp with Haiku 5.5:** Wikipedia → Hacker News comments in 29 s; three TodoMVC todos, a drag and drop and a file upload in 41 s.
@@ -270,7 +288,7 @@ Everything below was measured on 2026-12-09, unless noted.
 
   When a harness drives, its own loop sets the pace.
 
-A larger comparison, scored by each task site's own server rather than the agent's word, is in progress. It covers Playwright MCP and Superficial on the same model, plus a matrix of harnesses × models (runners in `bench/eval/`). Its results will be linked here.
+The larger comparison, scored by checking each answer against the live site rather than taking the agent's word, is in [How it compares](#how-it-compares): [bench/real/COMPARISON.md](bench/real/COMPARISON.md) for the ten everyday tasks against five other servers, and [bench/real/HARD.md](bench/real/HARD.md) for the harder ten.
 
 ## Security and limits
 
@@ -298,6 +316,8 @@ Superficial lets software act in your signed-in browser. Treat it accordingly.
 
 ## Roadmap
 
+The near-term list is in [ROADMAP.md](ROADMAP.md). Further out:
+
 - **A bridge without Node.js.** `npx superficial-control setup` already needs no clone; a single native binary would need no Node.js either.
 - **More permission controls.** An egress guard, and gating for `file_upload`.
 - **Published scorecards.** Speed and success per harness and model, and how often each model gets hijacked by prompt injection.
@@ -319,7 +339,7 @@ Superficial lets software act in your signed-in browser. Treat it accordingly.
 | `reports/`, `research_notes/` | The research this started from |
 
 ```sh
-npm test                               # 66 tests, about 3 minutes, headless
+npm test                               # 754 tests, headless
 node scripts/chrome-demo.js            # watch it in real Chrome (separate profile)
 node scripts/capability-check.js       # real-site check, against that browser
 npm run package                        # Chrome Web Store zip in dist/
