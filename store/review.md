@@ -43,13 +43,13 @@ Every agent gets its own coloured tab group, titled with the agent's name and ta
 ### sidePanel
 
 ```
-The side panel is an Agents dashboard and the built-in agent. It lists which agent controls which tab group and tabs, with live status and a Pause/Resume button per agent. Its Ask view is the built-in chat agent: the user types a task, picks a model in its settings, and watches each step. It also holds the settings, including the list of allowed sites. chrome.sidePanel.setPanelBehavior opens it from the toolbar icon.
+The side panel is an Agents dashboard and the built-in agent. It lists which agent controls which tab group and tabs, with live status and a Pause/Resume button per agent. Its Ask view is the built-in chat agent: the user types a task, picks a model in its settings, and watches each step. Its Log view lists what each agent did. It also holds the settings, including the list of allowed sites. chrome.sidePanel.setPanelBehavior opens it from the toolbar icon.
 ```
 
 ### storage
 
 ```
-chrome.storage.local keeps the user's side panel settings (model provider, endpoint address, API key, model name), the overlay animation setting, the site-access mode, and the list of sites the user has allowed agents on. It stays in this browser profile; nothing is synced or sent to the developer.
+chrome.storage.local keeps the user's side panel settings (model provider, endpoint address, API key, model name), the overlay animation setting, the site-access mode, and the list of sites the user has allowed agents on. It also keeps an action log that the user reads in the side panel: one line for each action an agent took (the time, the agent's name, what it did, the address of the page without its query string, the name of the control it acted on, and how it went), never what was typed, page text or screenshots; the last 2000 actions, none older than 7 days, and a Clear log button deletes it. It stays in this browser profile; nothing is synced or sent to the developer.
 ```
 
 ### alarms
