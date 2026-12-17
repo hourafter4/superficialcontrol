@@ -244,6 +244,33 @@ form#ask .tag { flex: 1; min-width: 0; color: var(--text-muted); font-size: 11px
 .error { color: var(--bad); white-space: pre-wrap; overflow-wrap: anywhere; }
 .stopped { color: var(--text-muted); font-size: 12px; padding: 0 2px; }
 
+/* Log view: what each agent did, newest first. A row is the action and its element, with the time; under it the agent, the page and how it went. */
+.logbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.logbar select { width: auto; flex: 0 1 12em; min-width: 0; padding: 4px 8px; font-size: 12px; }
+.logbar .reads { display: flex; align-items: center; gap: 6px; color: var(--text-secondary); font-size: 12px; white-space: nowrap; }
+.logbar .clear { margin-left: auto; font-size: 12px; color: var(--text-secondary); }
+.logbar .clear .link { color: var(--text-secondary); }
+.logbar .clear .link:hover { color: var(--text); }
+#actionLog p { margin: 0; }
+#logRows { list-style: none; margin: 0; padding: 0; }
+#logRows:empty { display: none; }
+.ev { display: grid; grid-template-columns: 8px minmax(0, 1fr) auto; gap: 2px 8px; padding: 8px 0; border-top: 1px solid var(--border); }
+.ev:first-child { border-top: 0; padding-top: 0; }
+.ev .dot { width: 8px; height: 8px; margin-top: calc(.5lh - 4px); border-radius: 50%; background: var(--c); }
+.ev .what { min-width: 0; overflow-wrap: anywhere; }
+.ev .did { font-weight: 600; }
+.ev .el, .ev .note { color: var(--text-secondary); }
+.ev .err { color: var(--bad); }
+.ev .when { color: var(--text-muted); font: 400 11px/1.5 var(--mono); white-space: nowrap; }
+.ev .under { grid-column: 2 / 4; display: flex; align-items: center; gap: 6px; min-width: 0; color: var(--text-muted); font-size: 11px; }
+.ev .who { flex: 0 1 auto; min-width: 0; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ev .where { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--mono); }
+.ev .tag { flex: none; padding: 0 6px; border-radius: var(--r-pill); border: 1px solid var(--border-strong); color: var(--text-secondary); font-weight: 500; line-height: 1.5; }
+.ev .tag.ok { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 40%, transparent); }
+.ev .tag.bad { color: var(--bad); border-color: color-mix(in srgb, var(--bad) 40%, transparent); }
+.ev.read { opacity: .6; }
+#logMore { justify-self: start; font-size: 12px; color: var(--text-secondary); }
+
 /* Reduced motion: nothing slides, fades in, pulses or spins (the loading spinner stays as a still ring), buttons don't press in. */
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; }

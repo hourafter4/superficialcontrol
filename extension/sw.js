@@ -4,6 +4,7 @@ import { tools, notes, note, call, aimIn, ov, pageOpener, busy, keepUp, lights, 
 import { downloadSays, downloadUrl, nameOf, related } from './downloads.js';
 import { sensitiveUrl } from './sensitive.js';
 import { riskyAction } from './risky.js';
+import { entryOf, pruned } from './actionlog.js';
 
 const HOST = 'com.superficialcontrol.bridge';
 const COLORS = [['#8958FE', 'purple'], ['#2F6FEB', 'blue'], ['#0D9488', 'cyan'], ['#D97706', 'yellow'], ['#DB2777', 'pink']];   // an agent's colour and the tab group colour that matches it
@@ -24,6 +25,7 @@ function session(id, label) {
       opened: new Set(), pageOpened: new Map(), grouped: new Set(), kept: new Set(), named: '', collapsed: false,   // see "the end of a session"
       tabsTold: new Set(),                                          // the tabs whose id the agent has been told (see mention)
       downloads: new Set(), acting: new Map(), catching: null,      // see "downloads"
+      flying: new Map(),                                            // tabId -> the action log's record of the call at work there (see "the action log")
       onActivity: pushStatus,     // tools.js calls it when `activity` changes
       gate: (tabId, step) => gate(s, tabId, step),     // and this before each input (see "asking before an action")
       allow: url => checkSite(s, url) };               // and this before a frame of another site is read or acted in: the user is asked about it as about a page
@@ -256,7 +258,7 @@ async function requestUser(s, tabId, args) {
   ov(tabId, 'clearAsk');
   const t = await chrome.tabs.get(tabId);
   if (a.result === 'declined') return `The user declined ("${a.why}"). Don't retry this; tell the user what you couldn't do.`;
-  return `The user is done ("${a.why}"). Page now: ${t.title} — ${t.url}\n${await dispatch(s, 'read_page', { tabId, full: true }).catch(() => '')}`;
+  return `The user is done ("${a.why}"). Page now: ${t.title} — ${t.url}\n${await dispatch(s, 'read_page', { tabId, full: true }, null).catch(() => '')}`;
 }
 
 // ---------- site permissions ----------
@@ -321,7 +323,7 @@ async function askUser(s, spec) {
   if (p.taken && p.choice === 'allow') return askUser(s, spec);       // (two calls waited for one action, and the other took the Allow: this one asks again)
   p.taken = true;
   prompts.delete(p.id);
-  if (p.choice === 'deny') throw new Error(spec.no);
+  if (p.choice === 'deny') throw Object.assign(new Error(spec.no), { refusal: spec.kind === 'act' ? 'act' : 'site' });       // (the action log tells a site that was refused from an action)
 }
 
 // While the user is deciding about an action in a tab (a question about it is open), the tab holds still: another action there waits for the answer, up to the wait of a question, and goes on
@@ -492,6 +494,8 @@ async function gate(s, tabId, step) {
       await q.ask();
       waited = true;
       if (!q.key) continue;
+      const rec = s.flying.get(tabId);
+      if (rec) rec.allowed = true;                                                 // (the user was asked about this action and said Allow: the action log says so)
       // What the user allowed is the control they were shown. The page had its time while they decided (45 s, or the two minutes an answer is kept): look again, and if it is another control,
       // or says other words, the answer is not for it.
       const now = await lookAt(tabId, ref, at, near);
@@ -532,41 +536,98 @@ async function expected(s, args, r, before) {                  // before: { tab,
 
 // What already holds, in the tab the call is about, before it does anything: a check that holds for that reason proves nothing about the action (expected() says so). Not read
 // from a site the user has not allowed yet, and not before navigate, whose page is replaced.
-async function holding(s, args, name, expect) {
+async function holding(s, args, name, expect, rec = {}) {
   const tab = args.tabId ?? s.tabId, none = { tab, held: new Set() };
   if (expect == null || name === 'navigate' || expectProblem(expect) || tab == null || !s.tabs.has(tab) || dialogOf(tab) || busy(tab)) return none;
   const t = await chrome.tabs.get(tab).catch(() => null);
   if (!t) return none;
+  rec.url ||= t.url || '';
   await checkSite(s, t.url);
   return { tab, held: await beforehand(tab, expectOf(expect)) };
 }
 
-async function dispatch(s, name, args = {}) {
+// ---------- the action log ----------
+// One entry for each call an agent makes (each action of a batch too): when, which agent, what it did, on which page and to which element, and how it went (actionlog.js says what is
+// written and what never is). It stays on this computer: no tool reads it and nothing sends it anywhere, and the side panel reads it over a port of its own. A call fills in a record as it
+// goes (rec: act, url, el, note; allowed, when the user was asked about it and said Allow; error), and the entry is made from that as the call ends, in memory, with no wait for anything.
+// It is written to chrome.storage.local a moment later, with the others that came by then.
+const LOG_KEY = 'actionLog', LOG_WRITE_MS = 2000;
+let trail = [];                     // the entries, oldest first
+let writing = null;                 // the timer of the next write to storage
+const readers = new Set();          // the side panel's open ports
+const trailRead = chrome.storage.local.get(LOG_KEY).then(v => { trail = pruned([...(Array.isArray(v[LOG_KEY]) ? v[LOG_KEY] : []), ...trail], Date.now()); }, () => {});
+
+const LOG_ACTS = { left_click: 'click', left_click_drag: 'drag' };
+function startRecord(name, args) {
+  const a = name === 'computer' ? actionOf(args) : '';
+  return { act: ACTIONS.includes(a) ? LOG_ACTS[a] ?? a : name, skip: name === 'browser_batch' || name === 'tabs_context', url: '', el: '', note: '', allowed: false, error: null };
+}
+// The name the Agents view gives the agent's card.
+const agentName = s => s.id === 'panel' ? `Built-in agent · ${s.label}` : s.title.startsWith(`${s.label} · `) ? s.label : s.title || s.label;
+function record(s, rec) {
+  if (rec.skip) return;
+  const entry = entryOf(rec, agentName(s), s.color, rec.error instanceof Unmet ? null : rec.error, Date.now());       // (an expect that did not hold: the action was done)
+  trail.push(entry);
+  for (const p of readers) { try { p.postMessage({ add: entry }); } catch { readers.delete(p); } }
+  writing ??= setTimeout(writeTrail, LOG_WRITE_MS);
+}
+async function writeTrail() {
+  writing = null;
+  await trailRead;                  // (what was stored is in front of what came since)
+  trail = pruned(trail, Date.now());
+  chrome.storage.local.set({ [LOG_KEY]: trail }).catch(() => {});
+}
+async function clearTrail() {
+  await trailRead;
+  trail = [];
+  clearTimeout(writing);
+  writing = null;
+  chrome.storage.local.remove(LOG_KEY).catch(() => {});
+  for (const p of readers) { try { p.postMessage({ cleared: true }); } catch { readers.delete(p); } }
+}
+// Only the side panel (an extension page) reads it: a content script shares the extension's id, so the page's address is checked too.
+chrome.runtime.onConnect.addListener(p => {
+  if (p.name !== 'actionlog') return;
+  if (p.sender?.id !== chrome.runtime.id || !p.sender.url?.startsWith(`chrome-extension://${chrome.runtime.id}/`)) { p.disconnect(); return; }
+  readers.add(p);
+  p.onDisconnect.addListener(() => readers.delete(p));
+  p.onMessage.addListener(m => { if (m?.clear) clearTrail(); });
+  trailRead.then(() => { try { p.postMessage({ all: trail }); } catch { readers.delete(p); } });
+});
+
+// part: undefined for a call of an agent (it has a record of its own, made into an entry as it ends); the record of the call that this one is a part of (the click that download makes with
+// a ref); null for a read that is only part of a reply (the listing after an action), which is an entry only when the user did not allow the page it asked about.
+async function dispatch(s, name, args = {}, part) {
   if (s.ended) throw new Error('this session has ended');          // a call that was running when it did goes on to its end; what it would start after (a batch's next action, the listing) does not
   if (s.stopped && name !== 'tabs_context') throw new Error(`The user paused ${s.label} in the browser. Stop and tell the user; they resume it with the Resume button on the page or in the side panel, then tell you to go on.`);
+  const rec = part ?? startRecord(name, args);
   s.busy++;
   if (s.collapsed) expand(s);
   if (name === 'navigate' || name === 'tabs_create') { args = { ...args, url: urlOf(args.url) }; learn(s.said, { task: args.task, model: args.model }); }
   retitle(s);
   pushStatus();
   const working = s.tabs.has(args.tabId ?? s.tabId) ? args.tabId ?? s.tabId : null;       // the tab this call is about, if the session has it
+  if (working != null && part !== null && !READ_ONLY.has(name)) s.flying.set(working, rec);   // (gate says on it that the user allowed the action: a read does not come to gate)
   try {
     const own = args.expect != null && name !== 'browser_batch';                              // (a batch's own is its last action's)
-    const before = await holding(s, args, name, own ? args.expect : null);
-    let r = await dispatchTool(s, name, args);
+    const before = await holding(s, args, name, own ? args.expect : null, rec);
+    let r = await dispatchTool(s, name, args, rec);
     if (own) r = await expected(s, args, r, before);
     s.error = null;
     return r;
   } catch (e) {
     const said = await closedUnder(e, working);
     s.error = said.message;
+    rec.error = said;
     throw said;
   } finally {
+    if (s.flying.get(working) === rec) s.flying.delete(working);
     s.busy--;
     s.actions++;
     s.activityAt = Date.now();
     keepUp(s);                                      // (whatever the call was, and whether it worked)
     pushStatus();
+    if (part === undefined || (part === null && rec.error?.refusal)) try { record(s, rec); } catch { /* the log is not the call: whatever goes wrong in it, the agent's call is as it was */ }
   }
 }
 
@@ -693,13 +754,14 @@ chrome.downloads.onCreated.addListener(item => {
 
 // download with a url: relative to the session's page, http(s) or data: only, and the site is allowed first, as for navigate. Chrome saves it in the Downloads folder (named by `filename`
 // there, when given, and never over a file: it adds a number).
-async function fetchDownload(s, args) {
+async function fetchDownload(s, args, rec) {
   const no = offLimits(args.url);
   if (no) throw new Error(no);
   if (args.tabId != null && !s.tabs.has(args.tabId)) throw new Error(`tab ${args.tabId} is not in this session; call tabs_context`);
   const tab = args.tabId ?? s.tabId;
   const got = downloadUrl(args.url, tab != null && s.tabs.has(tab) ? (await chrome.tabs.get(tab).catch(() => null))?.url : undefined);
   if (got.error) throw new Error(got.error);
+  rec.url = got.url;                                                   // (the address of the file)
   await checkSite(s, got.url);
   const mark = { url: got.url };
   starting.add(mark);
@@ -713,12 +775,12 @@ async function fetchDownload(s, args) {
 }
 
 // download with a ref: the click is the computer tool's own, and the download it starts is the one that attribute() hands over, within CATCH_MS of the click.
-async function clickDownload(s, args) {
+async function clickDownload(s, args, rec) {
   let found;
   const caught = new Promise(res => { found = res; });
   s.catching = { tabId: args.tabId ?? s.tabId, res: found };
   try {
-    const said = await dispatch(s, 'computer', { action: 'left_click', ref: args.ref, tabId: args.tabId });
+    const said = await dispatch(s, 'computer', { action: 'left_click', ref: args.ref, tabId: args.tabId }, rec);
     const item = await Promise.race([caught, sleep(CATCH_MS)]);
     if (!item) throw new Error(`The click was done, but no download started within ${CATCH_MS / 1000} s of it. The click said: ${said}`);
     return item.id;
@@ -727,24 +789,26 @@ async function clickDownload(s, args) {
 
 // Wait in chunks, as request_user does: some harnesses time a call out at 60 s, and the download goes on in Chrome between calls. The wait is counted from the start of the call,
 // which may have waited for the user to allow the site, or for a click.
-async function download(s, args) {
+async function download(s, args, rec) {
   const secs = Number(args.timeout_s ?? 50), ms = (Number.isFinite(secs) ? Math.min(Math.max(1, secs), 50) : 50) * 1000, start = Date.now();
   let id;
   if (args.id != null) {
     id = Number(args.id);
     if (!s.downloads.has(id)) throw new Error(`download ${id} is not a download of this session`);
-  } else id = args.url != null ? await fetchDownload(s, args) : await clickDownload(s, args);
+  } else id = args.url != null ? await fetchDownload(s, args, rec) : await clickDownload(s, args, rec);
   s.activity = 'Waiting for a download';
   s.activityAt = Date.now();
   pushStatus();
   for (;;) {
-    const said = downloadSays((await chrome.downloads.search({ id }))[0]);
+    const item = (await chrome.downloads.search({ id }))[0], said = downloadSays(item);
+    if (item) rec.note = nameOf(item);                                 // (the file's name, for the action log: not what is in it)
     if (said.end || Date.now() - start >= ms) return said.text;
     await sleep(250);
   }
 }
 
-async function dispatchTool(s, name, args) {
+async function dispatchTool(s, name, args, rec) {
+  if ((name === 'navigate' || name === 'tabs_create') && typeof args.url === 'string' && !/^(back|forward)$/.test(args.url)) rec.url = fullUrl(args.url);       // (the address it asks for: the log has it when it is refused too)
   const hint = usage(name, args);
   if (hint) throw new Error(hint);
   if (name === 'tabs_context') {
@@ -763,12 +827,13 @@ async function dispatchTool(s, name, args) {
     return `Created tabId=${id}`;
   }
   if (name === 'tabs_close') {
-    if (args.tabId == null) return closeOwn(s);
+    if (args.tabId == null) { rec.note = 'all of the tabs this agent opened'; return closeOwn(s); }
     if (!s.tabs.has(args.tabId)) throw new Error(`tab ${args.tabId} is not in this session`);
     // The agents are told to close their tabs when they are done, so this is asked for often, and a tab the user is using is not the agent's to close: it is
     // handed over instead, as at the end of a session. Read straight before the close, as there.
     const g = s.groupId ? await chrome.tabGroups.get(s.groupId).catch(() => null) : null;
     const t = await chrome.tabs.get(args.tabId).catch(() => null);
+    rec.url = t?.url ?? '';
     if (t && theirs(s, t, g)) {
       dropAsk(t.id);
       await leave(s, t, g);
@@ -808,8 +873,14 @@ async function dispatchTool(s, name, args) {
     }
     return lines.join('\n');
   }
-  if (name === 'request_user') return requestUser(s, await resolveTab(s, args), args);
-  if (name === 'download') return download(s, args);
+  if (name === 'request_user') {
+    const tabId = await resolveTab(s, args);
+    if (asks.has(tabId) && !args.user_done) rec.skip = true;                 // (the agent calls again while the user has not come: one hand-over, not a line for each call that waits)
+    rec.note = args.user_done ? 'the user said they are done' : clean(args.reason, 100);
+    rec.url = (await chrome.tabs.get(tabId).catch(() => null))?.url ?? '';
+    return requestUser(s, tabId, args);
+  }
+  if (name === 'download') return download(s, args, rec);
   const fn = Object.hasOwn(tools, name) && tools[name];       // not a name every object has
   if (!fn) throw new Error(`unknown tool "${name}"`);
   const to = name === 'navigate' && !/^(back|forward)$/.test(args.url);        // (an address to open, not a step in the history)
@@ -819,6 +890,7 @@ async function dispatchTool(s, name, args) {
   const tabId = await resolveTab(s, args);
   if (!READ_ONLY.has(name) && !(name === 'computer' && args.action === 'screenshot') && !dialogOf(tabId)) await holds(tabId);       // (a screenshot is a read)
   const tab = await chrome.tabs.get(tabId);
+  rec.url ||= tab.url || '';                           // (the page the call was made on: for navigate, the address it asks for)
   if (offLimits(tab.url || '') && !(name === 'computer' && args.action === 'screenshot')) {
     throw new Error('extensions cannot read this page (a browser page, view-source: or the Web Store). Open another tab with tabs_create, or close this one with tabs_close.');
   }
@@ -832,7 +904,7 @@ async function dispatchTool(s, name, args) {
   const done = asked ? () => {} : await drawing(tabId, tab);       // (a page held by a dialog answers nothing but the dialog's answer, and the switch would wait for it)
   const over = acts(s, tabId, name);
   let r;
-  try { r = await fn(tabId, args, s); } catch (e) { if (e instanceof DialogOpen) return dialogLine(e.dialog); throw e; } finally { done(); over(); }       // the page opened a dialog meanwhile: that is the result
+  try { r = await fn(tabId, args, s, rec); } catch (e) { if (e instanceof DialogOpen) return dialogLine(e.dialog); throw e; } finally { done(); over(); }       // the page opened a dialog meanwhile: that is the result
   if (typeof r === 'string' && tellsPage(name, args)) r = await vetted(s, tabId, tab.url, r);
   await Promise.all(attributing);                      // a download that this call started is told in its result (attribute)
   if (mayOpenTab(name, args)) await new Promise(res => setTimeout(res, 50));   // let tabs.onCreated land for popups
@@ -858,13 +930,13 @@ async function withPage(s, tool, args, r) {
   const whole = tool === 'navigate' && !/^(back|forward)$/.test(args.url);
   // (A dialog that the page opens while it is listed, after a fetch or a timer, ends that listing with its question: see call().)
   try {
-    const listing = await dispatch(s, 'read_page', { tabId: args.tabId, filter: 'viewport', now: true, full: whole });
+    const listing = await dispatch(s, 'read_page', { tabId: args.tabId, filter: 'viewport', now: true, full: whole }, null);
     return `${r}${unchanged(tool, args, tab, listing)}\n\n${listing}`;
   } catch (e) {
     // The action started a navigation (a link, a form): wait for the new page and list it whole, rather than leave the agent guessing (it would take a screenshot).
     for (let i = 0; i < 20 && /did not respond/.test(e.message); i++) {
       await new Promise(res => setTimeout(res, 250));
-      try { return `${r}\n\nA new page loaded:\n${await dispatch(s, 'read_page', { tabId: args.tabId, filter: 'viewport', now: true, full: true })}`; } catch (e2) { e = e2; }
+      try { return `${r}\n\nA new page loaded:\n${await dispatch(s, 'read_page', { tabId: args.tabId, filter: 'viewport', now: true, full: true }, null)}`; } catch (e2) { e = e2; }
     }
     return `${r}\n\n(The page could not be listed after that: ${e.message})`;
   }

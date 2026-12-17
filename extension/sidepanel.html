@@ -20,6 +20,7 @@
 <nav class="views" role="tablist" aria-label="Views">
   <button type="button" role="tab" id="viewAgents" aria-selected="true" aria-controls="agents">Agents<span class="count" id="count"></span></button>
   <button type="button" role="tab" id="viewAsk" aria-selected="false" aria-controls="log">Ask</button>
+  <button type="button" role="tab" id="viewLog" aria-selected="false" aria-controls="actionLog">Log</button>
 </nav>
 
 <section id="settings" hidden>
@@ -143,6 +144,21 @@
       <p class="sub" id="hereSub">Works with any model. <button type="button" class="link" id="addModel">Add a model key</button></p>
     </div>
   </div>
+</div>
+
+<div id="actionLog" role="tabpanel" aria-labelledby="viewLog" hidden>
+  <div class="logbar">
+    <select id="logAgent" aria-label="Agent"><option value="">All agents</option></select>
+    <label class="reads"><input type="checkbox" id="logReads"><span id="logReadsText">Show reads</span></label>
+    <span class="clear">
+      <button type="button" id="logClear" class="link">Clear log</button>
+      <span id="logSure" hidden>Clear it all? <button type="button" id="logYes" class="link">Clear</button> <button type="button" id="logNo" class="link">Keep</button></span>
+    </span>
+  </div>
+  <p class="quiet" id="logEmpty">Nothing yet. Every action an agent takes in the browser is listed here, with the page and the element.</p>
+  <ul id="logRows"></ul>
+  <button type="button" id="logMore" class="link" hidden>Show older</button>
+  <p class="hint" id="logHint"></p>
 </div>
 </main>
 

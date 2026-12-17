@@ -333,22 +333,22 @@ test('the API key field has a Show/Hide toggle', async t => {
   await expectKey(false, 'after settings were closed and reopened');
 });
 
-test('Left and Right arrows move between the Agents and Ask views', async t => {
+test('Left and Right arrows move between the Agents, Ask and Log views', async t => {
   const page = await openPanel(t);
-  for (const [tab, view] of [['viewAgents', 'agents'], ['viewAsk', 'log']]) {
+  for (const [tab, view] of [['viewAgents', 'agents'], ['viewAsk', 'log'], ['viewLog', 'actionLog']]) {
     assert.equal(await page.getAttribute(`#${tab}`, 'aria-controls'), view);
     assert.equal(await page.getAttribute(`#${view}`, 'role'), 'tabpanel');
     assert.equal(await page.getAttribute(`#${view}`, 'aria-labelledby'), tab);
   }
   const state = () => page.evaluate(() => ({
-    selected: ['viewAgents', 'viewAsk'].filter(id => document.getElementById(id).getAttribute('aria-selected') === 'true'),
-    tabindex: ['viewAgents', 'viewAsk'].map(id => document.getElementById(id).getAttribute('tabindex')),
-    shown: ['agents', 'log', 'ask'].filter(id => !document.getElementById(id).hidden),
+    selected: ['viewAgents', 'viewAsk', 'viewLog'].filter(id => document.getElementById(id).getAttribute('aria-selected') === 'true'),
+    tabindex: ['viewAgents', 'viewAsk', 'viewLog'].map(id => document.getElementById(id).getAttribute('tabindex')),
+    shown: ['agents', 'log', 'ask', 'actionLog'].filter(id => !document.getElementById(id).hidden),
     focus: document.activeElement.id,
   }));
-  assert.deepEqual(await state(), { selected: ['viewAgents'], tabindex: ['0', '-1'], shown: ['agents'], focus: '' });
+  assert.deepEqual(await state(), { selected: ['viewAgents'], tabindex: ['0', '-1', '-1'], shown: ['agents'], focus: '' });
 
-  await page.focus('#gear');                                  // roving tabindex for real: Tab lands on the selected tab and skips the other
+  await page.focus('#gear');                                  // roving tabindex for real: Tab lands on the selected tab and skips the others
   await page.keyboard.press('Tab');
   assert.equal(await active(page), 'viewAgents');
   await page.keyboard.press('Tab');
@@ -356,22 +356,28 @@ test('Left and Right arrows move between the Agents and Ask views', async t => {
 
   await page.focus('#viewAgents');
   await page.keyboard.press('ArrowRight');
-  assert.deepEqual(await state(), { selected: ['viewAsk'], tabindex: ['-1', '0'], shown: ['log', 'ask'], focus: 'viewAsk' });
+  assert.deepEqual(await state(), { selected: ['viewAsk'], tabindex: ['-1', '0', '-1'], shown: ['log', 'ask'], focus: 'viewAsk' });
+  await page.keyboard.press('ArrowRight');
+  assert.deepEqual(await state(), { selected: ['viewLog'], tabindex: ['-1', '-1', '0'], shown: ['actionLog'], focus: 'viewLog' });
   await page.keyboard.press('ArrowRight');                    // wraps around
-  assert.deepEqual(await state(), { selected: ['viewAgents'], tabindex: ['0', '-1'], shown: ['agents'], focus: 'viewAgents' });
+  assert.deepEqual(await state(), { selected: ['viewAgents'], tabindex: ['0', '-1', '-1'], shown: ['agents'], focus: 'viewAgents' });
   await page.keyboard.press('ArrowLeft');
-  assert.deepEqual(await state(), { selected: ['viewAsk'], tabindex: ['-1', '0'], shown: ['log', 'ask'], focus: 'viewAsk' });
+  assert.deepEqual(await state(), { selected: ['viewLog'], tabindex: ['-1', '-1', '0'], shown: ['actionLog'], focus: 'viewLog' });
+  await page.keyboard.press('ArrowLeft');
+  assert.deepEqual(await state(), { selected: ['viewAsk'], tabindex: ['-1', '0', '-1'], shown: ['log', 'ask'], focus: 'viewAsk' });
   await page.keyboard.press('ArrowDown');                     // only Left and Right do anything
   await page.keyboard.press('Home');
-  assert.deepEqual(await state(), { selected: ['viewAsk'], tabindex: ['-1', '0'], shown: ['log', 'ask'], focus: 'viewAsk' });
+  assert.deepEqual(await state(), { selected: ['viewAsk'], tabindex: ['-1', '0', '-1'], shown: ['log', 'ask'], focus: 'viewAsk' });
   await page.keyboard.press('ArrowLeft');
-  assert.deepEqual(await state(), { selected: ['viewAgents'], tabindex: ['0', '-1'], shown: ['agents'], focus: 'viewAgents' });
+  assert.deepEqual(await state(), { selected: ['viewAgents'], tabindex: ['0', '-1', '-1'], shown: ['agents'], focus: 'viewAgents' });
 
   // The choice is remembered like a click would be, and a click keeps the roving tabindex right.
   await page.keyboard.press('ArrowRight');
   assert.equal(await page.evaluate(() => localStorage.getItem('view')), 'ask');
+  await page.click('#viewLog');
+  assert.equal(await page.evaluate(() => localStorage.getItem('view')), 'log');
   await page.click('#viewAgents');
-  assert.deepEqual((await state()).tabindex, ['0', '-1']);
+  assert.deepEqual((await state()).tabindex, ['0', '-1', '-1']);
 });
 
 // role=tabpanel on a <main> replaces its landmark role, which would leave the panel with no main landmark at all.

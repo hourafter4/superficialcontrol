@@ -2,6 +2,7 @@
 // Tool names and argument shapes follow Claude's published browser toolset where it makes sense,
 // so prompts and skills written for Claude in Chrome carry over.
 import { filenameProblem } from './downloads.js';
+import { subject, seenSubject, coveredBy, valueSays } from './actionlog.js';
 
 const attached = new Map();   // tabId -> { mainFrame, loading, waiters: [] }
 const lastPos = new Map();    // tabId -> {x, y}   cursor position survives navigations
@@ -403,7 +404,9 @@ async function point(tabId, [x, y], look = true, seen = false) {
 }
 
 // A control that something else is on top of, at every point of it (the page says so: loc.covered, from content.js): a click would land on that, not on the control, so none is made.
+// The error says so (covered), and the action log notes what covers it: it is not a failure of the page.
 const coveredSays = (loc, did) => `Not ${did}: ${loc.desc} is covered by ${loc.covered}. Answer or close that first.`;
+const covered = (message, loc, rec) => { rec.note = coveredBy(loc); return Object.assign(new Error(message), { covered: true }); };
 
 // want: the point comes with what a click there reaches (see point).
 async function target(tabId, args, look = true, want = false, s) {
@@ -655,6 +658,20 @@ async function pressKey(tabId, combo) {
   const base = { modifiers, windowsVirtualKeyCode: keyCode, key: key === 'Space' ? ' ' : key, code };
   await cdp(tabId, 'Input.dispatchKeyEvent', { ...base, type: text ? 'keyDown' : 'rawKeyDown', text, commands });
   await cdp(tabId, 'Input.dispatchKeyEvent', { ...base, type: 'keyUp' });
+}
+
+// What the action log says of a call's keys: a key the tool has a name for (Enter, Tab, ctrl+a) by that name; any other (a letter, a digit, a word that is no key at all) only counted, because
+// keys sent one by one can be a password.
+function keysSay(keys) {
+  const named = [];
+  let chars = 0;
+  for (const k of keys.split(/\s+/).filter(Boolean)) {
+    const parts = k.split('+'), last = parts.pop();
+    const mods = parts.every(m => Object.hasOwn(MOD, m.toLowerCase())), shortcut = parts.some(m => /^(ctrl|control|cmd|meta)$/i.test(m));
+    if (mods && (Object.hasOwn(KEY_NAMES, last.toLowerCase()) || (shortcut && [...last].length === 1))) named.push(k);       // (ctrl+a is a shortcut, not a letter)
+    else chars += mods && [...last].length === 1 ? 1 : [...k].length;                                                         // (a letter, with shift or alt or without; else whatever was written)
+  }
+  return [named.length && named.slice(0, 8).join(' ') + (named.length > 8 ? ' …' : ''), chars && `${chars} character${chars === 1 ? '' : 's'}`].filter(Boolean).join(' + ');
 }
 
 // What a key of each printable character of a US keyboard is (its code and virtual key code), so that a page that reads a key event as it reads a person's gets one.
@@ -1051,8 +1068,9 @@ async function slide(tabId, a, loc) {
 
 // One field of form_input: where it is, what the page says when it is set (a dropdown the page draws is picked with clicks). With more to do after it (the next field, the next
 // action of a batch), text typed into a box that offers a list is not a choice made: that is a failure, so that they are not done on it.
-async function setField(tabId, a, s, more = false, looked = false) {
+async function setField(tabId, a, s, more = false, looked = false, rec) {
   const loc = await where(tabId, s, a.ref, 'ref'), seenAt = Date.now();                 // (with what the ref is, for the check before it is set)
+  rec.el = rec.el ? `${rec.el}, ${subject(loc)}` : subject(loc);                        // (several fields: each in turn)
   await begin(tabId, s, `Setting ${loc.desc}`);
   await moveTo(tabId, loc);
   if (!looked) await gate(s, tabId, { act: 'set', ref: a.ref, ...(loc.seen !== undefined ? { seen: [loc.seen], seenAt } : {}) });       // (looked: the fields of a list were all looked at before the first was set)
@@ -1153,29 +1171,32 @@ export const tools = {
     return found;
   },
 
-  async form_input(tabId, a, s) {
+  async form_input(tabId, a, s, rec) {
     await attach(tabId);
-    if (a.fields == null) return setField(tabId, a, s, a.inBatch);
+    if (a.fields == null) { rec.note = valueSays(a.value); return setField(tabId, a, s, a.inBatch, false, rec); }
     // Several fields in one call: each as form_input sets one, each result said. The first that fails ends it (what follows may need it: a dropdown that shows the next field),
     // and the reply says which were not set. A page that opens a dialog meanwhile ends it too, and the dialog is the end of the reply.
     const list = fieldsOf(a.fields), lines = [];
+    rec.note = `${list.length} field${list.length === 1 ? '' : 's'}`;
     for (const f of list) await gate(s, tabId, { act: 'set', ref: f.ref });          // all of them are looked at before the first is set: a refusal leaves the form as it was
     for (const [i, f] of list.entries()) {
-      try { lines.push(`${i + 1}. ${await setField(tabId, { ref: f.ref, value: f.value }, s, true, true)}`); } catch (e) {
+      try { lines.push(`${i + 1}. ${await setField(tabId, { ref: f.ref, value: f.value }, s, true, true, rec)}`); } catch (e) {
         const later = list.length - i - 1;
         if (e instanceof DialogOpen) { lines.push(`${i + 1}. ${f.ref}: the page opened a dialog${later ? `; ${later} later field(s) not set` : ''}`); return lines.join('\n'); }
         lines.push(`${i + 1}. ${f.ref}: FAILED ${e.message}`);
         if (later) lines.push(`Stopped; ${later} later field(s) not set.`);
-        throw new Error(`Not all fields were set:\n${lines.join('\n')}`);
+        throw Object.assign(new Error(`Not all fields were set:\n${lines.join('\n')}`), { refusal: e.refusal });
       }
     }
     return lines.join('\n');
   },
 
   // Put local files into a file input (the ref may be the input, its label, or a wrapper around it).
-  async file_upload(tabId, a, s) {
+  async file_upload(tabId, a, s, rec) {
     await attach(tabId);
     const loc = await where(tabId, s, a.ref);
+    rec.el = subject(loc);
+    rec.note = a.paths.map(p => String(p).split('/').pop()).join(', ');                 // (the names of the files, not what is in them)
     await begin(tabId, s, `Attaching ${a.paths.length} file(s)`);
     await moveTo(tabId, loc);
     const token = frameOf(a.ref) ? null : await call(tabId, 'markFileInput', [a.ref]).catch(() => null);       // (an input in a frame of another site cannot be reached by selector from here: its button is clicked, below)
@@ -1208,14 +1229,16 @@ export const tools = {
     return `Attached ${a.paths.map(p => p.split('/').pop()).join(', ')} to ${loc.desc}.`;
   },
 
-  async computer(tabId, a, s) {
+  // rec: what the action log keeps of this call (see sw.js): the element it was about, and a note (how much was typed, which keys): never what was typed.
+  async computer(tabId, a, s, rec) {
     await attach(tabId);
     const act = actionOf(a);
     let out = '';
     switch (act) {
       case 'left_click': case 'double_click': case 'triple_click': case 'right_click': {
         const loc = await target(tabId, a, true, true, s);
-        if (loc.covered) throw new Error(coveredSays(loc, 'clicked'));
+        rec.el = subject(loc);
+        if (loc.covered) throw covered(coveredSays(loc, 'clicked'), loc, rec);
         await begin(tabId, s, `Clicking ${loc.desc}`);
         const urlBefore = (await chrome.tabs.get(tabId)).url;
         await watchNet(tabId);
@@ -1230,6 +1253,7 @@ export const tools = {
       case 'left_click_drag': {
         const from = a.start_ref ? await target(tabId, { ref: a.start_ref }, true, true, s) : await point(tabId, a.start_coordinate, true, true);
         const to = await target(tabId, a, true, true, s);
+        rec.el = `${subject(from)} → ${subject(to)}`;
         await begin(tabId, s, `Dragging ${from.desc} to ${to.desc}`);
         const kind = await drag(tabId, from, to, s);
         await settle(tabId);
@@ -1238,6 +1262,7 @@ export const tools = {
       }
       case 'hover': {
         const loc = await target(tabId, a, true, false, s);
+        rec.el = subject(loc);
         await begin(tabId, s, `Hovering ${loc.desc}`);
         await moveTo(tabId, loc, true);
         out = `Hovering ${loc.desc}.`;
@@ -1246,21 +1271,25 @@ export const tools = {
       case 'type': {
         stirred.delete(tabId);                                // (said of this text only)
         const text = a.text ?? a.value;                       // models write value for text as often as text
+        rec.note = valueSays(String(text));
         const asked = held.get(tabId);
         if (asked?.type === 'prompt') {                       // the answer to the page's question, given with Enter
+          rec.el = 'a prompt dialog';
           asked.text = String(text);
           out = `Typed ${asked.text.length} chars into the prompt: Enter accepts it, Escape cancels.`;
           break;
         }
         if (a.ref || a.coordinate) {
           const loc = await target(tabId, a, true, true, s);
-          if (loc.covered) throw new Error(`${coveredSays(loc, 'typed')} (form_input sets it without a click.)`);
+          rec.el = subject(loc);
+          if (loc.covered) throw covered(`${coveredSays(loc, 'typed')} (form_input sets it without a click.)`, loc, rec);
           await begin(tabId, s, `Typing into ${loc.desc}`);
           await click(tabId, loc, s);
           if (a.clear) await pressKey(tabId, 'ctrl+a');
         } else await begin(tabId, s, 'Typing');
         const typed = String(text);
         const watched = await withTimeout(call(tabId, 'watch', [a.ref ?? null, true]).catch(() => null), 700), seenAt = Date.now();       // (to tell afterwards whether the text reached the field, and what has the focus now; an older page script has no such thing, and says nothing)
+        if (!rec.el || watched?.seen?.field) rec.el = seenSubject(watched?.seen) || rec.el;       // (what has the focus, when no ref said; a secret field is said to be one whichever look found it out)
         await ov(tabId, 'typing', [typed]);
         await typeText(tabId, typed, s, watched?.seen !== undefined ? { seen: [watched.seen], seenAt } : undefined, watched?.seen?.editable === true);
         // Text that went nowhere is not "Typed 1 chars.": a reply that reads as success sent a model back to read the page and try again. Text that went in and is not in the box
@@ -1274,8 +1303,10 @@ export const tools = {
       case 'key': {
         unmoved.delete(tabId);                                // (said of this key only: not of an earlier one, whose reply was never made)
         const keys = String(a.text ?? a.value ?? a.key).trim();            // as for type: models write value, or key, for text
+        rec.note = keysSay(keys);
         const asked = held.get(tabId);
         if (asked) {                                          // only an answer got through (dispatchTool): Enter accepts, Escape cancels
+          rec.el = `a ${asked.type} dialog`;
           const accept = answerKey(a) === 'Enter';
           const failed = await cdp(tabId, 'Page.handleJavaScriptDialog', { accept, ...(accept && asked.type === 'prompt' ? { promptText: asked.text } : {}) }).then(() => '', e => e.message);
           if (failed && !/no dialog is showing/i.test(failed)) throw new Error(`could not answer the ${asked.type}: ${failed}`);       // (it stays held: it may well be open)
@@ -1292,6 +1323,7 @@ export const tools = {
         await begin(tabId, s, `Pressing ${keys}`);
         const view = look => withTimeout(call(tabId, 'view', [look]).catch(() => null), 700);       // (null: an older page script has none, or the page is busy: then nothing is said about it)
         const was = await view(true), seen = was?.seen, seenAt = Date.now();                        // (the look at what has the focus comes with it: the first key is gated on that)
+        rec.el = seenSubject(seen);
         if (was) delete was.seen;
         const list = keys.split(/\s+/);
         await watchNet(tabId);
@@ -1299,7 +1331,7 @@ export const tools = {
           // Each key is looked at when it is pressed, at what has the focus then (an Enter after a Tab is on the control the Tab came to). A refusal says which keys were already pressed:
           // the call that comes again sends the rest, not the keys that moved the focus once already.
           try { await gate(s, tabId, { act: 'key', key: k, ...(i === 0 && seen !== undefined ? { seen: [seen], seenAt } : {}) }); } catch (e) {
-            if (i && !(e instanceof DialogOpen)) throw new Error(`${e.message} (Already pressed: ${list.slice(0, i).join(' ')}. When you call again, send only the keys that are left: ${list.slice(i).join(' ')}.)`);
+            if (i && !(e instanceof DialogOpen)) throw Object.assign(new Error(`${e.message} (Already pressed: ${list.slice(0, i).join(' ')}. When you call again, send only the keys that are left: ${list.slice(i).join(' ')}.)`), { refusal: e.refusal });
             throw e;
           }
           await pressKey(tabId, k);
@@ -1313,6 +1345,8 @@ export const tools = {
       case 'scroll': {
         const dir = a.scroll_direction || 'down';
         const loc = (a.ref || a.coordinate) ? await target(tabId, a, false, false, s) : { ...(lastPos.get(tabId) || { x: 400, y: 300 }) };
+        if (a.ref || a.coordinate) rec.el = subject(loc);
+        rec.note = a.to_text ? 'to a text on the page' : dir;
         if (a.to_text) {
           await begin(tabId, s, `Scrolling to ${JSON.stringify(a.to_text)}`);
           out = await scrollToText(tabId, String(a.to_text), loc, dir === 'up');
@@ -1338,6 +1372,7 @@ export const tools = {
       }
       case 'wait': {
         await begin(tabId, s, 'Waiting');
+        rec.note = `${Math.min(10, a.duration || 1)} s`;
         await sleep(Math.min(10, a.duration || 1) * 1000);
         out = 'Waited.';
         break;

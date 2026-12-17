@@ -1,4 +1,5 @@
 import { runAgent, observePage, describe, refNames } from './agent.js';
+import { LOG_MAX, LOG_DAYS } from './actionlog.js';
 import { REPO, QUICK_SETUP, bridgeStatus, copyOnClick, watchBridge } from './onboard.js';
 import { PROVIDERS, byAddress, checkConnection, exchangeCode, newSession, openRouterAuthUrl, pkceChallenge, pkceVerifier, presetOf } from './providers.js';
 
@@ -41,18 +42,19 @@ function fillFields() {
   syncProvider();
 }
 
-// ---------- views: Agents (who controls which tabs) and Ask (the agent here) ----------
+// ---------- views: Agents (who controls which tabs), Ask (the agent here) and Log (what each agent did) ----------
+const VIEWS = { agents: ['viewAgents', 'agents'], ask: ['viewAsk', 'log'], log: ['viewLog', 'actionLog'] };       // view -> its tab and its panel
 function showView(view) {
-  const ask = view === 'ask';
-  $('agents').hidden = ask; $('log').hidden = !ask; $('ask').hidden = !ask;
-  $('viewAgents').setAttribute('aria-selected', String(!ask));
-  $('viewAsk').setAttribute('aria-selected', String(ask));
-  $('viewAgents').tabIndex = ask ? -1 : 0;     // roving tabindex: only the selected tab is a Tab stop
-  $('viewAsk').tabIndex = ask ? 0 : -1;
+  if (!Object.hasOwn(VIEWS, view)) view = 'agents';
+  for (const [name, [tab, pane]] of Object.entries(VIEWS)) {
+    $(pane).hidden = name !== view;
+    $(tab).setAttribute('aria-selected', String(name === view));
+    $(tab).tabIndex = name === view ? 0 : -1;     // roving tabindex: only the selected tab is a Tab stop
+  }
+  $('ask').hidden = view !== 'ask';
   try { localStorage.setItem('view', view); } catch { /* storage blocked: the choice just isn't remembered */ }
 }
-$('viewAgents').onclick = () => showView('agents');
-$('viewAsk').onclick = () => showView('ask');
+for (const [name, [tab]] of Object.entries(VIEWS)) $(tab).onclick = () => showView(name);
 document.querySelector('[role=tablist]').addEventListener('keydown', e => {   // Left/Right move between the tabs; the view follows focus
   const step = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
   if (!step) return;
@@ -62,7 +64,7 @@ document.querySelector('[role=tablist]').addEventListener('keydown', e => {   //
   next.click();
   next.focus();
 });
-try { showView(localStorage.getItem('view') === 'ask' ? 'ask' : 'agents'); } catch { showView('agents'); }
+try { showView(localStorage.getItem('view')); } catch { showView('agents'); }
 
 function renderHere() {
   if (!$('empty')) return;
@@ -229,15 +231,15 @@ function patchCard(c, s) {
   placeNodes(c.el, [c.head, s.activity && c.activity, s.error && c.err, c.row, c.tabs, s.tabs.length > TABS_SHOWN && c.more]);
 }
 
-// While an agent waits for the user and the Ask view is in front, the Agents tab shows a pulsing dot.
+// While an agent waits for the user and the Agents view is not in front, the Agents tab shows a pulsing dot.
 const needDot = el('span', 'need');
 needDot.hidden = true;
 needDot.setAttribute('role', 'img');
 needDot.setAttribute('aria-label', 'An agent needs you');
 needDot.title = 'An agent needs you';
 $('viewAgents').append(needDot);
-const syncNeedDot = () => patchHidden(needDot, !(agentWaiting && $('viewAsk').getAttribute('aria-selected') === 'true'));
-new MutationObserver(syncNeedDot).observe($('viewAsk'), { attributes: true, attributeFilter: ['aria-selected'] });   // however the view was switched
+const syncNeedDot = () => patchHidden(needDot, !(agentWaiting && $('viewAgents').getAttribute('aria-selected') !== 'true'));
+new MutationObserver(syncNeedDot).observe($('viewAgents'), { attributes: true, attributeFilter: ['aria-selected'] });   // however the view was switched
 
 function renderAgents(s) {
   const list = s.sessions || [];
@@ -260,6 +262,108 @@ function renderAgents(s) {
 }
 watchBridge(renderAgents);
 setInterval(() => { for (const t of document.querySelectorAll('[data-at]')) patchText(t, ago(Number(t.dataset.at))); }, 1000);
+
+// ---------- Log view: what each agent did ----------
+// One line for each call an agent made, newest first. The service worker keeps the log (see "the action log" in sw.js) and sends it over a port of its own: all of it when the panel connects,
+// then each entry as it is made. Every word of an entry came from a page or an agent, so it only ever goes in through textContent and attributes.
+const ACTS = { click: 'click', double_click: 'double-click', triple_click: 'triple-click', right_click: 'right-click', hover: 'hover', drag: 'drag', type: 'type', key: 'key', scroll: 'scroll', wait: 'wait',
+  screenshot: 'screenshot', navigate: 'navigate', form_input: 'form input', file_upload: 'upload', download: 'download', request_user: 'hand over', tabs_create: 'new tab', tabs_close: 'close tab',
+  read_page: 'read page', get_page_text: 'read text', find: 'find' };
+const READS = new Set(['read_page', 'get_page_text', 'find', 'screenshot']);
+const plainRead = e => READS.has(e.act) && e.out === 'done';        // a read that went through: a lighter line, hidden until asked for (one the user refused, or that failed, is not)
+const OUTCOMES = {                          // outcome -> [what the row says, its look, what it means]
+  allowed: ['Allowed by you', 'ok', 'You chose Allow in the window that asked before this action.'],
+  refused: ['Site not allowed', 'bad', 'You did not allow this site in the window that asked (or closed it).'],
+  denied: ['Not allowed by you', 'bad', "You chose Don't allow in the window that asked before this action."],
+  covered: ['Covered, not done', 'bad', 'Something was on top of the control, so the action was not made.'],
+  error: ['Error', 'bad', ''],
+};
+const LOG_PAGE = 300;                       // rows drawn at first, and for each press of Show older
+const clock = new Intl.DateTimeFormat([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+const dayOf = new Intl.DateTimeFormat([], { day: 'numeric', month: 'short' });
+const when = t => { const d = new Date(t); return new Date().toDateString() === d.toDateString() ? clock.format(d) : `${dayOf.format(d)} ${clock.format(d)}`; };
+
+let trail = [], trailLimit = LOG_PAGE, trailPort = null;      // the entries, oldest first
+let showReads = false;
+try { showReads = localStorage.getItem('logReads') === '1'; } catch { /* storage blocked */ }
+$('logReads').checked = showReads;
+$('logHint').textContent = `Kept on this computer only: no agent and no model is given it. The last ${LOG_MAX} actions, up to ${LOG_DAYS} days. What was typed is never kept, only how much.`;
+
+function logRow(e) {
+  const li = el('li', `ev${plainRead(e) ? ' read' : ''}`), what = el('span', 'what'), out = OUTCOMES[e.out], sub = el('span', 'under');
+  if (/^#[0-9a-f]{6}$/i.test(e.c)) li.style.setProperty('--c', e.c);
+  what.append(el('span', 'did', ACTS[e.act] ?? e.act));
+  if (e.el) what.append(' ', el('span', 'el', e.el));
+  if (e.note) what.append(' ', el('span', 'note', `· ${e.note}`));
+  if (e.err) what.append(' ', el('span', 'err', `· ${e.err}`));
+  if (out) { const tag = el('span', `tag ${out[1]}`, out[0]); if (out[2]) tag.title = out[2]; sub.append(tag); }
+  sub.append(el('span', 'who', e.a));
+  if (e.url) sub.append(el('span', 'where', e.url.replace(/^https:\/\//, '')));
+  li.append(el('span', 'dot'), what, el('time', 'when', when(e.t)), sub);
+  li.title = [new Date(e.t).toLocaleString(), e.a, [ACTS[e.act] ?? e.act, e.el, e.note].filter(Boolean).join(' · '), e.url, out?.[0], e.err].filter(Boolean).join('\n');
+  return li;
+}
+const listed = e => (!$('logAgent').value || e.a === $('logAgent').value) && (showReads || !plainRead(e));
+function syncLog() {
+  const reads = trail.filter(plainRead).length;
+  patchText($('logReadsText'), reads ? `Show reads (${reads})` : 'Show reads');
+  const first = $('logRows').firstElementChild;
+  patchHidden($('logEmpty'), !!first);
+  patchText($('logEmpty'), trail.length ? 'Nothing to show with these choices.' : 'Nothing yet. Every action an agent takes in the browser is listed here, with the page and the element.');
+}
+// The agents in the list: the ones in the log, the latest first. The choice stays while its agent is in the log.
+function syncAgents() {
+  const names = [];
+  for (let i = trail.length - 1; i >= 0; i--) if (!names.includes(trail[i].a)) names.push(trail[i].a);
+  const was = $('logAgent').value;
+  $('logAgent').replaceChildren(new Option('All agents', ''), ...names.map(n => new Option(n, n)));
+  $('logAgent').value = names.includes(was) ? was : '';
+}
+function renderLog() {
+  const rows = [];
+  let more = false;
+  for (let i = trail.length - 1; i >= 0; i--) {
+    if (!listed(trail[i])) continue;
+    if (rows.length === trailLimit) { more = true; break; }
+    rows.push(logRow(trail[i]));
+  }
+  $('logRows').replaceChildren(...rows);
+  patchHidden($('logMore'), !more);
+  syncLog();
+}
+function addEntry(e) {
+  trail.push(e);
+  if (trail.length > LOG_MAX) trail.shift();
+  if (![...$('logAgent').options].some(o => o.value === e.a)) syncAgents();
+  if (listed(e)) {
+    $('logRows').prepend(logRow(e));
+    if ($('logRows').children.length > trailLimit) { $('logRows').lastElementChild.remove(); patchHidden($('logMore'), false); }
+  }
+  syncLog();
+}
+function watchTrail() {
+  const port = trailPort = chrome.runtime.connect({ name: 'actionlog' });
+  port.onMessage.addListener(m => {
+    if (m.all) { trail = m.all; syncAgents(); renderLog(); }
+    else if (m.add) addEntry(m.add);
+    else if (m.cleared) { trail = []; trailLimit = LOG_PAGE; syncAgents(); renderLog(); }
+  });
+  port.onDisconnect.addListener(() => { void chrome.runtime.lastError; trailPort = null; setTimeout(watchTrail, 1000); });       // the worker stopped or restarted: connect again
+}
+watchTrail();
+$('logAgent').onchange = () => { trailLimit = LOG_PAGE; renderLog(); };
+$('logReads').onchange = () => {
+  showReads = $('logReads').checked;
+  try { localStorage.setItem('logReads', showReads ? '1' : '0'); } catch { /* storage blocked */ }
+  trailLimit = LOG_PAGE;
+  renderLog();
+};
+$('logMore').onclick = () => { trailLimit += LOG_PAGE; renderLog(); };
+// Clear log asks once more, in the line itself: the log is the user's record, and there is no taking it back.
+const askClear = on => { patchHidden($('logClear'), on); patchHidden($('logSure'), !on); (on ? $('logNo') : $('logClear')).focus(); };
+$('logClear').onclick = () => askClear(true);
+$('logNo').onclick = () => askClear(false);
+$('logYes').onclick = () => { trailPort?.postMessage({ clear: true }); askClear(false); };
 
 function renderSites(sites) {
   const ul = $('sites');
@@ -312,7 +416,7 @@ $('reveal').onclick = () => showKey($('apiKey').type === 'password');
 new MutationObserver(() => {
   const open = !$('settings').hidden;
   $('gear').setAttribute('aria-expanded', String(open));
-  for (const id of ['agents', 'log']) $(id).inert = open;     // the sheet covers them: no Tab stops underneath
+  for (const id of ['agents', 'log', 'actionLog']) $(id).inert = open;     // the sheet covers them: no Tab stops underneath
   if (open) return;
   clearTimeout(saveTimer);
   $('save').textContent = 'Save';
