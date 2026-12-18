@@ -256,6 +256,27 @@ Ten tasks picked because browser tools differ on them: long multi-step forms, da
 - Superficial needs fewer calls on 6 of the 10 tasks. Playwright MCP needs fewer on 4, mostly where one JavaScript call can count or sum a page, or read a link's address; Superficial has no tool that runs page JavaScript.
 - One attempt varies by about ten calls either way, so read the pass counts as a sign, not a measurement.
 
+### Cheap models
+
+The goal is for cheap, fast models to drive the browser well. The same 10 everyday tasks, 3 times each, with Superficial at 8e5fab2 and its default settings, through OpenCode Go on 2026-12-18. One run per model, so a single miss is noise.
+
+| model | passed | median time per task | cost of all 30 | price per 1M tokens in / out |
+|---|---|---|---|---|
+| GPT-6 Luna | 29/30 | 7.6 s | $0.04 | $0.10 / $0.50 |
+| Muse Ember 1.1 | 29/30 | 8.8 s | $0.04 | $0.07 / $0.35 |
+| GLM-5.3 Flash | 30/30 | 10.8 s | $0.08 | $0.15 / $0.50 |
+| Claude Haiku 5.5 | 30/30 | 13.7 s | $0.09 | $0.10 / $0.50 |
+| DeepSeek V4.1 Flash | 30/30 | 15.9 s | $0.17 | $0.15 / $0.60 |
+| MiniMax M3.1 Flash | 30/30 | 18.4 s | $0.15 | $0.15 / $0.60 |
+| Hy4 Flash | 30/30 | 20.7 s | $0.03 | $0.07 / $0.28 |
+| MiMo V2.6 Flash | 30/30 | 23 s | $0.05 | $0.14 / $0.28 |
+| Qwen3.8 Flash | 30/30 | 37 s | $0.18 | $0.15 / $0.47 |
+
+- Every one of them handles everyday tasks; they differ in speed and cost. GLM-5.3 Flash is the best balance here, GPT-6 Luna and Muse Ember the fastest and cheapest, Hy4 Flash the cheapest but slow.
+- Harder tasks separate them. GPT-6 Luna passed 17/20 of the ten harder tasks above (median 29 s, $0.004 per attempt) against DeepSeek's 30/30 ($0.012 per attempt). Its misses: it stopped short of one count, ran out of calls on one long history, and asked the user to answer a cookie popup instead of answering it itself.
+- On OpenCode Go ($10 a month), each model has its own allowance, so a cheaper model does not always mean more tasks: GPT-6 Luna's allowance covers about 12,000 everyday tasks a month, DeepSeek's about 18,000, Hy4 Flash's about 90,000.
+- Results: `bench/results/real-model-*-8e5fab2.json`, `bench/results/real-hard-model-gpt-6-luna-8e5fab2.json`.
+
 ## Evaluation
 
 Everything below was measured on 2026-12-09, unless noted.
