@@ -11,3 +11,11 @@ export function log(...a) {
     fs.appendFileSync(`${HOME_DIR}/bridge.log`, `${new Date().toISOString()} ${a.join(' ')}\n`);
   } catch { /* logging must never break the bridge */ }
 }
+
+// The node to write into Chrome's and the agents' configs. Homebrew's node runs from a versioned folder (Cellar/node/24.1.0/bin/node)
+// that the next `brew upgrade` deletes, and the browser tools would stop with no word. Its opt/ link follows the formula across upgrades.
+export function stableNode(exe = process.execPath, exists = fs.existsSync) {
+  const m = exe.match(/^(.*)\/Cellar\/(node(?:@\d+)?)\/[^/]+\/bin\/node$/);
+  const opt = m && `${m[1]}/opt/${m[2]}/bin/node`;
+  return opt && exists(opt) ? opt : exe;
+}

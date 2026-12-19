@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { stableNode } from './paths.js';
 
 const HOST = 'com.superficialcontrol.bridge';
 const DEV_ID = 'gpphbacnojlglabncfbmmcinlnhghbfb';   // Load unpacked: pinned by "key" in extension/manifest.json
@@ -41,7 +42,7 @@ if (badId) { console.error(`not a Chrome extension ID: ${badId} (32 letters a-p)
 
 // Chrome starts hosts with a minimal PATH, so the wrapper pins the absolute node binary.
 const wrapper = path.join(here, 'host.sh');
-fs.writeFileSync(wrapper, `#!/bin/sh\nexec "${process.execPath}" "${path.join(here, 'host.js')}" "$@"\n`, { mode: 0o755 });
+fs.writeFileSync(wrapper, `#!/bin/sh\nexec "${process.env.SC_NODE || stableNode()}" "${path.join(here, 'host.js')}" "$@"\n`, { mode: 0o755 });
 
 const manifest = JSON.stringify({
   name: HOST,

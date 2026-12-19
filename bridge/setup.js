@@ -16,14 +16,15 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { HOME_DIR } from './paths.js';
+import { HOME_DIR, stableNode } from './paths.js';
 import { stage } from './stage.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const NAME = 'sc';
 const STORE = 'https://chromewebstore.google.com/detail/superficial-control/febdmenhgffmgafdjbnnlkpdcpikcmhh';
-const NODE = process.execPath;                 // absolute: GUI apps start servers with a minimal PATH
+const NODE = stableNode();                     // absolute: GUI apps start servers with a minimal PATH (and one a Homebrew upgrade keeps)
 const H = process.env.HOME || os.homedir();
+const APPS = process.env.SC_APPS_DIR ?? '/Applications';     // where a Mac app is before its first start made its folders (tests: their own)
 
 const args = process.argv.slice(2);
 const dry = args.includes('--dry-run');
@@ -74,8 +75,12 @@ function jsonConfig(file, key, entry) {
 
 const stdio = { command: NODE, args: [MCP] };
 const HARNESSES = [
-  { id: 'claude', name: 'Claude Code', found: () => has('claude'),
-    apply: () => { run('claude', ['mcp', 'remove', '-s', 'user', NAME]); return remove ? { ok: true } : run('claude', ['mcp', 'add', '-s', 'user', NAME, '--', NODE, MCP]); } },
+  // Claude Code in the Claude app has no `claude` command; it reads the same ~/.claude.json, so that file is written directly then.
+  { id: 'claude', name: 'Claude Code', found: () => has('claude') || fs.existsSync(`${H}/.claude.json`),
+    apply: () => {
+      if (!has('claude')) return jsonConfig(`${H}/.claude.json`, 'mcpServers', { type: 'stdio', ...stdio });
+      run('claude', ['mcp', 'remove', '-s', 'user', NAME]); return remove ? { ok: true } : run('claude', ['mcp', 'add', '-s', 'user', NAME, '--', NODE, MCP]);
+    } },
   { id: 'codex', name: 'Codex (CLI, app)', found: () => has('codex'),
     apply: () => { run('codex', ['mcp', 'remove', NAME]); return remove ? { ok: true } : run('codex', ['mcp', 'add', NAME, '--', NODE, MCP]); } },
   { id: 'gemini', name: 'Gemini CLI', found: () => has('gemini'),
@@ -88,7 +93,7 @@ const HARNESSES = [
     apply: () => jsonConfig(`${H}/.omp/agent/mcp.json`, 'mcpServers', stdio) },
   { id: 'cursor', name: 'Cursor', found: () => fs.existsSync(`${H}/.cursor`),
     apply: () => jsonConfig(`${H}/.cursor/mcp.json`, 'mcpServers', stdio) },
-  { id: 'claude-desktop', name: 'Claude Desktop', found: () => fs.existsSync(`${H}/Library/Application Support/Claude`),
+  { id: 'claude-desktop', name: 'Claude app', found: () => fs.existsSync(`${H}/Library/Application Support/Claude`) || fs.existsSync(`${APPS}/Claude.app`),
     apply: () => jsonConfig(`${H}/Library/Application Support/Claude/claude_desktop_config.json`, 'mcpServers', stdio) },
   { id: 'windsurf', name: 'Windsurf', found: () => fs.existsSync(`${H}/.codeium/windsurf`),
     apply: () => jsonConfig(`${H}/.codeium/windsurf/mcp_config.json`, 'mcpServers', stdio) },
@@ -112,7 +117,7 @@ if (!remove) {
   }
   if (dry) console.log('  browser bridge   would register the native host with every Chromium browser found');
   else {
-    const out = execFileSync(NODE, [path.join(BRIDGE, 'install.js')], { encoding: 'utf8' });
+    const out = execFileSync(NODE, [path.join(BRIDGE, 'install.js')], { encoding: 'utf8', env: { ...process.env, SC_NODE: NODE } });
     browsers = out.split('\n').filter(l => l.startsWith('installed ')).map(l => path.dirname(path.dirname(l.slice(10))));
     console.log(`  browser bridge   registered with ${browsers.length} browser(s)`);
   }
@@ -142,10 +147,10 @@ function memoryNote(file) {
 }
 
 let failed = 0;
-const done = [];
+const done = [], missing = [];
 for (const h of HARNESSES) {
   if (only && !only.includes(h.id)) continue;
-  if (!h.found()) { console.log(`  ${h.name.padEnd(16)} not found, skipped`); continue; }
+  if (!h.found()) { missing.push(h.name); continue; }
   let r;
   try { r = h.apply(); } catch (e) { r = { ok: false, note: e.message }; }
   if (!r.ok) failed++;
@@ -156,6 +161,8 @@ for (const h of HARNESSES) {
     try { console.log(`  ${''.padEnd(16)} ${memoryNote(MEMORY[h.id])}`); } catch (e) { console.log(`  ${''.padEnd(16)} memory note not written: ${e.message}`); }
   }
 }
+
+if (missing.length) console.log(`  ${'not found'.padEnd(16)} ${missing.join(', ')}`);
 
 const unpacked = path.resolve(here, '../extension');             // a clone has it; the npm package does not (the store has it)
 const EXT_IDS = ['febdmenhgffmgafdjbnnlkpdcpikcmhh', 'gpphbacnojlglabncfbmmcinlnhghbfb'];

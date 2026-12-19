@@ -9,6 +9,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { EXT_ID } from './launch.js';
 import { stage } from '../bridge/stage.js';
+import { stableNode } from '../bridge/paths.js';
 
 const root = path.resolve(import.meta.dirname, '..');
 function sandbox() {
@@ -22,7 +23,7 @@ function sandbox() {
   fs.writeFileSync(path.join(home, '.cursor/mcp.json'), JSON.stringify({ mcpServers: { other: { command: 'x' } } }));
   fs.mkdirSync(path.join(home, '.omp'));
   const run = (...a) => spawnSync(process.execPath, [path.join(root, 'bridge/setup.js'), ...a],
-    { encoding: 'utf8', env: { ...process.env, HOME: home, PATH: `${bin}:/usr/bin:/bin`, SC_BIN_DIRS: '' } });
+    { encoding: 'utf8', env: { ...process.env, HOME: home, PATH: `${bin}:/usr/bin:/bin`, SC_BIN_DIRS: '', SC_APPS_DIR: path.join(home, 'Applications') } });
   return { home, run, calls: () => fs.existsSync(`${home}/calls.log`) ? fs.readFileSync(`${home}/calls.log`, 'utf8') : '' };
 }
 
@@ -40,7 +41,7 @@ test('adds sc to every harness found, keeping existing servers', () => {
   assert.equal(cursor.mcpServers.sc.args[0], mcp);
   assert.ok(fs.existsSync(`${s.home}/.cursor/mcp.json.bak`));
   assert.equal(JSON.parse(fs.readFileSync(`${s.home}/.omp/agent/mcp.json`, 'utf8')).mcpServers.sc.args[0], mcp);
-  assert.match(r.stdout, /Windsurf\s+not found, skipped/);
+  assert.match(r.stdout, /not found\s+.*Windsurf/);
 });
 
 test('--dry-run changes nothing; --remove takes sc out again', () => {
@@ -112,7 +113,7 @@ function npxSandbox() {
   const chrome = process.platform === 'darwin' ? 'Library/Application Support/Google/Chrome' : '.config/google-chrome';
   fs.mkdirSync(path.join(home, chrome), { recursive: true });
   const scHome = path.join(home, '.superficialcontrol');
-  const env = { ...process.env, HOME: home, SC_HOME: scHome, NODE_PATH: '', PATH: `${path.join(home, 'bin')}:/usr/bin:/bin`, SC_BIN_DIRS: '' };
+  const env = { ...process.env, HOME: home, SC_HOME: scHome, NODE_PATH: '', PATH: `${path.join(home, 'bin')}:/usr/bin:/bin`, SC_BIN_DIRS: '', SC_APPS_DIR: path.join(home, 'Applications') };
   return {
     ...s, home, env, scHome, stable: path.join(scHome, 'bridge'),
     manifest: path.join(home, chrome, 'NativeMessagingHosts/com.superficialcontrol.bridge.json'),
@@ -252,7 +253,7 @@ test('an agent installed where PATH does not look (~/.local/bin on a fresh Mac) 
   fs.mkdirSync(local, { recursive: true });
   fs.renameSync(path.join(s.home, 'bin/claude'), path.join(local, 'claude'));
   const r = spawnSync(process.execPath, [path.join(root, 'bridge/setup.js'), '--only', 'claude'],
-    { encoding: 'utf8', env: { ...process.env, HOME: s.home, PATH: `${path.join(s.home, 'bin')}:/usr/bin:/bin`, SC_BIN_DIRS: local } });
+    { encoding: 'utf8', env: { ...process.env, HOME: s.home, PATH: `${path.join(s.home, 'bin')}:/usr/bin:/bin`, SC_BIN_DIRS: local, SC_APPS_DIR: path.join(s.home, 'Applications') } });
   assert.equal(r.status, 0, r.stdout + r.stderr);
   assert.match(s.calls(), /claude mcp add -s user sc/);
 });
@@ -301,4 +302,29 @@ test('install.sh fetches Node.js when there is none, checks it, and runs setup w
   assert.equal(again.status, 0, again.stderr);
   assert.doesNotMatch(again.stderr, /downloading/);
   fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('Homebrew\'s node is written as its opt/ link, which a brew upgrade keeps; any other node as it is', () => {
+  const has = new Set(['/opt/homebrew/opt/node/bin/node', '/usr/local/opt/node@22/bin/node']);
+  assert.equal(stableNode('/opt/homebrew/Cellar/node/26.13.0_2/bin/node', f => has.has(f)), '/opt/homebrew/opt/node/bin/node');
+  assert.equal(stableNode('/usr/local/Cellar/node@22/22.9.0/bin/node', f => has.has(f)), '/usr/local/opt/node@22/bin/node');
+  assert.equal(stableNode('/opt/homebrew/Cellar/node@24/24.1.0/bin/node', f => has.has(f)), '/opt/homebrew/Cellar/node@24/24.1.0/bin/node', 'no opt link: unchanged');
+  assert.equal(stableNode('/Users/x/.superficialcontrol/node/bin/node', () => true), '/Users/x/.superficialcontrol/node/bin/node');
+});
+
+test('the Claude app is found before its first start, and Claude Code without its command is set up through ~/.claude.json', () => {
+  const s = sandbox();
+  fs.rmSync(path.join(s.home, 'bin/claude'));
+  fs.writeFileSync(`${s.home}/.claude.json`, JSON.stringify({ numStartups: 3, mcpServers: { other: { command: 'x' } } }));
+  fs.mkdirSync(path.join(s.home, 'Applications/Claude.app'), { recursive: true });
+  const r = s.run('--only', 'claude,claude-desktop');
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  const cc = JSON.parse(fs.readFileSync(`${s.home}/.claude.json`, 'utf8'));
+  assert.equal(cc.numStartups, 3, 'the rest of the file is kept');
+  assert.deepEqual(Object.keys(cc.mcpServers).sort(), ['other', 'sc']);
+  assert.equal(cc.mcpServers.sc.type, 'stdio');
+  assert.ok(JSON.parse(fs.readFileSync(`${s.home}/Library/Application Support/Claude/claude_desktop_config.json`, 'utf8')).mcpServers.sc);
+  assert.match(r.stdout, /Claude \(app\)\s+quit it fully/);
+  s.run('--remove', '--only', 'claude');
+  assert.deepEqual(Object.keys(JSON.parse(fs.readFileSync(`${s.home}/.claude.json`, 'utf8')).mcpServers), ['other']);
 });
