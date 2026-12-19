@@ -23,7 +23,13 @@ Superficial lets AI agents work in the Chrome you already use, and shows you eve
 
 Coding agents that support MCP, and plain scripts, can drive it through a free local bridge. The built-in side panel does the same with a model you bring.
 
-WHAT'S NEW IN 0.3.3
+WHAT'S NEW IN 0.3.4
+• Easier setup: one command to paste into Terminal, and nothing to install first. If your Mac has no Node.js, setup brings its own copy from nodejs.org, checked against its published checksums. No browser restart needed.
+• The welcome page walks you through it step by step: how to open Terminal, how to restart each agent, and how to stop the per-site questions.
+• Setup tells your agents to use these tools for browser tasks, and finds them even when they are installed somewhere unusual.
+• A Log in the side panel lists what each agent did, newest first. It keeps what was clicked and where, never what was typed.
+
+IN 0.3.3
 • Asks before the agent buys, pays or deletes something: a window shows what it is about to press, and nothing happens until you allow it. You can widen this to sending, posting and changing settings, or turn it off.
 • A new site setting, "Ask only for sensitive sites": everyday reading needs no question, while banking, payment, health and account pages, and any password or card field, still ask you first.
 • Agents can download files: from a link or from the button that starts the download, with your sign-ins, and they get the saved file to work with. This needs Chrome's "Manage your downloads" permission; an agent only sees the files it downloaded itself.
@@ -66,9 +72,9 @@ BRING YOUR OWN MODEL TO THE SIDE PANEL
 The Ask view is a built-in chat agent. Click the toolbar icon, open the settings and press your provider. Most major AI providers are supported, as well as a model running on your own computer and any compatible address. Each one shows the few steps it needs: paste a key, or sign in. Your key stays in this browser profile and is sent only to the provider you chose; Disconnect removes it.
 
 CONNECT A CODING AGENT
-Coding agents that support MCP reach the extension through a free local bridge. On install, a welcome page opens with the setup command and turns green when it works. One command, with Node.js 22 or later (macOS):
-  npx -y superficial-control setup
-Or set it up from the source code on GitHub (link below). Setup registers the bridge with Chrome and adds the browser tools to the agents it finds on your computer. Restart the browser once. The bridge talks to the extension over Chrome native messaging and a private local socket. It opens no network port.
+Coding agents that support MCP reach the extension through a free local bridge. On install, a welcome page opens with the setup command and turns green when it works. One command to paste into Terminal (macOS), with nothing to install first:
+  curl -fsSL https://raw.githubusercontent.com/hourafter4/superficialcontrol/main/install.sh | sh
+Or, with Node.js 22 or later: npx -y superficial-control setup. Or set it up from the source code on GitHub (link below). Setup registers the bridge with Chrome and adds the browser tools to the agents it finds on your computer. The bridge talks to the extension over Chrome native messaging and a private local socket. It opens no network port.
 
 PRIVACY
 LYSIU runs no servers and collects nothing: no analytics, no telemetry, no account. Page content goes only to the agent you connected or the model provider you configured, and only on sites you allowed. No code is loaded from the internet.
