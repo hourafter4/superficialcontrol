@@ -4,7 +4,8 @@
 //   npm run setup                      everything found, pointing at this clone
 //   npm run setup -- --dry-run         show what would change, change nothing
 //   npm run setup -- --only claude,codex
-//   npm run setup -- --remove          take "sc" out of every harness again
+//   npm run setup -- --remove          take "sc" out of every harness again (and the memory note, below)
+//   npm run setup -- --no-memory       leave the agents' memory files (CLAUDE.md, AGENTS.md, GEMINI.md) alone
 //   npx superficial-control setup      the same, from npm (bridge/superficial-control.js adds --copy, below; same options)
 // Harnesses with their own `mcp add` command are configured through it; for the rest a JSON config is
 // merged (existing servers kept, a .bak copy written first).
@@ -29,13 +30,23 @@ const dry = args.includes('--dry-run');
 const remove = args.includes('--remove');
 const copy = args.includes('--copy');
 const only = args.includes('--only') ? args[args.indexOf('--only') + 1].split(',') : null;
+const memory = !args.includes('--no-memory');
 const BRIDGE = copy ? path.resolve(HOME_DIR, 'bridge') : here;     // where Chrome and the agents are pointed
 const MCP = path.join(BRIDGE, 'mcp.js');
 
-const has = bin => spawnSync('which', [bin], { encoding: 'utf8' }).status === 0;
+// An agent's command, on PATH or where installers put it: a terminal whose PATH was never set up (no Homebrew line in
+// ~/.zprofile, a fresh Mac) still finds Claude Code in ~/.local/bin. SC_BIN_DIRS replaces that list (tests).
+const BIN_DIRS = (process.env.SC_BIN_DIRS ?? [`${H}/.local/bin`, '/opt/homebrew/bin', '/usr/local/bin', `${H}/.npm-global/bin`, `${H}/.bun/bin`, `${H}/.opencode/bin`].join(':'))
+  .split(':').filter(Boolean);
+const which = bin => {
+  const r = spawnSync('which', [bin], { encoding: 'utf8' });
+  if (r.status === 0) return r.stdout.trim();
+  return BIN_DIRS.map(d => path.join(d, bin)).find(f => { try { fs.accessSync(f, fs.constants.X_OK); return true; } catch { return false; } }) || null;
+};
+const has = bin => !!which(bin);
 const run = (bin, argv) => {
   if (dry) return { ok: true, note: `would run: ${bin} ${argv.join(' ')}` };
-  const r = spawnSync(bin, argv, { encoding: 'utf8', env: process.env });
+  const r = spawnSync(which(bin) || bin, argv, { encoding: 'utf8', env: process.env });
   return { ok: r.status === 0, note: (r.stderr || r.stdout || '').trim().split('\n').pop() };
 };
 
@@ -93,6 +104,7 @@ const HARNESSES = [
 
 console.log(`${remove ? 'Removing' : 'Setting up'} Superficial${dry ? ' (dry run: nothing is changed)' : ''}\n`);
 
+let browsers = [];                                              // the browsers' data folders the bridge was registered in
 if (!remove) {
   if (copy) {
     if (dry) console.log(`  bridge copy      would copy to ${BRIDGE}`);
@@ -101,28 +113,80 @@ if (!remove) {
   if (dry) console.log('  browser bridge   would register the native host with every Chromium browser found');
   else {
     const out = execFileSync(NODE, [path.join(BRIDGE, 'install.js')], { encoding: 'utf8' });
-    const n = out.split('\n').filter(l => l.startsWith('installed')).length;
-    console.log(`  browser bridge   registered with ${n} browser profile dir(s); restart the browser once`);
+    browsers = out.split('\n').filter(l => l.startsWith('installed ')).map(l => path.dirname(path.dirname(l.slice(10))));
+    console.log(`  browser bridge   registered with ${browsers.length} browser(s)`);
   }
 }
 
+// A short note in the agent's own memory file, so that it reaches for these tools when a task is in the browser (the server's
+// instructions say so too, but not every agent reads them). Between markers: run again, it is replaced; --remove takes it out.
+// --no-memory leaves the files alone.
+const MEMORY = { claude: `${H}/.claude/CLAUDE.md`, codex: `${H}/.codex/AGENTS.md`, gemini: `${H}/.gemini/GEMINI.md`, opencode: `${H}/.config/opencode/AGENTS.md` };
+const NOTE = `<!-- superficial:start (added by Superficial setup; running setup with --remove takes it out) -->
+## Browser
+For anything in the user's web browser (visiting sites, signing in, filling forms, reading pages behind a login), use the \`sc\` tools (Superficial) first: they drive the user's own Chrome, where the user is already signed in and can watch. When a page needs the user (a password, a code, a captcha), call \`request_user\` and wait.
+<!-- superficial:end -->
+`;
+const BLOCK = /\n*<!-- superficial:start[\s\S]*?<!-- superficial:end -->\n?/g;
+function memoryNote(file) {
+  const was = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '';
+  const kept = was.replace(BLOCK, '\n').replace(/\n+$/, '');
+  const next = remove ? (kept ? kept + '\n' : '') : (kept ? `${kept}\n\n${NOTE}` : NOTE);
+  if (next === was) return 'unchanged';
+  if (dry) return `would ${remove ? 'remove the note from' : 'add a note to'} ${file}`;
+  if (remove && !kept && was) { fs.copyFileSync(file, `${file}.bak`); fs.rmSync(file); return `note removed (${file} was only the note)`; }
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  if (was) fs.copyFileSync(file, `${file}.bak`);
+  fs.writeFileSync(file, next);
+  return `${remove ? 'note removed from' : 'note in'} ${file}`;
+}
+
 let failed = 0;
+const done = [];
 for (const h of HARNESSES) {
   if (only && !only.includes(h.id)) continue;
   if (!h.found()) { console.log(`  ${h.name.padEnd(16)} not found, skipped`); continue; }
   let r;
   try { r = h.apply(); } catch (e) { r = { ok: false, note: e.message }; }
   if (!r.ok) failed++;
+  else done.push(h.id);
   const status = r.manual ? '' : r.ok ? (dry ? '' : remove ? 'removed' : 'added') : 'FAILED';
   console.log(['  ' + h.name.padEnd(16), status, r.manual || r.note].filter(Boolean).join(' '));
+  if (r.ok && memory && MEMORY[h.id]) {
+    try { console.log(`  ${''.padEnd(16)} ${memoryNote(MEMORY[h.id])}`); } catch (e) { console.log(`  ${''.padEnd(16)} memory note not written: ${e.message}`); }
+  }
 }
 
 const unpacked = path.resolve(here, '../extension');             // a clone has it; the npm package does not (the store has it)
+const EXT_IDS = ['febdmenhgffmgafdjbnnlkpdcpikcmhh', 'gpphbacnojlglabncfbmmcinlnhghbfb'];
+const hasExtension = browsers.some(dir => { try {
+  return fs.readdirSync(dir).some(p => EXT_IDS.some(id => fs.existsSync(path.join(dir, p, 'Extensions', id))));
+} catch { return false; } });
 if (!remove && !dry) {
-  console.log(fs.existsSync(unpacked)
-    ? `\nNext: load the extension (chrome://extensions → Developer mode → Load unpacked → ${unpacked}),`
-    : `\nNext: install the extension from the Chrome Web Store (${STORE}),`);
-  console.log('restart the browser, then ask any of these agents to "use the sc browser tools".');
+  const step = (() => { let n = 0; return t => console.log(`  ${++n}. ${t}`); })();
+  console.log('\nNext:');
+  if (hasExtension) step('Chrome: nothing to do, no restart needed. The Superficial welcome page turns green now.');
+  else if (fs.existsSync(unpacked)) step(`Chrome: load the extension (chrome://extensions → Developer mode → Load unpacked → ${unpacked}).`);
+  else {
+    step(`Chrome: add the extension from the Chrome Web Store: ${STORE}`);
+    // Open the store page for them: only in a terminal someone is looking at, on a Mac with Chrome, for a browser that has none yet.
+    if (process.stdout.isTTY && process.platform === 'darwin' && browsers.length && fs.existsSync('/Applications/Google Chrome.app')) {
+      spawnSync('open', ['-a', 'Google Chrome', STORE]);
+      console.log('     (opened in Chrome)');
+    }
+  }
+  if (!done.length) step('No coding agent was found on this computer. Install one (Claude, Claude Code, Codex, Cursor…) and run this command again, or use the agent in the Superficial side panel.');
+  else {
+    step('Restart your agents so they load the browser tools:');
+    const tip = {
+      'claude-desktop': ['Claude (app)', 'quit it fully (Claude menu → Quit Claude, or ⌘Q) and open it again. The first time it uses a browser tool, choose to always allow it.'],
+      claude: ['Claude Code', 'start a new session. To stop it asking before each browser step: /permissions → Allow → add mcp__sc.'],
+    };
+    for (const id of done) if (tip[id]) console.log(`       ${tip[id][0].padEnd(14)} ${tip[id][1]}`);
+    const rest = HARNESSES.filter(h => done.includes(h.id) && !tip[h.id]).map(h => h.name);
+    if (rest.length) console.log(`       ${'Others'.padEnd(14)} ${rest.join(', ')}: quit and reopen, or start a new session.`);
+  }
+  if (done.length) step('Ask it: "Use the sc browser tools to open example.com and tell me the headline."');
 }
 if (remove && copy && fs.existsSync(BRIDGE)) console.log(`\nThe bridge copy is still in ${BRIDGE}. Delete that folder to remove it too.`);
 process.exitCode = failed ? 1 : 0;

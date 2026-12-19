@@ -59,25 +59,31 @@ Claude in Chrome feels fast and smooth because of how it's built, not only becau
 
 ## Quick start
 
-You need Chrome, or another Chromium browser such as Edge, Brave, Arc or Vivaldi, on macOS, and Node.js 22 or later ([nodejs.org](https://nodejs.org), the LTS version).
+You need Chrome, or another Chromium browser such as Edge, Brave, Arc or Vivaldi, on macOS. Nothing else: setup brings Node.js if the computer has none.
 
 ### 1. Install the extension
 
-**[Add Superficial to Chrome](https://chromewebstore.google.com/detail/superficial-control/febdmenhgffmgafdjbnnlkpdcpikcmhh)** from the Chrome Web Store.
+**[Add Superficial to Chrome](https://chromewebstore.google.com/detail/superficial-control/febdmenhgffmgafdjbnnlkpdcpikcmhh)** from the Chrome Web Store. Its welcome page has the next step too.
 
 (Or run it from a clone: open `chrome://extensions`, turn on **Developer mode**, click **Load unpacked** and choose the `extension/` folder.)
 
 ### 2. Connect your agents
 
-Pick one. Both register the bridge with Chrome and add the `sc` browser tools to every agent they find.
+Open Terminal (press <kbd>⌘</kbd> <kbd>Space</kbd>, type *Terminal*, press <kbd>Return</kbd>), paste this and press <kbd>Return</kbd>:
 
-**Quick setup** (no clone, needs only Node.js). Open Terminal and run:
+```sh
+curl -fsSL https://raw.githubusercontent.com/hourafter4/superficialcontrol/main/install.sh | sh
+```
+
+It registers the bridge with Chrome and adds the `sc` browser tools to every agent it finds. If the computer has no Node.js 22 or later, it first downloads the official one from nodejs.org into `~/.superficialcontrol/node` and checks it against nodejs.org's published checksums: no password, no Homebrew. It also adds a short note to your agents' memory files (`~/.claude/CLAUDE.md`, `~/.codex/AGENTS.md`, `~/.gemini/GEMINI.md`, OpenCode's `AGENTS.md`) telling them to use these tools for browser tasks; `--no-memory` skips that. No browser restart is needed: the extension's welcome page turns green when it is connected.
+
+**Have Node.js 22+ already?** The installer only runs this, which you can run yourself:
 
 ```sh
 npx -y superficial-control setup
 ```
 
-It keeps a copy of the bridge in `~/.superficialcontrol/bridge`, so Chrome and your agents always find it. If the terminal says `command not found`, install Node.js from [nodejs.org](https://nodejs.org), open a new terminal window and run it again.
+It keeps a copy of the bridge in `~/.superficialcontrol/bridge`, so Chrome and your agents always find it.
 
 **From source** (for people who want the code). Keep the folder where it is, because setup points at it:
 
@@ -88,13 +94,13 @@ npm install
 npm run setup
 ```
 
-### 3. Restart Chrome
+### 3. Restart your agent and ask
 
-Quit Chrome and open it again, once. Chrome only notices the bridge at startup. The extension's welcome page turns green when it is connected.
+- **Claude app:** quit it fully (Claude menu → Quit Claude, or <kbd>⌘</kbd> <kbd>Q</kbd>) and open it again. The first time it uses a browser tool, choose to always allow it.
+- **Claude Code:** start a new session. To stop it asking before each browser step, type `/permissions`, choose Allow and add `mcp__sc`.
+- **Codex, Cursor and others:** quit and reopen, or start a new session.
 
-### 4. Ask your agent
-
-Restart your agent so it loads the new tools, then ask it, for example: *Use the sc browser tools to open example.com and tell me the headline.*
+Then ask, for example: *Use the sc browser tools to open example.com and tell me the headline.*
 
 To check from a terminal instead:
 
@@ -107,16 +113,17 @@ node bridge/cli.js navigate example.com                          # in a clone
 
 | Command | What it does |
 |---|---|
-| `npx -y superficial-control@latest setup` | Update to the latest version (in a clone: `git pull && npm run setup`) |
+| `npx -y superficial-control@latest setup` | Update to the latest version (or run the curl command again; in a clone: `git pull && npm run setup`) |
 | `npx -y superficial-control setup --dry-run` | Show what setup would change, change nothing |
 | `npx -y superficial-control setup --only claude,cursor` | Set up only these agents |
-| `npx -y superficial-control setup --remove` | Take Superficial out of your agents (then delete `~/.superficialcontrol` to remove the copy too) |
+| `npx -y superficial-control setup --remove` | Take Superficial out of your agents, and the note out of their memory files (then delete `~/.superficialcontrol` to remove the copy and Node.js too) |
+| `npx -y superficial-control setup --no-memory` | Set up without the note in the agents' memory files |
 
-In a clone, put the same options after `--`: `npm run setup -- --dry-run`.
+Without Node.js on your PATH (the installer brought its own), put the options after `sh -s --`: `curl -fsSL https://raw.githubusercontent.com/hourafter4/superficialcontrol/main/install.sh | sh -s -- --remove`. In a clone, put them after `--`: `npm run setup -- --dry-run`.
 
 Setup finds Claude Code, Codex (CLI and desktop app, which share one config), Claude Desktop, Cursor, VS Code, Windsurf, Antigravity, Kiro, LM Studio, Gemini CLI, OpenCode and omp. Agents with their own `mcp add` command are set up through it; for the others, setup merges the server into their JSON config, keeps your existing servers and writes a `.bak` copy first.
 
-**No coding agent?** Skip step 2: click the Superficial icon in the toolbar, tap your model provider (Claude, OpenAI, OpenRouter, OpenCode and more), follow its steps and ask.
+**No coding agent?** Skip steps 2 and 3: click the Superficial icon in the toolbar, tap your model provider (Claude, OpenAI, OpenRouter, OpenCode and more), follow its steps and ask.
 
 ### Connect your agent by hand
 

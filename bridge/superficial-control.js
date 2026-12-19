@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // What `npx superficial-control setup` runs: the same setup as `npm run setup` in a clone, from a copy of the bridge kept in
-// ~/.superficialcontrol/bridge (setup.js --copy says why). It takes the options of setup.js: --dry-run, --only claude,cursor, --remove.
+// ~/.superficialcontrol/bridge (setup.js --copy says why). It takes the options of setup.js: --dry-run, --only claude,cursor, --remove, --no-memory.
 const [command] = process.argv.slice(2);
 
 if (Number(process.versions.node.split('.')[0]) < 22) {
@@ -16,6 +16,7 @@ if (command !== 'setup') {
   npx superficial-control setup --dry-run    show what it would do, change nothing
   npx superficial-control setup --only claude,cursor
   npx superficial-control setup --remove     take Superficial out of the agents again
+  npx superficial-control setup --no-memory  don't add the "use the sc tools for the browser" note to CLAUDE.md / AGENTS.md
 
 Run it again with @latest (npx superficial-control@latest setup) to update.`);
   process.exit(command && !['-h', '--help', 'help'].includes(command) ? 2 : 0);

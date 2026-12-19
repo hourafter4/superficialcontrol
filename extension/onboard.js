@@ -1,6 +1,8 @@
 // First-run help shared by the welcome page and the side panel: how to connect coding agents.
 export const REPO = 'https://github.com/hourafter4/superficialcontrol';
-export const QUICK_SETUP = 'npx -y superficial-control setup';       // from npm: needs only Node.js
+// Needs nothing installed: install.sh brings its own Node.js when the computer has none, then runs the npx setup below.
+export const QUICK_SETUP = `curl -fsSL https://raw.githubusercontent.com/hourafter4/superficialcontrol/main/install.sh | sh`;
+export const NPX_SETUP = 'npx -y superficial-control setup';         // from npm: for people who have Node.js 22+
 export const SOURCE_SETUP = `git clone ${REPO} && cd superficialcontrol && npm install --omit=dev && npm run setup`;
 export const HARNESSES = 'Claude Code, Codex, Gemini CLI, OpenCode, omp, Cursor, Claude Desktop and Windsurf';
 

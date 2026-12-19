@@ -22,7 +22,7 @@ function sandbox() {
   fs.writeFileSync(path.join(home, '.cursor/mcp.json'), JSON.stringify({ mcpServers: { other: { command: 'x' } } }));
   fs.mkdirSync(path.join(home, '.omp'));
   const run = (...a) => spawnSync(process.execPath, [path.join(root, 'bridge/setup.js'), ...a],
-    { encoding: 'utf8', env: { ...process.env, HOME: home, PATH: `${bin}:/usr/bin:/bin` } });
+    { encoding: 'utf8', env: { ...process.env, HOME: home, PATH: `${bin}:/usr/bin:/bin`, SC_BIN_DIRS: '' } });
   return { home, run, calls: () => fs.existsSync(`${home}/calls.log`) ? fs.readFileSync(`${home}/calls.log`, 'utf8') : '' };
 }
 
@@ -112,7 +112,7 @@ function npxSandbox() {
   const chrome = process.platform === 'darwin' ? 'Library/Application Support/Google/Chrome' : '.config/google-chrome';
   fs.mkdirSync(path.join(home, chrome), { recursive: true });
   const scHome = path.join(home, '.superficialcontrol');
-  const env = { ...process.env, HOME: home, SC_HOME: scHome, NODE_PATH: '', PATH: `${path.join(home, 'bin')}:/usr/bin:/bin` };
+  const env = { ...process.env, HOME: home, SC_HOME: scHome, NODE_PATH: '', PATH: `${path.join(home, 'bin')}:/usr/bin:/bin`, SC_BIN_DIRS: '' };
   return {
     ...s, home, env, scHome, stable: path.join(scHome, 'bridge'),
     manifest: path.join(home, chrome, 'NativeMessagingHosts/com.superficialcontrol.bridge.json'),
@@ -219,5 +219,86 @@ test('stage() copies the dependencies of the package and theirs, keeps a nested 
   fs.rmSync(path.join(dir, 'node_modules/a'), { recursive: true });
   assert.throws(() => stage(path.join(dir, top, 'bridge'), to), /a is needed by .* but is not installed/);
   assert.ok(fs.existsSync(path.join(to, 'host.js')), 'the copy that was there still works');
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+// The note in the agents' memory files: added once beside what is there, replaced (not repeated) on a second run, taken out by --remove.
+test('setup adds a "use the sc tools for the browser" note to each agent\'s memory file, once, and --remove takes it out', () => {
+  const s = sandbox();
+  fs.mkdirSync(`${s.home}/.claude`);
+  fs.writeFileSync(`${s.home}/.claude/CLAUDE.md`, '# Mine\nKeep this.\n');
+  assert.equal(s.run().status, 0);
+  s.run();
+  const claude = fs.readFileSync(`${s.home}/.claude/CLAUDE.md`, 'utf8');
+  assert.ok(claude.startsWith('# Mine\nKeep this.\n\n<!-- superficial:start'), claude);
+  assert.equal(claude.match(/superficial:start/g).length, 1, 'not repeated by a second run');
+  assert.match(claude, /use the `sc` tools/);
+  for (const f of ['.codex/AGENTS.md', '.gemini/GEMINI.md', '.config/opencode/AGENTS.md']) assert.match(fs.readFileSync(`${s.home}/${f}`, 'utf8'), /superficial:start/, f);
+  s.run('--remove');
+  assert.equal(fs.readFileSync(`${s.home}/.claude/CLAUDE.md`, 'utf8'), '# Mine\nKeep this.\n');
+  assert.ok(!fs.existsSync(`${s.home}/.codex/AGENTS.md`), 'a file that was only the note is gone');
+});
+
+test('--no-memory leaves the memory files alone', () => {
+  const s = sandbox();
+  assert.equal(s.run('--no-memory').status, 0);
+  assert.ok(!fs.existsSync(`${s.home}/.claude/CLAUDE.md`));
+  assert.ok(!fs.existsSync(`${s.home}/.codex/AGENTS.md`));
+});
+
+test('an agent installed where PATH does not look (~/.local/bin on a fresh Mac) is still found, and run by its full path', () => {
+  const s = sandbox();
+  const local = path.join(s.home, '.local/bin');
+  fs.mkdirSync(local, { recursive: true });
+  fs.renameSync(path.join(s.home, 'bin/claude'), path.join(local, 'claude'));
+  const r = spawnSync(process.execPath, [path.join(root, 'bridge/setup.js'), '--only', 'claude'],
+    { encoding: 'utf8', env: { ...process.env, HOME: s.home, PATH: `${path.join(s.home, 'bin')}:/usr/bin:/bin`, SC_BIN_DIRS: local } });
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.match(s.calls(), /claude mcp add -s user sc/);
+});
+
+test('the closing steps say what to do per agent, and no longer ask for a browser restart', () => {
+  const s = sandbox();
+  fs.mkdirSync(`${s.home}/Library/Application Support/Claude`, { recursive: true });
+  const r = s.run();
+  assert.match(r.stdout, /Claude \(app\)\s+quit it fully/);
+  assert.match(r.stdout, /Claude Code\s+start a new session.*mcp__sc/);
+  assert.match(r.stdout, /Ask it: "Use the sc browser tools/);
+  assert.doesNotMatch(r.stdout, /restart the browser/i);
+  const none = sandbox();
+  for (const f of fs.readdirSync(path.join(none.home, 'bin'))) fs.rmSync(path.join(none.home, 'bin', f));
+  fs.rmSync(`${none.home}/.cursor`, { recursive: true }); fs.rmSync(`${none.home}/.omp`, { recursive: true });
+  assert.match(none.run().stdout, /No coding agent was found/);
+});
+
+// install.sh, the curl one-liner for a computer without Node.js: it downloads Node.js (here from a stand-in for nodejs.org), checks it against
+// the published checksum, keeps it in ~/.superficialcontrol/node and runs setup with it. A download that does not match is not used.
+test('install.sh fetches Node.js when there is none, checks it, and runs setup with it', () => {
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'sc-curl-')));
+  const home = path.join(dir, 'home'), dist = path.join(dir, 'dist'), scHome = path.join(home, '.superficialcontrol');
+  const plat = process.platform === 'darwin' ? 'darwin' : 'linux', arch = process.arch === 'arm64' ? 'arm64' : 'x64';
+  const name = `node-v24.0.0-${plat}-${arch}`, bin = path.join(dir, 'build', name, 'bin');
+  fs.mkdirSync(bin, { recursive: true }); fs.mkdirSync(dist); fs.mkdirSync(home);
+  fs.writeFileSync(path.join(bin, 'node'), `#!/bin/sh\nexec "${process.execPath}" "$@"\n`, { mode: 0o755 });
+  fs.writeFileSync(path.join(bin, 'npx'), `#!/bin/sh\necho "npx $* | $(command -v node)" > "${dir}/npx.log"\n`, { mode: 0o755 });
+  spawnSync('tar', ['-czf', path.join(dist, `${name}.tar.gz`), '-C', path.join(dir, 'build'), name]);
+  const sum = spawnSync('shasum', ['-a', '256', path.join(dist, `${name}.tar.gz`)], { encoding: 'utf8' }).stdout.split(' ')[0];
+  const sh = (sums) => {
+    fs.writeFileSync(path.join(dist, 'SHASUMS256.txt'), `${sums}  ${name}.tar.gz\n`);
+    return spawnSync('sh', [path.join(root, 'install.sh'), '--dry-run'], { encoding: 'utf8',
+      env: { HOME: home, SC_HOME: scHome, PATH: '/usr/bin:/bin', SC_NODE_DIST: `file://${dist}`, SC_NODE_SEARCH: '' } });
+  };
+  const bad = sh('0'.repeat(64));
+  assert.notEqual(bad.status, 0);
+  assert.match(bad.stderr, /did not match/);
+  assert.ok(!fs.existsSync(path.join(scHome, 'node')), 'a download that does not match is not kept');
+  const r = sh(sum);
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.ok(fs.existsSync(path.join(scHome, 'node/bin/node')));
+  assert.equal(fs.readFileSync(path.join(dir, 'npx.log'), 'utf8').trim(), `npx -y superficial-control@latest setup --dry-run | ${path.join(scHome, 'node/bin/node')}`);
+  fs.rmSync(path.join(dir, 'npx.log'));
+  const again = sh(sum);                                     // a second run uses the copy it already has: no download
+  assert.equal(again.status, 0, again.stderr);
+  assert.doesNotMatch(again.stderr, /downloading/);
   fs.rmSync(dir, { recursive: true, force: true });
 });

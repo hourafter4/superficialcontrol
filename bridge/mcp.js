@@ -11,7 +11,7 @@ import { log } from './paths.js';
 import { ACTIONS, actionOf, refOf, expectOf, fieldsOf, prepare } from './compat.js';
 
 const server = new McpServer({ name: 'superficial-control', version: '0.1.0' },
-  { instructions: 'On your first navigate or tabs_create call, also pass task and model, so the user can tell their agents apart. When your task is done, close the tabs you opened (tabs_close). It needs no tabId: it closes them all (not a tab the user is using) and says which.' });
+  { instructions: 'Use these tools for anything in the user\'s web browser: they drive the user\'s own Chrome, where the user is signed in. On your first navigate or tabs_create call, also pass task and model, so the user can tell their agents apart. When your task is done, close the tabs you opened (tabs_close). It needs no tabId: it closes them all (not a tab the user is using) and says which.' });
 let client;
 const browser = () => client ??= new BrowserClient(process.env.SC_NAME || mcpName(server.server.getClientVersion()?.name || 'mcp'), undefined, who('mcp'));
 

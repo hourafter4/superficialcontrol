@@ -29,6 +29,13 @@
   .try code { font-size: 12px; color: var(--text); }
   .links { display: flex; gap: 20px; }
   small { color: var(--text-secondary); font-size: 12px; line-height: 1.6; }
+  .how { margin: 0; padding-left: 20px; display: grid; gap: 4px; color: var(--text-secondary); line-height: 1.6; }
+  .how b { color: var(--text); font-weight: 500; }
+  kbd { padding: 0 6px; border: 1px solid var(--border); border-radius: 4px; background: var(--bg); font: 500 11px/1.6 var(--sans); color: var(--text); }
+  details.part summary { cursor: pointer; color: var(--text-secondary); font-weight: 500; }
+  details.part[open] { gap: 16px; }
+  #npx, #source { display: grid; gap: 8px; }
+  #source { margin-top: 12px; }
 </style>
 </head>
 <body>
@@ -45,31 +52,47 @@
   <section class="step">
     <span class="num">Step 1</span>
     <h2>Connect your agents</h2>
-    <p>Run one of these in a terminal. Either one adds the browser tools to every agent it finds on this computer: <span id="harnesses"></span>.</p>
+    <p>One command adds the browser tools to every agent it finds on this computer: <span id="harnesses"></span>.</p>
 
     <div class="part" id="quick">
       <h3>Quick setup <span class="pill">Recommended</span></h3>
-      <p>One command that installs a small helper and connects your agents. It needs only <a href="https://nodejs.org" target="_blank" rel="noopener">Node.js</a> 22 or newer.</p>
       <div class="cmd"><code id="quickCmd"></code><button id="copyQuick" class="primary">Copy</button></div>
-      <small>No terminal open? On a Mac, press Command and Space, type Terminal and press Return. If it says “command not found”, install Node.js from <a href="https://nodejs.org" target="_blank" rel="noopener">nodejs.org</a> (the LTS version), open a new terminal window and run the command again.</small>
+      <ol class="how">
+        <li>Click <b>Copy</b>.</li>
+        <li>Open Terminal: press <kbd>⌘</kbd> <kbd>Space</kbd>, type <b>Terminal</b> and press <kbd>Return</kbd>.</li>
+        <li>Paste with <kbd>⌘</kbd> <kbd>V</kbd> and press <kbd>Return</kbd>.</li>
+      </ol>
+      <small>Nothing else to install first: if this Mac has no Node.js, it downloads its own copy from nodejs.org into a folder of its own (no password, no Homebrew). The first run takes about a minute.</small>
     </div>
 
-    <div class="part" id="source">
-      <h3>From source</h3>
-      <p>For people who want the code. It downloads the project from GitHub and sets up from that folder, so run it somewhere the folder can stay. It needs Node.js 22+ and git.</p>
-      <div class="cmd"><code id="sourceCmd"></code><button id="copySource">Copy</button></div>
-    </div>
+    <details class="part" id="other">
+      <summary>Other ways to set up</summary>
+      <div id="npx">
+        <p>Already have Node.js 22 or newer:</p>
+        <div class="cmd"><code id="npxCmd"></code><button id="copyNpx">Copy</button></div>
+      </div>
+      <div id="source">
+        <h3>From source</h3>
+        <p>For people who want the code. It downloads the project from GitHub and sets up from that folder, so run it somewhere the folder can stay. It needs Node.js 22+ and git.</p>
+        <div class="cmd"><code id="sourceCmd"></code><button id="copySource">Copy</button></div>
+      </div>
+    </details>
 
     <div class="part">
       <div class="status" id="status"><span class="dot"></span><span id="statusText">Waiting for the bridge… this turns green when setup is done.</span></div>
-      <small>Undo any time with <code>npx superficial-control setup --remove</code>, or <code>npm run setup -- --remove</code> if you used From source. Nothing leaves your computer: agents talk to the browser through a local socket.</small>
+      <small>No browser restart needed. To undo, run the same command with <code>-s -- --remove</code> after <code>sh</code>, or <code>npm run setup -- --remove</code> if you used From source. Nothing leaves your computer: agents talk to the browser through a local socket.</small>
     </div>
   </section>
 
   <section class="step try">
     <span class="num">Step 2</span>
-    <h2>Ask your agent</h2>
-    <p>Restart the agent so it picks up the new tools, then try: <code>Use the sc browser tools to open example.com and tell me the headline.</code></p>
+    <h2>Restart your agent and ask</h2>
+    <ul class="how" id="restart">
+      <li><b>Claude app:</b> quit it fully (Claude menu → Quit Claude, or <kbd>⌘</kbd> <kbd>Q</kbd>) and open it again. The first time it uses a browser tool, choose to always allow it.</li>
+      <li><b>Claude Code:</b> start a new session. To stop it asking before each browser step, type <code>/permissions</code>, choose Allow and add <code>mcp__sc</code>.</li>
+      <li><b>Codex, Cursor and others:</b> quit and reopen, or start a new session.</li>
+    </ul>
+    <p>Then try: <code>Use the sc browser tools to open example.com and tell me the headline.</code> Setup also leaves a short note in your agent's memory file (CLAUDE.md, AGENTS.md) to use these tools for browser tasks.</p>
     <p>The first time an agent uses a site, a small window asks you to allow it. Its tabs get their own coloured group, and you see its cursor on the page.</p>
   </section>
 
