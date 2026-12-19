@@ -364,13 +364,16 @@ The near-term list is in [ROADMAP.md](ROADMAP.md). Further out:
 | `bench/` | Harness benchmark, panel benchmark, evaluation runners |
 | `docs/brand/` | Icon, banner and brand sheet |
 | `store/` | Chrome Web Store listing, review answers, images and submission steps |
+| `scripts/store.js` | Chrome Web Store releases from the terminal (upload, submit, status), with the API |
+| `install.sh` | The curl installer: brings Node.js if needed, then runs setup |
 | `reports/`, `research_notes/` | The research this started from |
 
 ```sh
-npm test                               # 754 tests, headless
+npm test                               # 760 tests, headless
 node scripts/chrome-demo.js            # watch it in real Chrome (separate profile)
 node scripts/capability-check.js       # real-site check, against that browser
 npm run package                        # Chrome Web Store zip in dist/
+node scripts/store.js upload && node scripts/store.js submit   # send it to the store (one-time: node scripts/store.js auth)
 ```
 
 ## Brand
