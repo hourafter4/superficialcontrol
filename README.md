@@ -288,7 +288,7 @@ The goal is for cheap, fast models to drive the browser well. The same 10 everyd
 
 Everything below was measured on 2026-12-09, unless noted.
 
-- **Tests.** `npm test` runs 754 end-to-end and unit tests in throwaway headless Chromium profiles. They cover:
+- **Tests.** `npm test` runs 869 end-to-end and unit tests in throwaway headless Chromium profiles. They cover:
   - tools, refs, batching, keys and screenshots;
   - session isolation and the MCP protocol;
   - dialogs, pop-up tabs, iframes, drag-and-drop and upload;
@@ -369,7 +369,7 @@ The near-term list is in [ROADMAP.md](ROADMAP.md). Further out:
 | `reports/`, `research_notes/` | The research this started from |
 
 ```sh
-npm test                               # 760 tests, headless
+npm test                               # 869 tests, headless
 node scripts/chrome-demo.js            # watch it in real Chrome (separate profile)
 node scripts/capability-check.js       # real-site check, against that browser
 npm run package                        # Chrome Web Store zip in dist/
