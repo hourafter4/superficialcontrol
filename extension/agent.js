@@ -28,6 +28,10 @@ End every reply with <<END>>`;
 
 export const STOP = '<<END>>';
 
+// The temperature and stop parameters of a request. providers.js sends a run's own in its check before a model is saved, so that the check does not pass where a run is refused.
+// Anthropic's newer models refuse a temperature; OpenAI's refuse both.
+export const tuning = cfg => cfg.provider === 'anthropic' ? { stop_sequences: [STOP] } : cfg.preset === 'openai' ? {} : { stop: [STOP], temperature: 0 };
+
 // Turn one command line into a tool call for the executor. Returns null for blank/ignorable lines.
 export function parseLine(raw) {
   const line = raw.trim().replace(/^[-*`]+\s*/, '').replace(/`+$/, '');
@@ -58,14 +62,20 @@ const bool = s => s === 'true' ? true : s === 'false' ? false : s;
 
 // Feeds streamed text, emits complete lines.
 export function lineSplitter(onLine) {
-  let buf = '';
+  let buf = '', ended = false;
+  const line = text => {                     // the reply ends at <<END>>: a model that is sent no stop sequence may write on
+    if (ended) return;
+    const i = text.indexOf(STOP);
+    ended = i >= 0;
+    onLine(ended ? text.slice(0, i) : text);
+  };
   return {
     push(chunk) {
       buf += chunk;
       let i;
-      while ((i = buf.indexOf('\n')) >= 0) { onLine(buf.slice(0, i)); buf = buf.slice(i + 1); }
+      while ((i = buf.indexOf('\n')) >= 0) { line(buf.slice(0, i)); buf = buf.slice(i + 1); }
     },
-    end() { if (buf.trim()) onLine(buf); buf = ''; },
+    end() { if (buf.trim()) line(buf); buf = ''; },
   };
 }
 
@@ -135,12 +145,13 @@ export async function* streamText(cfg, system, messages, signal, usage = {}) {
         'anthropic-dangerous-direct-browser-access': 'true',
       },
       body: JSON.stringify({
-        model: cfg.model, max_tokens: 2048, stream: true, stop_sequences: [STOP], temperature: 0,
+        model: cfg.model, max_tokens: 8192, stream: true, ...tuning(cfg),       // newer models think first, and that counts towards max_tokens
         system: [{ type: 'text', text: system, cache_control: { type: 'ephemeral' } }], messages,
       }),
     });
     if (!res.ok) throw new Error(`${res.status} ${await res.text()}`);
     for await (const ev of sse(res)) {
+      if (ev.type === 'error') throw new Error(ev.error?.message || JSON.stringify(ev));   // a stream that began with 200 can still fail
       if (ev.type === 'content_block_delta' && ev.delta?.type === 'text_delta') yield ev.delta.text;
       if (ev.type === 'message_start') usage.input = ev.message.usage?.input_tokens;
       if (ev.type === 'message_delta') usage.output = ev.usage?.output_tokens;
@@ -155,13 +166,14 @@ export async function* streamText(cfg, system, messages, signal, usage = {}) {
       ...(cfg.preset === 'opencode-go' ? { 'x-opencode-session': cfg.session || pageSession } : {}),
     },
     body: JSON.stringify({
-      model: cfg.model, stream: true, stop: [STOP], temperature: 0,
+      model: cfg.model, stream: true, ...tuning(cfg),
       stream_options: { include_usage: true },
       messages: [{ role: 'system', content: system }, ...messages],
     }),
   });
   if (!res.ok) throw new Error(`${res.status} ${await res.text()}`);
   for await (const ev of sse(res)) {
+    if (ev.error) throw new Error(ev.error.message || JSON.stringify(ev.error));
     const t = ev.choices?.[0]?.delta?.content;
     if (t) yield t;
     if (ev.usage) { usage.input = ev.usage.prompt_tokens; usage.output = ev.usage.completion_tokens; }
@@ -195,16 +207,17 @@ export async function runAgent({ task, cfg, exec, observe, emit = () => {}, sign
     const onAbort = () => ctl.abort();
     signal?.addEventListener('abort', onAbort);
     const results = [];
-    let failed = false, answer = null, text = '', queue = Promise.resolve(), firstActionAt = null;
+    let failed = false, answer = null, text = '', queue = Promise.resolve(), firstActionAt = null, rows = 0;
     const usage = {};
 
     const handle = raw => {
       const cmd = parseLine(raw);
       if (!cmd) return;
       if (failed || answer != null) return;
-      if (cmd.error) { failed = true; results.push(`${cmd.line} -> ERROR ${cmd.error}`); emit({ type: 'result', line: cmd.line, ok: false, text: cmd.error }); ctl.abort(); return; }
+      if (cmd.error) { failed = true; results.push(`${cmd.line} -> ERROR ${cmd.error}`); emit({ type: 'result', row: rows++, line: cmd.line, ok: false, text: cmd.error }); ctl.abort(); return; }
       if (cmd.answer != null) { answer = cmd.answer; return; }
-      emit({ type: 'line', line: cmd.line });
+      const row = rows++;                    // two commands of a reply can read the same: a result names its own by number
+      emit({ type: 'line', row, line: cmd.line });
       if (cmd.read) return;
       queue = queue.then(async () => {
         if (failed || signal?.aborted) { results.push(`${cmd.line} -> skipped`); return; }   // after Stop only the call already in flight finishes
@@ -212,11 +225,11 @@ export async function runAgent({ task, cfg, exec, observe, emit = () => {}, sign
         try {
           const r = await exec(cmd.tool, cmd.args);
           results.push(`${cmd.line} -> ${r}`);
-          emit({ type: 'result', line: cmd.line, ok: true, text: r });
+          emit({ type: 'result', row, line: cmd.line, ok: true, text: r });
         } catch (e) {
           failed = true;
           results.push(`${cmd.line} -> ERROR ${e.message}`);
-          emit({ type: 'result', line: cmd.line, ok: false, text: e.message });
+          emit({ type: 'result', row, line: cmd.line, ok: false, text: e.message });
           ctl.abort();                       // stop the model writing commands we won't run
         }
       });
@@ -238,7 +251,7 @@ export async function runAgent({ task, cfg, exec, observe, emit = () => {}, sign
     if (signal?.aborted) throw new Error('stopped');
     emit({ type: 'timing', step, llmMs: streamedAt - started, firstActionMs: firstActionAt ? firstActionAt - started : null, usage });
 
-    messages.push({ role: 'assistant', content: text.replace(STOP, '').trim() || '(empty)' });
+    messages.push({ role: 'assistant', content: text.split(STOP)[0].trim() || '(empty)' });
     if (answer != null && !failed) {
       emit({ type: 'answer', text: answer, steps: step, ms: Date.now() - t0 });
       return { answer, steps: step, ms: Date.now() - t0 };

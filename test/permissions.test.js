@@ -26,7 +26,7 @@ async function answer(button) {
   const prompt = await ctx.waitForEvent('page', { predicate: p => p.url().includes('permission.html'), timeout: 10000 });
   await prompt.waitForSelector('#host:not(:empty)');
   const host = await prompt.textContent('#host');
-  await prompt.click(`#${button}`);
+  await prompt.click(`#${button}`).catch(e => { if (!/closed/i.test(e.message)) throw e; });       // (the window goes as the answer is heard)
   return host;
 }
 
@@ -126,3 +126,97 @@ for (const focused of [true, false]) {
     }
   });
 }
+
+// ---------- what an answer is good for ----------
+
+const set = o => sw.evaluate(o => chrome.storage.local.set(o), o);
+const elsewhere = () => base.replace('127.0.0.1', 'localhost');
+const prompts = () => ctx.pages().filter(p => p.url().includes('permission.html'));
+// A call that must ask: the question, answered "don't allow", and what the call then says. A call that does not ask ends by itself.
+async function asked(call) {
+  const next = ctx.waitForEvent('page', { predicate: p => p.url().includes('permission.html'), timeout: 10000 });
+  const done = call.then(() => null, e => e);
+  const win = await Promise.race([next, done.then(() => null)]);
+  if (!win) return null;
+  await win.waitForSelector('#host:not(:empty)');
+  await win.click('#deny').catch(e => { if (!/closed/i.test(e.message)) throw e; });
+  return done;
+}
+
+test('a site taken off the "always" list is asked about again, also by the agent that allowed it, and by one that had allowed it for its session', async () => {
+  const other = elsewhere(), host = new URL(other).host;
+  await set({ permMode: 'ask', sites: {} });
+  const D = new BrowserClient('Gemini CLI'), E = new BrowserClient('OpenCode');
+  try {
+    await Promise.all([answer('session'), E.call('navigate', { url: `${other}/form.html` })]);
+    await Promise.all([answer('always'), D.call('navigate', { url: `${other}/form.html` })]);
+    assert.match(text(await D.call('read_page', {})), /Sign up/);
+    await set({ sites: {} });                                                                    // the user takes it off the list in the side panel
+    for (const [client, name] of [[D, 'Gemini CLI'], [E, 'OpenCode']]) {
+      const err = await asked(client.call('read_page', {}));
+      assert.ok(err, `${name} is asked again`);
+      assert.match(err.message, new RegExp(`did not allow ${name} on localhost`));
+    }
+  } finally { D.close(); E.close(); }
+});
+
+// ---------- the side panel's port ----------
+
+// A page of the extension that talks to the worker as the side panel does: one call, over a port named "panel" that stays open until the page is closed.
+async function panel(tabId, tool = 'get_page_text') {
+  const page = await ctx.newPage();
+  await page.goto(`chrome-extension://${EXT_ID}/welcome.html`);
+  const reply = page.evaluate(([tabId, tool]) => new Promise(res => {
+    const port = window.panel = chrome.runtime.connect({ name: 'panel' });
+    port.onMessage.addListener(m => res(m.result ?? m.error));
+    port.postMessage({ id: 1, tool, args: {}, tabId, label: 'Test model' });
+  }), [tabId, tool]);
+  return { page, reply };
+}
+// The tab the user is on, at a page of a site.
+async function userTab(url) {
+  const page = await ctx.newPage();
+  await page.goto(url);
+  return { page, id: await sw.evaluate(async u => (await chrome.tabs.query({ url: u }))[0].id, url) };
+}
+
+test('the panel port is for the extension\'s own pages: a content script (which has the extension\'s id) is turned away', async () => {
+  await set({ permMode: 'act' });
+  const user = await userTab(`${base}/form.html?port`);
+  try {
+    const [{ result }] = await sw.evaluate(id => chrome.scripting.executeScript({ target: { tabId: id }, func: () => new Promise(res => {
+      const port = chrome.runtime.connect({ name: 'panel' });
+      port.onMessage.addListener(m => res(m.result ?? m.error));
+      port.onDisconnect.addListener(() => res('refused'));
+      port.postMessage({ id: 1, label: 'A page', tool: 'tabs_context' });
+      setTimeout(() => res('no answer'), 5000);
+    }) }), user.id);
+    assert.equal(result, 'refused');
+  } finally { await user.page.close(); }
+});
+
+test('"allow for this session" for the built-in agent ends when the last side panel is closed', async () => {
+  await set({ permMode: 'ask', sites: {} });
+  const user = await userTab(`${elsewhere()}/form.html?session`);
+  try {
+    const one = await panel(user.id);
+    await answer('session');
+    assert.match(await one.reply, /Sign up/);
+    const two = await panel(user.id);
+    assert.match(await two.reply, /Sign up/, 'no question while the grant lasts');
+    await one.page.close();                                   // one of two panels
+    const three = await panel(user.id);
+    assert.match(await three.reply, /Sign up/, 'nor while one of them is open');
+    await two.page.close();
+    await three.page.close();                                 // the last of them
+    await new Promise(r => setTimeout(r, 300));
+    const four = await panel(user.id);
+    const next = ctx.waitForEvent('page', { predicate: p => p.url().includes('permission.html'), timeout: 10000 });
+    const win = await Promise.race([next, four.reply.then(() => null)]);
+    assert.ok(win, 'asked again');
+    await win.waitForSelector('#host:not(:empty)');
+    await win.click('#deny').catch(e => { if (!/closed/i.test(e.message)) throw e; });
+    assert.match(await four.reply, /did not allow Test model on localhost/);
+    await four.page.close();
+  } finally { for (const p of prompts()) await p.close().catch(() => {}); await user.page.close(); }
+});

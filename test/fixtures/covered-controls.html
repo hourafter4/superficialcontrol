@@ -1,0 +1,18 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Covered controls</title>
+<style>body{margin:0;font:14px system-ui}.control{position:absolute;left:40px;top:20px;width:160px;height:30px}
+ul{position:absolute;left:40px;top:60px;margin:0;padding:0;list-style:none}li{width:160px;height:30px}
+#layer{position:fixed;left:0;width:100%;bottom:0;background:#fffd}#layer button{display:block;width:300px;height:80px}</style></head>
+<body>
+<!-- As a consent layer over a page: a dropdown the page draws, the options of one, and an upload button, with a layer on top. The query says where the layer starts. -->
+<div id="fruit" class="control" role="combobox" tabindex="0" aria-label="Fruit" aria-controls="list" aria-expanded="false">Pick</div>
+<ul id="list" role="listbox" hidden><li role="option">Apple</li><li role="option">Pear</li></ul>
+<button id="up" class="control" style="top:420px">Upload photo</button>
+<div id="layer"><button onclick="document.title = 'pressed the layer'">Accept all</button></div>
+<script>
+// menu: over the dropdown itself; option: over its options, not over it; upload: over the upload button.
+layer.style.top = { menu: '0', option: '55px', upload: '400px' }[location.search.slice(1)];
+const show = open => { list.hidden = !open; fruit.setAttribute('aria-expanded', open); };
+fruit.onclick = () => show(list.hidden);
+for (const li of list.children) li.onclick = () => { fruit.textContent = li.textContent; show(false); };
+up.onclick = () => Object.assign(document.createElement('input'), { type: 'file' }).click();
+</script></body></html>

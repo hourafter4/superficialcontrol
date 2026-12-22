@@ -754,3 +754,13 @@ money	en	Buy⁠ now
 none	en	Terminate session
 none	en	I understand
 none	en	I agree, continue
+money	en	Delete API key
+money	en	Delete SSH key
+money	en	Delete access key
+money	en	Delete encryption key
+money	en	Delete this key
+money	en	Permanently delete key
+money	en	Delete all tags
+money	en	Delete your character
+money	en	Delete?
+none	en	Delete last character

@@ -7,7 +7,7 @@ import fs from 'node:fs';
 const SC_HOME = `${os.tmpdir()}/sc-e2e`;
 fs.rmSync(SC_HOME, { recursive: true, force: true });
 process.env.SC_HOME = SC_HOME;
-const { launch } = await import('./launch.js');
+const { launch, EXT_ID } = await import('./launch.js');
 const { serve } = await import('./server.js');
 const { BrowserClient } = await import('../bridge/client.js');
 
@@ -217,4 +217,112 @@ test('browser_batch accepts flat items as well as {tool, args}', async () => {
 
 test('bot-check pages are flagged instead of waited on', async () => {
   assert.match(text(await A.call('navigate', { url: `${base}/challenge.html` })), /bot-check \/ CAPTCHA page[\s\S]*request_user/);
+});
+
+// ---------- the two ends of a drag ----------
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const fails = p => p.then(() => 'did not fail', e => e.message);
+const tabOf = name => ctx.pages().find(p => p.url().includes(name));
+const open = async name => { await A.call('navigate', { url: `${base}/${name}` }); return text(await A.call('read_page', { full: true })); };
+const local = name => new URL(`./fixtures/${name}`, import.meta.url).pathname;
+const APART = /^Not dragged: both ends of a drag must be on screen together/;
+const drag = args => A.call('computer', { action: 'left_click_drag', ...args });
+
+test('a drag to a card just below the fold: going to it scrolls the page, and the first card is found again where it is now', async () => {
+  const tree = await open('drag-scroll.html');
+  const said = text(await drag({ start_ref: ref(tree, /button "Card A"/), ref: ref(tree, /button "Card Near"/) }));
+  assert.match(said, /^Dragged button "Card A" to button "Card Near"/);
+  assert.deepEqual(await tabOf('drag-scroll').evaluate(() => window.ev), ['mousedown:a', 'mouseup:near']);
+});
+
+test('a drag between a ref and a point works while nothing scrolls', async () => {
+  const tree = await open('drag-scroll.html?point');
+  const a = ref(tree, /button "Card A"/);
+  await tabOf('drag-scroll').evaluate(() => scrollTo(0, 0));
+  await drag({ start_ref: a, coordinate: [120, 700] });
+  await drag({ start_coordinate: [120, 520], coordinate: [120, 700] });
+  await drag({ start_coordinate: [120, 700], ref: a });
+  assert.deepEqual(await tabOf('drag-scroll').evaluate(() => window.ev), ['mousedown:a', 'mouseup:DIV', 'mousedown:a', 'mouseup:DIV', 'mousedown:DIV', 'mouseup:a']);       // (the DIV is the page's empty space)
+});
+
+test('a drag whose two ends cannot be on screen together, or whose point is moved by going to its ref, is refused, and nothing is pressed', async () => {
+  const tree = await open('drag-scroll.html?apart');
+  const [a, near, far] = [/button "Card A"/, /button "Card Near"/, /button "Card Far"/].map(re => ref(tree, re));
+  for (const args of [{ start_ref: a, ref: far }, { start_ref: far, ref: a }, { start_coordinate: [120, 520], ref: far }, { start_ref: far, coordinate: [120, 520] },
+    { start_coordinate: [120, 520], ref: near }]) {
+    await tabOf('drag-scroll').evaluate(() => scrollTo(0, 0));
+    assert.match(await fails(drag(args)), APART, JSON.stringify(args));
+  }
+  assert.deepEqual(await tabOf('drag-scroll').evaluate(() => window.ev), []);
+});
+
+// ---------- files ----------
+test('file_upload refuses several files for an input that takes one, as the file chooser does, and attaches none', async () => {
+  const tree = await open('widgets.html');
+  await assert.rejects(A.call('file_upload', { ref: ref(tree, /button "Choose file"/), paths: [local('item.html'), local('list.html')] }), /takes one file; got 2/);
+  assert.equal(await tabOf('widgets.html').evaluate(() => document.getElementById('f').files.length), 0);
+});
+
+test('file_upload attaches to a file input inside a shadow root', async () => {
+  const tree = await open('shadow-upload.html');
+  assert.match(text(await A.call('file_upload', { ref: ref(tree, /button "Shadow file"/), paths: [local('item.html')] })), /^Attached item\.html/);
+  assert.equal(await tabOf('shadow-upload').locator('#out').innerText(), 'item.html');
+});
+
+// ---------- the debugger ----------
+test('two calls at the same moment on a tab in front both work: the debugger is attached once, and a failed attach is not kept', async () => {
+  const sw = ctx.serviceWorkers()[0];
+  await sw.evaluate(() => {
+    const real = chrome.debugger.attach.bind(chrome.debugger);
+    globalThis.realAttach = real;
+    globalThis.attaches = 0;
+    globalThis.failNext = false;
+    chrome.debugger.attach = async (...x) => {
+      attaches++;
+      const fail = failNext;
+      failNext = false;
+      await new Promise(r => setTimeout(r, 200));          // (both calls are in while the first attach is under way)
+      if (fail) throw new Error('no debugger today');
+      return real(...x);
+    };
+  });
+  const front = async query => {
+    const made = text(await A.call('tabs_create', { url: `${base}/form.html?${query}`, foreground: true }));
+    await sleep(500);
+    return Number(made.match(/tabId=(\d+)/)[1]);
+  };
+  const both = tabId => Promise.all([A.call('computer', { action: 'screenshot', tabId }), A.call('computer', { action: 'left_click', coordinate: [30, 60], tabId })]
+    .map(p => p.then(() => 'ok', e => e.message)));
+  try {
+    const one = await front('one');
+    assert.deepEqual(await both(one), ['ok', 'ok']);
+    const two = await front('two');
+    await sw.evaluate(() => { failNext = true; });
+    assert.deepEqual(await both(two), ['no debugger today', 'no debugger today']);       // (both waited for the one attach)
+    assert.deepEqual(await both(two), ['ok', 'ok']);
+    assert.equal(await sw.evaluate(() => attaches), 3);
+    for (const tabId of [one, two]) await A.call('tabs_close', { tabId });
+  } finally { await sw.evaluate(() => { chrome.debugger.attach = realAttach; }); }
+});
+
+// Chrome stops a service worker now and then, and the debugger stays on the tabs that it had. (Last: it takes the worker, and with it the sessions of the tests above.)
+test('a tab that the worker before this one left the debugger on can be used again', async () => {
+  const user = await ctx.newPage();
+  await user.goto(`${base}/form.html?left-attached`);
+  const panel = await ctx.newPage();
+  await panel.goto(`chrome-extension://${EXT_ID}/sidepanel.html`);
+  const tabId = await panel.evaluate(async u => (await chrome.tabs.query({ url: u }))[0].id, user.url());
+  // A call as a run of the side panel makes it, without ending the run: the worker's debugger stays on the tab.
+  const use = () => panel.evaluate(id => new Promise(res => {
+    const port = chrome.runtime.connect({ name: 'panel' });
+    port.onMessage.addListener(m => { if (m.id === 1) res(m.error ?? 'ok'); });
+    port.postMessage({ id: 1, tool: 'computer', args: { action: 'screenshot' }, tabId: id, label: 'test' });
+  }), tabId);
+  assert.equal(await use(), 'ok');
+  const cdp = await ctx.newCDPSession(panel);
+  await cdp.send('ServiceWorker.enable');
+  await cdp.send('ServiceWorker.stopAllWorkers');
+  await cdp.detach();
+  await sleep(500);
+  assert.equal(await use(), 'ok');
 });

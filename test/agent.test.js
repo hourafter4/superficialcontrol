@@ -1,7 +1,7 @@
 // Unit tests for the command language and the streaming agent loop (no browser).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseLine, lineSplitter, runAgent, observePage, describe, refNames } from '../extension/agent.js';
+import { parseLine, lineSplitter, runAgent, streamText, observePage, describe, refNames } from '../extension/agent.js';
 
 test('parses each command', () => {
   assert.deepEqual(parseLine('N example.com').args, { url: 'example.com' });
@@ -187,3 +187,63 @@ test('a page that waits on a dialog is observed as the dialog, with nothing read
   assert.equal(await observePage(async tool => { asked.push(tool); return line; }), line);
   assert.deepEqual(asked, ['read_page']);
 });
+
+// ---------- the request and the stream (fetch is stubbed: nothing leaves this process) ----------
+const sse = events => new Response(events.map(e => `data: ${JSON.stringify(e)}\n\n`).join(''), { status: 200, headers: { 'content-type': 'text/event-stream' } });
+const stubModel = (t, events) => {
+  const sent = [];
+  t.mock.method(globalThis, 'fetch', async (url, init) => { sent.push(JSON.parse(init.body)); return sse(events); });
+  return sent;
+};
+const CLAUDE = { provider: 'anthropic', baseUrl: 'http://model.invalid', apiKey: 'k', model: 'claude-sonnet-5-5', preset: 'claude' };
+const COMPAT = { provider: 'openai', baseUrl: 'http://model.invalid/v1', apiKey: 'k', model: 'm', preset: 'other' };
+const request = async (t, cfg) => {
+  const sent = stubModel(t, []);
+  for await (const _ of streamText(cfg, 'sys', [{ role: 'user', content: 'hi' }], undefined, {})) { /* no text */ }
+  return sent[0];
+};
+
+test('Claude is sent no temperature (newer models refuse one) and has room to think before it writes', async t => {
+  const body = await request(t, CLAUDE);
+  assert.equal('temperature' in body, false);
+  assert.equal(body.max_tokens, 8192);
+  assert.deepEqual(body.stop_sequences, ['<<END>>']);
+});
+
+test('OpenAI is sent neither stop nor temperature, which its newer models refuse; every other address is sent both', async t => {
+  const openai = await request(t, { ...COMPAT, baseUrl: 'https://api.openai.com/v1', preset: 'openai' });
+  assert.deepEqual([('stop' in openai), ('temperature' in openai)], [false, false]);
+  const other = await request(t, COMPAT);
+  assert.deepEqual([other.stop, other.temperature], [['<<END>>'], 0]);
+});
+
+test('with no stop sequence the reply holds <<END>>: nothing from there on is run, and the marker is in nothing that is shown', async () => {
+  const ran = [], shown = [];
+  let second;
+  const res = await runAgent({
+    task: 't', cfg: {},
+    stream: async function* (cfg, sys, messages) {
+      if (messages.length === 1) { yield 'T ref_2 hi<<END>>\nC ref_3\nA not this\n'; return; }
+      second = messages.at(-2).content;
+      yield 'A done <<E'; yield 'ND>> and more\nC ref_4\n';
+    },
+    exec: async (tool, args) => { ran.push(args); return 'ok'; },
+    observe: async () => 'page',
+    emit: e => shown.push(e),
+  });
+  assert.deepEqual(ran, [{ action: 'type', ref: 'ref_2', text: 'hi', clear: true }]);
+  assert.equal(res.answer, 'done');
+  assert.equal(second, 'T ref_2 hi', 'what was not run is not left in the history as if it had been');
+  assert.doesNotMatch(JSON.stringify(shown), /<<|not this|ref_4/);
+});
+
+for (const [format, cfg, event] of [
+  ['Anthropic', CLAUDE, { type: 'error', error: { type: 'overloaded_error', message: 'Overloaded' } }],
+  ['OpenAI-compatible', COMPAT, { error: { message: 'Overloaded' } }],
+]) {
+  test(`${format}: an error inside a stream that began with 200 fails the run with the server's words, after one call`, async t => {
+    const sent = stubModel(t, [event]);
+    await assert.rejects(runAgent({ task: 't', cfg, exec: async () => 'ok', observe: async () => 'page', maxSteps: 3 }), { message: 'Overloaded' });
+    assert.equal(sent.length, 1);
+  });
+}

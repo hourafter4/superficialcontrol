@@ -182,6 +182,19 @@ test('text typed into a box that offers a list is a note on its own and a failur
   assert.match(out, /^1\. form_input: FAILED combobox "City": the text is typed, but no option is picked: click an option of its list\nStopped; 1 later action\(s\) not run\./);
 });
 
+test('a screenshot in a batch gives no image, and its line says that one takes a call of its own', async () => {
+  await load();
+  const out = await A.call('browser_batch', { actions: [{ tool: 'screenshot' }, { tool: 'computer', args: { action: 'screenshot' }, expect: { url: 'expect.html' } }] });
+  assert.ok(out.every(x => x.type === 'text'), 'a batch is text');
+  const [first, second] = [/^1\. computer screenshot.*$/m, /^2\. computer screenshot.*$/m].map(re => re.exec(text(out))?.[0] ?? '');
+  for (const line of [first, second]) assert.match(line, /Screenshot \d+x\d+ .*No image: a batch gives none, so call screenshot on its own\.$/);
+  const unmet = text(await A.call('browser_batch', { actions: [{ tool: 'screenshot', expect: { text: 'not on this page' } }] }));
+  assert.match(unmet, /^1\. computer screenshot: Screenshot .*No image: a batch gives none, so call screenshot on its own\.\n {3}Expect failed/);
+  const alone = await A.call('computer', { action: 'screenshot' });                  // on its own it has the image, and says nothing of one
+  assert.ok(alone.some(x => x.type === 'image'));
+  assert.doesNotMatch(text(alone), /No image/);
+});
+
 test('fields given one {ref, value} is one field', async () => {
   const at = await load();
   const r = text(await A.call('form_input', { fields: { ref: at(/textbox "Loan amount"/), value: '5000' } }));

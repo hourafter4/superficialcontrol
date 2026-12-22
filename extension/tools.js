@@ -106,6 +106,7 @@ export class DialogOpen extends Error { constructor(dialog) { super('the page op
 // Tabs whose last listing was asked for and never delivered, because the page opened a dialog meanwhile: the page counts it as shown when it
 // goes on, so the next one is a whole listing.
 const unseen = new Set();
+export const undelivered = tabId => unseen.add(tabId);       // (and when the service worker gives nothing of what a call read: see vetted there)
 // A wait on the page ends when the page opens a confirm or a prompt: it is blocked on it, and nothing will come until it is answered.
 export function orDialog(tabId, p) {
   let off;
@@ -168,9 +169,22 @@ chrome.debugger.onEvent.addListener((src, method, params) => {
   }
 });
 
+// Calls that start on a tab at the same moment wait for the one attach: a second of their own would fail ("Another debugger is already attached"). A failed one is not kept.
+const attaching = new Map();  // tabId -> the attach that is under way
 async function attach(tabId) {
   if (attached.has(tabId)) return attached.get(tabId);
-  await chrome.debugger.attach({ tabId }, '1.3');
+  let p = attaching.get(tabId);
+  if (!p) attaching.set(tabId, p = attachNow(tabId).finally(() => attaching.delete(tabId)));
+  return p;
+}
+async function attachNow(tabId) {
+  // A worker before this one (Chrome stops one now and then) may have left the debugger on the tab, and this one knows nothing of it: let go of it and take it again. If that
+  // fails too, it is DevTools or another extension that holds the tab, and the error stands.
+  await chrome.debugger.attach({ tabId }, '1.3').catch(async e => {
+    if (!/Another debugger is already attached/.test(e.message)) throw e;
+    await chrome.debugger.detach({ tabId }).catch(() => {});
+    await chrome.debugger.attach({ tabId }, '1.3');
+  });
   await cdp(tabId, 'Page.enable');
   const { frameTree } = await cdp(tabId, 'Page.getFrameTree');
   const st = { mainFrame: frameTree.frame.id, loading: false, waiters: [], at: Date.now(), pending: new Map(), net: null, mark: 0, netOff: 0 };       // (at: the debugging bar comes with the debugger, see screenshot(); pending: see "requests in flight")
@@ -399,8 +413,15 @@ async function point(tabId, [x, y], look = true, seen = false) {
     const ask = (seen ? call(tabId, 'hitSeen', args).catch(e => /not a function/.test(e.message) ? plain() : Promise.reject(e)) : plain()).catch(() => undefined);       // (an older page script has no hitSeen)
     const got = await withTimeout(ask, 700);      // undefined: no answer yet, and it may still give a number out
     if (got !== undefined) { listed(tabId, got.on || '', range); on = got.on; saw = got.seen; }
+    if (seen && got?.on === null) await inWindow(tabId, x, y);       // (nothing is at a point outside the window: a press there would reach nothing)
   }
   return { x, y, desc: `(${x}, ${y})${on ? ` on ${on}` : ''}`, ...(saw !== undefined ? { seen: saw, seenAt: Date.now() } : {}) };
+}
+
+// Refuse a press at a point outside the window. A point is counted in the CSS pixels of what the window shows, as a screenshot's are.
+async function inWindow(tabId, x, y) {
+  const { clientWidth: w, clientHeight: h } = (await inPage(tabId, 'Page.getLayoutMetrics', {})).cssLayoutViewport;
+  if (x < 0 || y < 0 || x >= w || y >= h) throw new Error(`(${x}, ${y}) is outside the page's window, which is ${Math.round(w)}x${Math.round(h)}: take a point that a screenshot shows.`);
 }
 
 // A control that something else is on top of, at every point of it (the page says so: loc.covered, from content.js): a click would land on that, not on the control, so none is made.
@@ -413,6 +434,32 @@ async function target(tabId, args, look = true, want = false, s) {
   if (args.ref) { const loc = await where(tabId, s, args.ref, want); if (loc.seen !== undefined) loc.seenAt = Date.now(); return loc; }
   if (args.coordinate) return point(tabId, args.coordinate, look, want);
   throw new Error('need ref or coordinate');       // (usage() says so first, with the action's name)
+}
+
+// Is what was at an end's point when it was read still there? Reading the other end of a drag scrolls to it, and then the point may be on something else.
+async function still(tabId, end) {
+  if (end.seen === undefined || end.seen?.error) return true;       // (nothing was said of what is there)
+  let at = [end.x, end.y];
+  const fid = frameOf(end.frameRef);
+  if (fid) { const box = await call(tabId, 'frameBox', [framesOf.get(tabId).get(fid).iframe]); at = [end.x - box.x, end.y - box.y]; }
+  return (await call(tabId, 'aim', [null, at], fid))?.id === end.seen?.id;
+}
+// The two ends of a drag, both where they are on screen now. A ref is scrolled to as it is read, which may take the other end off its place: what was read first is looked at again,
+// and if something else is at its point, both are read again. A coordinate is a place in the window as the agent saw it: it is read first, and the page must not scroll after it
+// (a map or a canvas stays under it all the same).
+async function dragEnds(tabId, a, s) {
+  const from = a.start_ref ? { ref: a.start_ref } : { coordinate: a.start_coordinate }, to = a.ref ? { ref: a.ref } : { coordinate: a.coordinate };
+  const swap = from.ref && !to.ref, [first, second] = swap ? [to, from] : [from, to];
+  const read = end => target(tabId, end, true, true, s);
+  const scroll = async () => !first.ref && second.ref ? JSON.stringify((await inPage(tabId, 'Page.getLayoutMetrics', {})).cssVisualViewport, ['pageX', 'pageY']) : '';
+  let one = await read(first);
+  const was = await scroll();
+  let two = await read(second);
+  if (second.ref && (!await still(tabId, one) || was !== await scroll())) {
+    if (first.ref) { one = await read(first); two = await read(second); }
+    if (!first.ref || !await still(tabId, one)) throw new Error('Not dragged: both ends of a drag must be on screen together, and going to one of them scrolled the page. Scroll so that both show, take a screenshot, and drag again.');
+  }
+  return swap ? [two, one] : [one, two];
 }
 
 // ---------- frames of other sites ----------
@@ -446,7 +493,11 @@ async function frameFor(tabId, s, iframe) {
     have = [pick[0].frameId, { iframe, href: pick[0].result.href }];
     mine.set(...have);
   }
-  await s.allow?.(have[1].href);                                      // (the user's answer, as for a page: a refusal ends the read of this frame)
+  // (The user's answer, as for a page: a refusal ends the read of this frame. It takes their time, and the frame has it too: after a question its address is read again.)
+  for (let i = 0; await s.allow?.(have[1].href); i++) {
+    if (i === 3) throw new Error('its address kept changing while the user was deciding');
+    have[1].href = await hrefOf(tabId, have[0]);
+  }
   return { id: have[0], ...have[1] };
 }
 
@@ -517,8 +568,12 @@ async function where(tabId, s, ref, look) {
   if (!fid) return call(tabId, 'locate', [ref, look]);
   const f = framesOf.get(tabId)?.get(fid);
   if (!f) throw new Error(`${ref.replace(/^\W*|\W*$/g, '')} is stale or not found. Re-read the page.`);
-  f.href = await hrefOf(tabId, fid).catch(() => { throw new Error(`${ref.replace(/^\W*|\W*$/g, '')} is stale or not found: its frame is gone. Re-read the page.`); });
-  await s?.allow?.(f.href);
+  const address = () => hrefOf(tabId, fid).catch(() => { throw new Error(`${ref.replace(/^\W*|\W*$/g, '')} is stale or not found: its frame is gone. Re-read the page.`); });
+  f.href = await address();
+  for (let i = 0; await s?.allow?.(f.href); i++) {                    // (as in frameFor)
+    if (i === 3) throw new Error(`${ref.replace(/^\W*|\W*$/g, '')} is stale or not found: its frame kept moving. Re-read the page.`);
+    f.href = await address();
+  }
   const loc = await inTop(tabId, ref, await call(tabId, 'locate', [ref, look]));
   loc.frameRef = ref;                                  // (the check before a click looks at this ref again, after the user's answer, as it first did)
   return loc;
@@ -536,11 +591,24 @@ async function inTop(tabId, ref, loc) {
   if (loc.seen && !loc.seen.error) loc.seen = { ...loc.seen, frame: box.frame };
   return loc;
 }
-// What an input reaches, as the page script says (aim in content.js): for a control of a frame of another site, with the frame's own page added.
+// What an input reaches, as the page script says (aim in content.js): for a control of a frame of another site, with the frame's own page added. ref: a ref, or { frame, at }: the point,
+// in a frame of another site, of what has no ref (an option of a list there).
 export async function aimIn(tabId, ref, at, withNear) {
-  const v = await call(tabId, 'aim', [ref ?? null, at ?? null, !!withNear]);
-  const f = frameOf(ref) && framesOf.get(tabId)?.get(frameOf(ref));
+  const own = typeof ref === 'object' ? ref : null, fid = own ? own.frame : frameOf(ref);
+  const v = await call(tabId, 'aim', [own ? null : ref ?? null, own ? own.at : at ?? null, !!withNear], fid);
+  // A key goes to what has the focus: when the page says that is a frame of another site that is read, the frame says what it is.
+  const keys = !ref && !at && v?.frame ? await focusedFrame(tabId, v.id) : 0;
+  if (keys) {
+    const inner = await call(tabId, 'aim', [null, null, !!withNear], keys);
+    return inner ? { ...inner, frame: v.frame } : v;
+  }
+  const f = fid && framesOf.get(tabId)?.get(fid);
   return f?.frame && v && !v.error ? { ...v, frame: f.frame } : v;
+}
+// The number of the frame of another site that is read whose iframe is the element the page calls `id`, or 0. (What the page calls an iframe is asked once, and kept with its frame.)
+async function focusedFrame(tabId, id) {
+  for (const [fid, f] of framesOf.get(tabId) ?? []) if ((f.id ??= (await call(tabId, 'aim', [f.iframe]).catch(() => null))?.id) === id) return fid;
+  return 0;
 }
 
 // A read or a lookup by coordinates gives out refs. Each takes a range of numbers of its own before it asks the page, so that two of them
@@ -595,7 +663,10 @@ export async function foreign(s, tabId, a, linked) {
     }
     const owner = [...sp.listed].find(([t, set]) => t !== tabId && set.has(n))?.[0];
     if (owner == null) continue;
-    const name = async t => { const x = await chrome.tabs.get(t).catch(() => null); return `${t}${x ? ` (${JSON.stringify(clipTitle(x.title))}${linked?.has(t) ? ', a link opened it' : ''})` : ''}`; };
+    const name = async t => {
+      const x = await chrome.tabs.get(t).catch(() => null), due = x && await s.due?.(x.url || x.pendingUrl);       // (a page that the user has not allowed is not quoted)
+      return `${t}${x ? ` (${due ? `not allowed by the user yet — ${due.host}` : JSON.stringify(clipTitle(x.title))}${linked?.has(t) ? ', a link opened it' : ''})` : ''}`;
+    };
     throw new Error(`ref_${n} is from tab ${await name(owner)}, not this call's tab ${await name(tabId)}. Pass tabId: ${owner} to use it there, or read_page to list this tab's refs.`);
   }
 }
@@ -640,21 +711,26 @@ const KEY_NAMES = {
   pgup: 'PageUp', pgdn: 'PageDown', pgdown: 'PageDown', spacebar: 'Space',
 };
 const EDIT_COMMANDS = { a: 'selectAll', c: 'copy', v: 'paste', x: 'cut', z: 'undo' };
-const MOD = { alt: 1, ctrl: 2, control: 2, meta: 4, cmd: 4, shift: 8 };
+// The modifiers, and the other names models use for them ("controlormeta" is the Mac's command key, elsewhere ctrl). The gate in sw.js reads them too: see isTyped there.
+const MOD = { alt: 1, option: 1, ctrl: 2, control: 2, meta: 4, cmd: 4, command: 4, super: 4, win: 4, controlormeta: /Mac/.test(navigator.platform) ? 4 : 2, shift: 8 };
 
 async function pressKey(tabId, combo) {
   const parts = combo.split('+');
   let key = parts.pop();
   let modifiers = 0;
-  for (const m of parts) modifiers |= MOD[m.toLowerCase()] || 0;
+  for (const m of parts) {
+    if (!Object.hasOwn(MOD, m.toLowerCase())) throw new Error(`unknown modifier ${JSON.stringify(m)} in ${JSON.stringify(combo)}: use ctrl, shift, alt or cmd`);
+    modifiers |= MOD[m.toLowerCase()];
+  }
   if (key.length > 1) key = KEY_NAMES[key.toLowerCase()] ?? key;
   const named = KEYS[key];
   const single = key.length === 1;
-  if (!named && !single) throw new Error(`unknown key "${key}"`);
+  if (!named && !single) throw new Error(`unknown key ${JSON.stringify(key)}`);       // (quoted whole: the action log leaves quoted words out)
   const keyCode = named ? named[0] : key.toUpperCase().charCodeAt(0);
   const text = named ? named[1] : (modifiers & 6 ? undefined : key);
   const code = named ? (key === 'Space' ? 'Space' : key) : /[a-z]/i.test(key) ? 'Key' + key.toUpperCase() : /\d/.test(key) ? 'Digit' + key : undefined;
-  const commands = (modifiers & 6) && single && EDIT_COMMANDS[key.toLowerCase()] ? [EDIT_COMMANDS[key.toLowerCase()]] : undefined;
+  const edit = modifiers & 8 && key.toLowerCase() === 'z' ? 'redo' : EDIT_COMMANDS[key.toLowerCase()];
+  const commands = (modifiers & 6) && single && edit ? [edit] : undefined;
   const base = { modifiers, windowsVirtualKeyCode: keyCode, key: key === 'Space' ? ' ' : key, code };
   await cdp(tabId, 'Input.dispatchKeyEvent', { ...base, type: text ? 'keyDown' : 'rawKeyDown', text, commands });
   await cdp(tabId, 'Input.dispatchKeyEvent', { ...base, type: 'keyUp' });
@@ -667,7 +743,7 @@ function keysSay(keys) {
   let chars = 0;
   for (const k of keys.split(/\s+/).filter(Boolean)) {
     const parts = k.split('+'), last = parts.pop();
-    const mods = parts.every(m => Object.hasOwn(MOD, m.toLowerCase())), shortcut = parts.some(m => /^(ctrl|control|cmd|meta)$/i.test(m));
+    const mods = parts.every(m => Object.hasOwn(MOD, m.toLowerCase())), shortcut = parts.some(m => /^(ctrl|control|cmd|meta|command|controlormeta|super|win)$/i.test(m));
     if (mods && (Object.hasOwn(KEY_NAMES, last.toLowerCase()) || (shortcut && [...last].length === 1))) named.push(k);       // (ctrl+a is a shortcut, not a letter)
     else chars += mods && [...last].length === 1 ? 1 : [...k].length;                                                         // (a letter, with shift or alt or without; else whatever was written)
   }
@@ -984,15 +1060,27 @@ export function verdict(got) {
 // page leaves it up (a list of checkboxes stays open after a tick, over what is below it). It is only picked if the page took it: nothing changed is an error, so that a batch
 // stops and the agent does not go on as if it were set. What the page says is given in part (a long option, a long value): the reply is not the page.
 const shortly = (t, n = 80) => t.length > n ? t.slice(0, n - 1) + '…' : t;
-async function pick(tabId, a, loc, s) {
+async function pick(tabId, a, loc, s, rec) {
   const want = String(a.value), q = JSON.stringify(shortly(want));
   if (!want.trim()) throw new Error(`${loc.desc} is a dropdown: form_input needs the text of the option to choose, and the value is empty`);
-  const look = async () => { const c = await call(tabId, 'choices', [a.ref, want, Date.now() - (drove.get(tabId) || 0)]); if (c.hit && frameOf(a.ref)) await inTop(tabId, a.ref, c.hit); return c; };
+  const look = async () => {
+    const c = await call(tabId, 'choices', [a.ref, want, Date.now() - (drove.get(tabId) || 0)]);
+    if (c.hit && frameOf(a.ref)) {
+      c.hit.frameRef = { frame: frameOf(a.ref), at: [c.hit.x, c.hit.y] };       // (the check before its click looks at its own point, in the frame that has it)
+      await inTop(tabId, a.ref, c.hit);
+    }
+    return c;
+  };
   const url = async () => (await chrome.tabs.get(tabId)).url, urlBefore = await url();
   let c = await look();
   const was = c.value, opened = !c.open;
   if (c.says && opened) return `already shows ${JSON.stringify(shortly(c.value))}`;                // set, not toggled
-  if (opened) { await click(tabId, loc, s); await settle(tabId); c = await look(); }
+  if (opened) {
+    if (loc.covered) throw covered(coveredSays(loc, 'set'), loc, rec);       // (a click would press what covers it)
+    await click(tabId, loc, s);
+    await settle(tabId);
+    c = await look();
+  }
   let up = c.open, said, failed;                                                     // up: the list is there now (not once the page has gone on to another page)
   try {
     if (!c.hit) {
@@ -1003,6 +1091,7 @@ async function pick(tabId, a, loc, s) {
     const text = JSON.stringify(shortly(c.hit.text));
     if (c.hit.selected === true) said = `already ${text} (selected)`;                      // a checkbox clicked again would be cleared
     else {
+      if (c.hit.covered) throw covered(coveredSays(c.hit, 'set'), c.hit, rec);
       await click(tabId, c.hit, s);
       await settle(tabId);
       const now = await look().catch(e => { if (/stale or not found|did not respond/.test(e.message)) return null; throw e; });
@@ -1026,12 +1115,21 @@ async function pick(tabId, a, loc, s) {
 async function shut(tabId, a, look, s) {
   for (let i = 0; i < 2; i++) {
     try {
-      await click(tabId, await where(tabId, s, a.ref), s);                        // (where it is now: the page may have scrolled to the option)
+      const at = await where(tabId, s, a.ref);                                    // (where it is now: the page may have scrolled to the option)
+      if (at.covered) return true;                                                // (a click would press what covers it: the list stays up)
+      await click(tabId, at, s);
       await settle(tabId);
       if (!(await look()).open) return false;
     } catch { return false; }                                                          // (the page has gone on, and the list with it)
   }
   return true;
+}
+
+// The first number in what was asked of a slider ("1960", "year 1960", "$1,000"), or NaN. A space or a comma with three digits after it parts thousands (1 000, 1,000,000);
+// any other comma is a decimal mark ("1,5" is one and a half).
+function numberIn(asked) {
+  const n = /[-+]?\d+(?:[.,]\d+)*/.exec(asked.replace(/(?<!\d)\d{1,3}(?:\s\d{3})+(?!\d)/g, m => m.replace(/\s/g, '')))?.[0];
+  return n ? Number(/^[-+]?\d+(,\d{3})+(\.\d+)?$/.test(n) ? n.replace(/,/g, '') : n.replace(/^([-+]?\d+),(\d+)$/, '$1.$2')) : NaN;
 }
 
 // A slider that the page draws (a div with role=slider, a year on a chart) is moved as a person moves it with the keyboard: it has the focus, Home or End when the value is one of its ends,
@@ -1041,7 +1139,7 @@ async function slide(tabId, a, loc) {
   const asked = String(a.value), words = asked.trim().toLowerCase();
   const read = () => call(tabId, 'sliderNow', [a.ref]);
   let at = await read();
-  const to = ['min', 'minimum', 'lowest'].includes(words) ? at.min : ['max', 'maximum', 'highest'].includes(words) ? at.max : Number(/[-+]?\d+(?:\.\d+)?/.exec(asked)?.[0]);
+  const to = ['min', 'minimum', 'lowest'].includes(words) ? at.min : ['max', 'maximum', 'highest'].includes(words) ? at.max : numberIn(asked);
   if (!Number.isFinite(to)) throw new Error(`${loc.desc}: give a number${Number.isFinite(at.min) && Number.isFinite(at.max) ? ` from ${at.min} to ${at.max}` : ''}, or min or max`);
   const say = () => `value set to ${at.now}${at.text && at.text !== String(at.now) ? `; it shows ${JSON.stringify(shortly(at.text, 40))}` : ''}`;
   if (at.now === to) return `already ${at.now}`;
@@ -1075,7 +1173,7 @@ async function setField(tabId, a, s, more = false, looked = false, rec) {
   await moveTo(tabId, loc);
   if (!looked) await gate(s, tabId, { act: 'set', ref: a.ref, ...(loc.seen !== undefined ? { seen: [loc.seen], seenAt } : {}) });       // (looked: the fields of a list were all looked at before the first was set)
   let r = await orDialog(tabId, call(tabId, 'setValue', [a.ref, a.value])) ?? 'the page opened a dialog';
-  if (r?.pick) r = await pick(tabId, a, loc, s);
+  if (r?.pick) r = await pick(tabId, a, loc, s, rec);
   else if (r?.slide) r = await slide(tabId, a, loc);
   else if (r?.tab) {                                      // a date typed in a box that opens a calendar counts when the box loses the focus: as a person does it, with Tab
     await pressKey(tabId, 'Tab');
@@ -1089,10 +1187,16 @@ async function setField(tabId, a, s, more = false, looked = false, rec) {
   return `${loc.desc}: ${r}`;
 }
 
+// Is a frame of this address in the tab's own process? The tab's frame tree lists those that are: a frame of another site has a process of its own, and is not in it.
+async function inProcess(tabId, href) {
+  const origin = new URL(href).origin, has = n => n.frame.securityOrigin === origin || !!n.childFrames?.some(has);
+  return has((await cdp(tabId, 'Page.getFrameTree')).frameTree);
+}
+
 // ---------- tools ----------
 // Each returns a string, or { text, image }.
 export const tools = {
-  async navigate(tabId, a, s) {
+  async navigate(tabId, a, s, rec) {
     await attach(tabId);
     const url = a.url;
     await begin(tabId, s, url === 'back' || url === 'forward' ? `Going ${url}` : `Opening ${url}`);
@@ -1105,7 +1209,11 @@ export const tools = {
     } else {
       const full = /^[a-z]+:/i.test(url) ? url : 'https://' + url;
       const r = await inTime(cdp(tabId, 'Page.navigate', { url: full }));
-      if (r.isDownload) return `${full} is a file, not a page: Chrome downloads it instead of opening it, and this tab stays on ${await pageInfo(tabId)}`;       // (the browser answers net::ERR_ABORTED)
+      if (r.isDownload) {       // (the browser answers net::ERR_ABORTED)
+        const t = await chrome.tabs.get(tabId), due = await s.due?.(t.url || t.pendingUrl);       // (the page it stays on was not looked at: said as tabs_context says a tab)
+        rec.stays = true;
+        return `${full} is a file, not a page: Chrome downloads it instead of opening it, and this tab stays on ${due ? `(not allowed by the user yet) — ${due.host}` : await pageInfo(tabId)}`;
+      }
       if (r.errorText) throw new Error(`navigation failed: ${r.errorText}`);
     }
     await settle(tabId, 150, 15000, NAV_WAIT);
@@ -1163,7 +1271,7 @@ export const tools = {
     listed(tabId, found, range);
     // What the page has no words of may be in a frame of another site that is worth reading (a consent wall): looked for there, and said so.
     if (/^(Nothing on the page matches|No control or heading has)/.test(found)) {
-      const hits = await inFrames(tabId, s, query).catch(() => null);
+      const hits = await inFrames(tabId, s, query).catch(e => { if (/^Waiting for the user/.test(e.message)) throw e; return null; });       // (the question is still open: not "nothing matches")
       if (hits) return hits;
       const loading = stillLoading(tabId);                // (the page may not have drawn it yet)
       if (loading) return `${found}\n${loading}`;
@@ -1197,20 +1305,31 @@ export const tools = {
     const loc = await where(tabId, s, a.ref);
     rec.el = subject(loc);
     rec.note = a.paths.map(p => String(p).split('/').pop()).join(', ');                 // (the names of the files, not what is in them)
+    // A frame of another site has a process of its own, which the interception of the file chooser (below) does not reach: a click there would open the system's own file picker.
+    const fid = frameOf(a.ref);
+    if (fid && !await inProcess(tabId, framesOf.get(tabId).get(fid).href)) throw new Error(`Not attached: ${loc.desc} is in a frame of another site, which takes no file from here (a click there would open the system's file picker). Ask the user to attach it: request_user.`);
     await begin(tabId, s, `Attaching ${a.paths.length} file(s)`);
     await moveTo(tabId, loc);
-    const token = frameOf(a.ref) ? null : await call(tabId, 'markFileInput', [a.ref]).catch(() => null);       // (an input in a frame of another site cannot be reached by selector from here: its button is clicked, below)
+    const token = fid ? null : await call(tabId, 'markFileInput', [a.ref]).catch(() => null);       // (an input in a frame cannot be reached by selector from here: its button is clicked, below)
+    let direct = false;                                     // (the files were put into the input without a click)
     if (token) {
       try {
         const { root } = await cdp(tabId, 'DOM.getDocument', { depth: 0 });
         const { nodeId } = await cdp(tabId, 'DOM.querySelector', { nodeId: root.nodeId, selector: `[data-sc-file="${token}"]` });
-        await cdp(tabId, 'DOM.setFileInputFiles', { nodeId, files: a.paths });
+        if (nodeId) {                                       // (0: it is in a shadow root, where a selector from the document does not look: clicked, below)
+          // As the chooser does (below): Chrome would take the first of several files for an input that takes one, and say nothing.
+          if (a.paths.length > 1 && !(await cdp(tabId, 'DOM.getAttributes', { nodeId })).attributes.some((v, i) => i % 2 === 0 && v === 'multiple')) throw new Error(`${loc.desc} takes one file; got ${a.paths.length}`);
+          await cdp(tabId, 'DOM.setFileInputFiles', { nodeId, files: a.paths });
+          direct = true;
+        }
       } finally {
         await call(tabId, 'unmark', [token]).catch(() => {});
       }
-    } else {
-      // No file input to reach (built on click, as Play Console does, or inside a frame): click the ref with the
+    }
+    if (!direct) {
+      // No file input to reach (built on click, as Play Console does, in a shadow root, or inside a frame): click the ref with the
       // file chooser intercepted, so the picker never shows, and hand the files to the input that opened it.
+      if (loc.covered) throw covered(coveredSays(loc, 'attached'), loc, rec);
       const st = attached.get(tabId);
       const chooser = new Promise(r => { st.chooser = r; });
       await cdp(tabId, 'Page.setInterceptFileChooserDialog', { enabled: true });
@@ -1251,9 +1370,9 @@ export const tools = {
         break;
       }
       case 'left_click_drag': {
-        const from = a.start_ref ? await target(tabId, { ref: a.start_ref }, true, true, s) : await point(tabId, a.start_coordinate, true, true);
-        const to = await target(tabId, a, true, true, s);
+        const [from, to] = await dragEnds(tabId, a, s);
         rec.el = `${subject(from)} → ${subject(to)}`;
+        for (const end of [from, to]) if (end.covered) throw covered(coveredSays(end, 'dragged'), end, rec);
         await begin(tabId, s, `Dragging ${from.desc} to ${to.desc}`);
         const kind = await drag(tabId, from, to, s);
         await settle(tabId);
@@ -1290,8 +1409,9 @@ export const tools = {
         const typed = String(text);
         const watched = await withTimeout(call(tabId, 'watch', [a.ref ?? null, true]).catch(() => null), 700), seenAt = Date.now();       // (to tell afterwards whether the text reached the field, and what has the focus now; an older page script has no such thing, and says nothing)
         if (!rec.el || watched?.seen?.field) rec.el = seenSubject(watched?.seen) || rec.el;       // (what has the focus, when no ref said; a secret field is said to be one whichever look found it out)
+        const inFrame = !!watched?.seen?.frame && !!await focusedFrame(tabId, watched.seen.id);       // (as for a key: the check looks into the frame, see aimIn)
         await ov(tabId, 'typing', [typed]);
-        await typeText(tabId, typed, s, watched?.seen !== undefined ? { seen: [watched.seen], seenAt } : undefined, watched?.seen?.editable === true);
+        await typeText(tabId, typed, s, watched?.seen !== undefined && !inFrame ? { seen: [watched.seen], seenAt } : undefined, watched?.seen?.editable === true);
         // Text that went nowhere is not "Typed 1 chars.": a reply that reads as success sent a model back to read the page and try again. Text that went in and is not in the box
         // (a widget took it) says what the box shows: a model that types it again, or sets it with form_input, has it twice.
         const said = await withTimeout(call(tabId, 'landed', [typed], frameOf(a.ref)).catch(() => null), 1500) || {};
@@ -1325,12 +1445,13 @@ export const tools = {
         const was = await view(true), seen = was?.seen, seenAt = Date.now();                        // (the look at what has the focus comes with it: the first key is gated on that)
         rec.el = seenSubject(seen);
         if (was) delete was.seen;
+        const inFrame = !!seen?.frame && !!await focusedFrame(tabId, seen.id);       // (then the check looks into the frame, see aimIn, and not with the look of the page)
         const list = keys.split(/\s+/);
         await watchNet(tabId);
         for (const [i, k] of list.entries()) {
           // Each key is looked at when it is pressed, at what has the focus then (an Enter after a Tab is on the control the Tab came to). A refusal says which keys were already pressed:
           // the call that comes again sends the rest, not the keys that moved the focus once already.
-          try { await gate(s, tabId, { act: 'key', key: k, ...(i === 0 && seen !== undefined ? { seen: [seen], seenAt } : {}) }); } catch (e) {
+          try { await gate(s, tabId, { act: 'key', key: k, ...(i === 0 && seen !== undefined && !inFrame ? { seen: [seen], seenAt } : {}) }); } catch (e) {
             if (i && !(e instanceof DialogOpen)) throw Object.assign(new Error(`${e.message} (Already pressed: ${list.slice(0, i).join(' ')}. When you call again, send only the keys that are left: ${list.slice(i).join(' ')}.)`), { refusal: e.refusal });
             throw e;
           }
@@ -1372,9 +1493,10 @@ export const tools = {
       }
       case 'wait': {
         await begin(tabId, s, 'Waiting');
-        rec.note = `${Math.min(10, a.duration || 1)} s`;
-        await sleep(Math.min(10, a.duration || 1) * 1000);
-        out = 'Waited.';
+        const seconds = Math.min(10, a.duration || 1);
+        rec.note = `${seconds} s`;
+        await sleep(seconds * 1000);
+        out = a.duration > 10 ? `Waited ${seconds} s, the most that one call can wait (${a.duration} s was asked for).` : 'Waited.';
         break;
       }
       case 'screenshot': {

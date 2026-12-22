@@ -29,7 +29,8 @@
     // Whatever the page made it of (a button, a div), a control that opens a list of choices is a combobox: it shows one, and it has options.
     if (el.getAttribute('aria-haspopup') === 'listbox' && (!r || r === 'button') && !['SELECT', 'INPUT', 'TEXTAREA'].includes(el.tagName)) return 'combobox';
     // A range is a slider, whatever role the page gave it (store.steampowered.com's price range says role=button: it was a nameless button with no value, minimum or maximum).
-    if (r) return el.tagName === 'INPUT' && el.type === 'range' ? 'slider' : r.split(' ')[0];
+    // Else its first word: a line break or a no-break space in the attribute would write lines of its own into a reply.
+    if (r) return el.tagName === 'INPUT' && el.type === 'range' ? 'slider' : r.trim().toLowerCase().split(/\s+/)[0];
     const tag = el.tagName.toLowerCase();
     switch (tag) {
       case 'a': return el.hasAttribute('href') ? 'link' : null;
@@ -361,7 +362,8 @@
     }
     if (r === 'option' && el.getAttribute('aria-selected') === 'true') s.push('selected');
     if (r === 'heading') s.push('level=' + (el.tagName.match(/\d/)?.[0] || clip(el.getAttribute('aria-level'), 10) || '?'));
-    if (r === 'combobox' && el.tagName === 'SELECT') s.push('value=' + JSON.stringify(clip(el.selectedOptions[0]?.text || '', 40)));
+    if (isPassword(el, n)) { if (filled(el)) s.push('filled'); }       // never send a password to the agent: whatever role the page gave the field, so before any role is looked at
+    else if (r === 'combobox' && el.tagName === 'SELECT') s.push('value=' + JSON.stringify(clip(el.selectedOptions[0]?.text || '', 40)));
     else if (r === 'combobox') {                      // one the page draws: what it shows, unless that is its name already (a label that says the choice)
       const v = shows(el);
       if (v && clip(v) !== n) s.push('value=' + JSON.stringify(clip(v, 40)));
@@ -373,8 +375,7 @@
       if (text && text !== now) s.push('shows=' + JSON.stringify(clip(text, 30)));
     } else if (['textbox', 'searchbox', 'spinbutton'].includes(r)) {
       const v = el.isContentEditable ? el.innerText : el.value;
-      if (v && el.type === 'password') s.push('filled');       // never send a password to the agent
-      else if (v) s.push('value=' + JSON.stringify(clip(v, 60)));
+      if (v) s.push('value=' + JSON.stringify(clip(v, 60)));
     }
     if (isDate(el)) s.push('date');
     if (el.disabled === true || el.getAttribute('aria-disabled') === 'true') s.push('disabled');       // (a <form> answers .disabled with its field of that name)
@@ -956,6 +957,7 @@
   // Where the content of an iframe is in the top viewport, for what is clicked in it: and with `pt`, a point of that content (in its own coordinates), what is on top of the frame
   // there if it is not the frame (a layer over it: the click would land on that). The frame is scrolled into view first if the point would be off the screen.
   function frameBox(ref, pt) {
+    aiming();
     const f = el(ref);
     if (!visible(f)) return { gone: true };
     const where = () => { const b = f.getBoundingClientRect(); return { x: b.left + f.clientLeft, y: b.top + f.clientTop }; };
@@ -967,20 +969,34 @@
   }
 
   function locate(ref, look) {
+    aiming();
     const e = el(ref);
     if (!visible(e)) throw new Error(`${refOf.get(e)} is hidden now (the page no longer shows it).${replacement(e)} Re-read the page.`);
     const loc = place(e);
+    // A click, a hover and a scroll (look: true or false) need a point on the screen; a field that is set ('ref') and a file that is attached (no look) do not.
+    if (loc.nowhere && typeof look === 'boolean') throw new Error(`${refOf.get(e)} is off the screen (the page keeps it outside the window, as it does a closed menu or drawer), so no click reaches it. Open what shows it, then read the page again; form_input sets a field without a click.`);
     if (look === 'ref') loc.seen = looked(null, false, ref);       // what a field that is set is
     else if (look && !loc.covered) loc.seen = looked([loc.x, loc.y]);       // what a click there reaches, said with the answer: the check costs no round trip of its own (a click that is not made has none)
     return loc;
   }
+  // What of the screen e's window shows, as the top viewport measures it: the part inside that window and every window around it (an element of a frame may be below the
+  // frame's fold although its place is inside the top window).
+  function reach(e) {
+    const v = { left: 0, top: 0, right: innerWidth, bottom: innerHeight };
+    for (let w = e.ownerDocument.defaultView; w && w !== window; w = w.parent) {
+      const o = framed(w);
+      v.left = Math.max(v.left, o.x); v.top = Math.max(v.top, o.y); v.right = Math.min(v.right, o.x + w.innerWidth); v.bottom = Math.min(v.bottom, o.y + w.innerHeight);
+    }
+    return v;
+  }
   // Where an element is in the top viewport (scrolled into view if it is not), and what to call it.
   function place(e) {
     let b = frameOffset(e);
-    // Scrolled to if it is outside the window, or if what is at its middle is something else (it is in a box that scrolls and is out of that box's view: the options of a
-    // long dropdown, which a click would go through to the page below).
-    const covered = () => { const t = e.ownerDocument === document && e.getRootNode().elementFromPoint?.(b.x + b.w / 2, b.y + b.h / 2); return !!t && !e.contains(t) && !t.contains(e); };
-    if (b.y < 0 || b.y + b.h > innerHeight || b.x < 0 || b.x + b.w > innerWidth || covered()) {
+    // Scrolled to if it is outside the window (in a frame, its own too), or if what is at its middle is something else (it is in a box that scrolls and is out of that box's
+    // view: the options of a long dropdown, which a click would go through to the page below). What is at its middle is asked of its own document, in that document's terms.
+    const outside = () => { const v = reach(e); return b.y < v.top || b.y + b.h > v.bottom || b.x < v.left || b.x + b.w > v.right; };
+    const covered = () => { const r = e.getBoundingClientRect(), t = topAt(e.getRootNode(), r.x + r.width / 2, r.y + r.height / 2); return !!t && !e.contains(t) && !t.contains(e); };
+    if (outside() || covered()) {
       for (let w = e.ownerDocument.defaultView; w && w !== window; w = w.parent) w.frameElement?.scrollIntoView({ block: 'center', behavior: 'instant' });
       e.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
       b = frameOffset(e);
@@ -990,22 +1006,24 @@
     const r = role(e);
     return { x: at.x, y: at.y, off: disabled(e), submits: !!e.form && (e.type === 'submit' || e.type === 'image'),
       rect: { x: b.left, y: b.top, w: b.width, h: b.height }, desc: `${r || e.tagName.toLowerCase()} ${JSON.stringify(name(e, r))}`,
-      ...(at.covered ? { covered: at.covered } : {}), ...(at.over ? { over: at.over } : {}) };
+      ...(at.covered ? { covered: at.covered } : {}), ...(at.over ? { over: at.over } : {}), ...(at.nowhere ? { nowhere: true } : {}) };
   }
   // Where to click e: the middle of its largest line box (one box for most elements; a link that wraps has a box for each of its lines, and the middle of the box around them
   // is on the text beside it), or, when something else is on top of that, the point of its boxes nearest the middle where e, what is in it, or (for a control) its label is on
   // top. Not where an ancestor is on top: that is the text around e, or a box that e is a part of, and a click there is not on e (unless e takes no clicks: pointer-events
   // none). (calculator.net draws the word "years" over the middle of its Loan Term box: a click there lands on the word, the box never has the focus, and what is typed goes
   // nowhere.) The middle again when there is no such point (a dialog over all of it): the click goes where a user's would. Worked out in the window e is in (a frame's, too).
+  // nowhere: no box of it is on the screen, so there is no point to click.
+  // In a frame of the same site a point must be e's in the page too: what the page has over the frame there (a cookie bar, a header) is over e, and takes the click.
   function clickPoint(e, b) {
-    const win = e.ownerDocument.defaultView, root = e.getRootNode(), o = framed(win);
-    const edge = { left: 1, top: 1, right: win.innerWidth - 1, bottom: win.innerHeight - 1 };       // (what of a box a click can reach)
+    const win = e.ownerDocument.defaultView, root = e.getRootNode(), o = framed(win), v = reach(e);
+    const edge = { left: v.left - o.x + 1, top: v.top - o.y + 1, right: v.right - o.x - 1, bottom: v.bottom - o.y - 1 };       // (what of a box a click can reach)
     const boxes = [...e.getClientRects()].map(r => ({ x0: Math.max(r.left, edge.left), x1: Math.min(r.right, edge.right), y0: Math.max(r.top, edge.top), y1: Math.min(r.bottom, edge.bottom) }))
       .filter(r => r.x1 > r.x0 && r.y1 > r.y0).sort((p, q) => (q.x1 - q.x0) * (q.y1 - q.y0) - (p.x1 - p.x0) * (p.y1 - p.y0));
     const middle = r => ({ x: (r.x0 + r.x1) / 2, y: (r.y0 + r.y1) / 2 }), out = p => ({ x: p.x + o.x, y: p.y + o.y });
-    if (!boxes.length || !root.elementFromPoint) return { x: b.x + b.w / 2, y: b.y + b.h / 2 };
+    if (!boxes.length || !root.elementFromPoint) return { x: b.x + b.w / 2, y: b.y + b.h / 2, nowhere: true };
     const through = win.getComputedStyle(e).pointerEvents === 'none';
-    const takes = p => { const t = root.elementFromPoint(p.x, p.y); return !!t && (e.contains(t) || t.closest('label')?.control === e || (through && t.contains(e))); };
+    const takes = p => { const t = topAt(root, p.x, p.y); return !!t && (e.contains(t) || t.closest('label')?.control === e || (through && t.contains(e))) && (win === window || under(p.x + o.x, p.y + o.y)?.ownerDocument === e.ownerDocument); };
     if (takes(middle(boxes[0]))) return out(middle(boxes[0]));
     for (const r of boxes) {
       const [mid, grid] = [middle(r), []];
@@ -1018,16 +1036,21 @@
     return { ...at, ...coverOf(e, at) };
   }
   // What is on top of e at `at` (top viewport), when no point of e takes a click: { covered } for what is not e's, and the click is not made (a consent wall in a frame of
-  // another site, a calendar over a button: a click there lands on that, and a date or a choice is made that nobody asked for); { over } for what the page means as e (the
-  // styled box beside a native checkbox it hides, a layer in the small box e is wrapped in): the click goes there and does what it does, and the reply says where it went.
+  // another site, a calendar over a button: a click there lands on that, and a date or a choice is made that nobody asked for); { over } for what the page means as e (a layer
+  // in the small box e is wrapped in, the styled box beside a native checkbox it hides): the click goes there and does what it does, and the reply says where it went.
   // A frame is never e's own: the page behind it is out of reach.
   const OWN_BOX = 24;       // a wrapper with more elements than this is a part of the page's layout, not the box of one control
+  const ACTS = CONTROLS + ',[onclick],label,summary';      // a layer that does something of its own is not the mark of a checkbox
   function coverOf(e, at) {
     const t = under(at.x, at.y);
     if (!t || e.contains(t) || t.contains(e)) return {};
-    const what = coverName(t, at), box = e.parentElement, frame = t.tagName === 'IFRAME' || t.tagName === 'FRAME';
-    const own = !frame && (OPACITY_OK(e) || (!!box && box !== document.body && box !== document.documentElement && box.contains(t) && box.getElementsByTagName('*').length <= OWN_BOX));
-    return own ? { over: what } : { covered: what };
+    const what = coverName(t, at), box = e.parentElement, frame = t.tagName === 'IFRAME' || t.tagName === 'FRAME', doc = e.ownerDocument;
+    const wrapped = !!box && box !== doc.body && box !== doc.documentElement && box.contains(t) && box.getElementsByTagName('*').length <= OWN_BOX;
+    // The mark a page draws over a checkbox it hides, when the two are not in a small box: next to it, small, and doing nothing (a wall's button or backdrop is neither).
+    const mark = OPACITY_OK(e) && [e.previousElementSibling, e.nextElementSibling].find(s => s?.contains(t));
+    const size = mark && mark.getBoundingClientRect();
+    const drawn = !!size && size.width <= 100 && size.height <= 100 && !mark.matches(ACTS) && !mark.querySelector(ACTS);
+    return !frame && (wrapped || drawn) ? { over: what } : { covered: what };
   }
   // What a click at `at` would reach, as the listing would call it: a frame by its title and id, a control or heading by its role and name (with its ref, which is good to use), else its
   // tag and its first class or its text (a layer over the page has no words: "<div.fc-dialog-overlay>").
@@ -1048,6 +1071,7 @@
   const focusIds = new WeakMap();
   let focusCount = 0;
   const view = look => {
+    aiming();                  // (keys are on their way)
     const f = document.activeElement;
     if (f && !focusIds.has(f)) focusIds.set(f, ++focusCount);
     let inner = 0;
@@ -1065,15 +1089,20 @@
     if (e.shadowRoot) return e.shadowRoot;
     try { return (typeof chrome !== 'undefined' && chrome.dom?.openOrClosedShadowRoot?.(e)) || null; } catch { return null; }
   }
+  // The element at a point of a document or a shadow root, our overlay aside: its Pause button can be under the point, and the card can lie over what is looked at.
+  function topAt(root, x, y) {
+    const e = root.elementFromPoint?.(x, y);
+    return e && e === overlayHost ? root.elementsFromPoint(x, y).find(n => n !== overlayHost) ?? null : e;
+  }
   // What a click at (x, y) lands on, for a click by coordinates to say what it hit: the nearest listed element around the point,
   // with its ref (which is then good to use), else its tag and text.
   // The element at a point of the top viewport, down into same-origin frames and open shadow roots (an iframe of another site is the element: its page is not ours to read).
   function under(x, y) {
-    let e = document.elementFromPoint(x, y);
+    let e = topAt(document, x, y);
     for (let i = 0; e && i < 5; i++) {
       let inner = null;
       const root = shadowOf(e);
-      if (root) inner = root.elementFromPoint(x, y);
+      if (root) inner = topAt(root, x, y);
       else if (e.tagName === 'IFRAME' && e.contentDocument) {
         const b = e.getBoundingClientRect();
         x -= b.left + e.clientLeft; y -= b.top + e.clientTop;
@@ -1085,6 +1114,7 @@
     return e;
   }
   function hit(x, y, floor) {
+    aiming();
     seed(floor);
     const e = under(x, y);
     if (!e) return null;
@@ -1267,6 +1297,7 @@
   // would scroll when the tab is shown). The nearest scrollable box around that point that can still move that way, else
   // the page. A hidden tab draws no frames either, so the scroll event its page waits for is sent here. False when shown.
   function scrollAt(x, y, dx, dy) {
+    aiming();
     if (document.visibilityState !== 'hidden') return false;
     const vertical = dy !== 0, box = boxAt(x, y, vertical, vertical ? dy : dx);
     (box || document.scrollingElement).scrollBy({ left: dx, top: dy, behavior: 'instant' });
@@ -1382,7 +1413,7 @@
 
   // Set a form value directly (selects, checkboxes, inputs) and fire input/change like a user would.
   function setValue(ref, value) {
-    const e = el(ref), id = refOf.get(e), r = role(e);
+    const e = el(ref), id = refOf.get(e), r = role(e), secret = isPassword(e);        // (known before anything is set: a page may show the field in a text box as it is)
     if (e.matches(':disabled') || e.getAttribute('aria-disabled') === 'true') throw new Error(`${id} is disabled: the page has to enable it first (another control may do that)`);
     if (e.readOnly || e.getAttribute('aria-readonly') === 'true') throw new Error(`${id} is read-only; the page sets it through its own control (e.g. a date picker): use that`);
     if (r === 'slider') return setSlider(e, value);
@@ -1399,12 +1430,16 @@
       if (r === 'combobox' || r === 'listbox') return { pick: true };       // a dropdown the page draws: chosen by opening it and clicking the option (pick, in tools.js)
       throw new Error(`${id} is a ${r || e.tagName.toLowerCase()}, not a form field: click it instead`);       // (a slider is set: setSlider)
     }
+    let opt;
     if (e.tagName === 'SELECT') {
-      const opt = [...e.options].find(o => o.value === String(value) || o.text.trim() === String(value));
+      opt = [...e.options].find(o => o.value === String(value) || o.text.trim() === String(value));
       if (!opt) throw new Error(`no option ${JSON.stringify(value)}; options: ${[...e.options].map(o => o.text.trim()).join(', ')}`);
-      e.value = opt.value;
+      e.selectedIndex = opt.index;       // (the option itself: e.value would choose the first of those with the same value)
     } else if (e.type === 'checkbox' || e.type === 'radio') {
-      const want = value === true || value === 'true' || value === 'checked' || value === 'on';
+      // yes and no and the like in any case, or a radio's own label or value for itself (a "No" radio takes "no"). Anything else is refused: read as false, it cleared a ticked box.
+      const v = String(value).trim().toLowerCase(), own = e.type === 'radio' && [e.value, name(e, r)].some(t => fold(t) === fold(value));
+      const want = own || ['true', 'checked', 'on', 'yes'].includes(v) ? true : ['false', 'unchecked', 'off', 'no'].includes(v) ? false : null;
+      if (want === null) throw new Error(`${r} ${JSON.stringify(name(e, r))} takes true or false (or "checked"/"unchecked", "on"/"off", "yes"/"no")${e.type === 'radio' ? ', or its own label or value' : ''}, not ${JSON.stringify(value)}`);
       if (e.checked !== want) e.click();
       return `checked=${e.checked}`;
     } else if (e.isContentEditable) {
@@ -1420,8 +1455,10 @@
     // Said as it is: a field that took something else shows what it has, not what was asked. A mask that wrote the value another way ("(555) 123-4567") is a note; a field that
     // is empty now, or has none of it (a number box that refuses "27,500", a date it cannot read, a page that puts its own value back), did not take it: a failure, so that
     // the next field of the call, and the click after it in a batch, are not made on it.
+    // A select's page may put the old choice back in its change event (the options may be made anew: the same words and value are as good as the same element).
+    if (opt && ![...e.selectedOptions].some(o => o === opt || (o.value === opt.value && o.text === opt.text))) throw new Error(`${r} ${JSON.stringify(name(e, r))}: the field did not keep the value: it shows ${JSON.stringify(clip(e.selectedOptions[0]?.text, 40))} now. The page may put its own value back.`);
     if (e.type === 'date') value = isoDate(String(value));          // (what the box was given: the date as it takes it)
-    const now = e.tagName === 'SELECT' || e.type === 'password' ? null : e.isContentEditable ? e.innerText : e.value;
+    const now = e.tagName === 'SELECT' || secret ? null : e.isContentEditable ? e.innerText : e.value;
     if (now != null && !same(now, String(value))) {
       const shows = JSON.stringify(clip(now, 40));
       if (!kept(now, value)) throw new Error(`${r || e.tagName.toLowerCase()} ${JSON.stringify(name(e, r))}: the field did not keep the value: it shows ${shows} now. It may refuse this format (a number box takes digits only), or the page may put its own value back.`);
@@ -1460,7 +1497,7 @@
     const e = el(ref), n = sliderNumbers(e);
     return { now: Number(n.now), min: Number(n.min), max: Number(n.max), text: sliderText(e) };
   }
-  function shownNow(ref) { return clip(shows(el(ref)), 80); }
+  function shownNow(ref) { const e = el(ref); return isPassword(e) ? (filled(e) ? 'filled' : '') : clip(shows(e), 80); }
   function focusOn(ref) { const e = el(ref); e.focus({ preventScroll: true }); return document.activeElement === e || e.contains(document.activeElement); }
 
   // The lists a dropdown the page draws opens: those it points to, those inside it, and the choices right after it. What a list offers: its options, else what it is made of.
@@ -1515,9 +1552,10 @@
   // and not one of several (two "Georgia"): then what the list offers is given, and where the same words come twice, the groups they are in.
   async function choices(ref, want, sinceInput) {
     await quiet(sinceInput);
+    aiming();
     const e = control(ref);
     const had = new Set(), found = (role(e) === 'listbox' ? [e] : popupsOf(e)).flatMap(l => itemsOf(l).filter(visible).map(i => [i, l])).filter(([i]) => !had.has(i) && had.add(i));       // (once: a list may be in another)
-    const words = found.map(([i]) => norm(i.innerText)), w = fold(want), value = shows(e);
+    const words = found.map(([i]) => norm(i.innerText)), w = fold(want), value = isPassword(e) ? '' : shows(e);       // (nor is a guess at a password answered)
     const [exact, loose] = [t => t === norm(want), t => fold(t) === w].map(ok => found.filter((_, i) => ok(words[i])));
     const alike = exact.length ? exact : loose, one = alike.length === 1 ? alike[0][0] : null;
     const names = [...new Set(words)].sort((a, b) => fold(b).includes(w) - fold(a).includes(w));       // (those with the words first: a long list shows them)
@@ -1548,11 +1586,13 @@
   // Begin to watch the field the text is to be typed into: the ref, else what has the focus. False when there is nothing to judge (not a field: a widget made of divs is its own
   // business; a ref that is gone; a frame of another site).
   function watch(ref) {
+    aiming();                  // (and so are these)
     typing?.stop();
     typing = null;
     let e;
     try { e = ref ? el(ref) : focused(); } catch { return false; }
     if (!e || (ref && !editable(e))) return false;
+    isPassword(e);          // (noted before the text goes in: a page may show it in a text box as it goes)
     const t = typing = { e, got: false, focus: ref ? focused() === e : true, added: [], drew: false, flush() {}, stop() {} };
     const hear = () => { t.got = true; };
     const mark = r => {      // the page drew something besides the box (a suggestion shown, a count): not what is inside it, nor what its own boxes do when it has the focus
@@ -1593,13 +1633,14 @@
     t.flush();
     t.stop();
     const r = role(e), who = `${r} ${JSON.stringify(name(e, r))}`, stirred = t.drew;       // (stirred: the page drew something while the text was typed: suggestions, a count)
-    if (has()) return stirred ? { stirred } : {};
+    const none = !t.got && !t.focus, secret = isPassword(e);       // (a box that did not have the focus and was given no input got nothing, though it may hold the words already)
+    if (!none && !e.readOnly && has()) return stirred ? { stirred } : {};
     // (A read-only box is told the typing, and takes none of it.)
-    if (e.readOnly || (!t.got && !t.focus)) {
-      const still = e.type === 'password' ? `the value of ${who} did not change` : `${who} still shows ${JSON.stringify(clip(now(), 40))}`;
+    if (e.readOnly || none) {
+      const still = secret ? `the value of ${who} did not change` : `${who} still shows ${JSON.stringify(clip(now(), 40))}`;
       return { lost: `${still}: the text did not go in. ${e.readOnly ? 'It is read-only: use the page\'s own control.' : 'Something may be on top of it, or the page refuses it; form_input sets it directly.'}` };
     }
-    const shows = e.type === 'password' ? `the value of ${who} is not what was typed (it is not said)` : `${who} shows ${JSON.stringify(clip(now(), 40))} now`;
+    const shows = secret ? `the value of ${who} is not what was typed (it is not said)` : `${who} shows ${JSON.stringify(clip(now(), 40))} now`;
     return { note: `${shows}${t.added.length ? `; new on the page: ${t.added.map(a => JSON.stringify(a)).join(', ')}` : ''}`, ...(stirred ? { stirred } : {}) };
   }
 
@@ -1619,8 +1660,8 @@
   const PIN = word(String.raw`pin`);
   const CODE = word(String.raw`code|kodas|kodą|kod|c[oó]digo`);
   const NOT_A_CODE = /zip|postal|post|promo|coupon|discount|voucher|gift|referral|invite|area|country|colou?r|source|captcha/i;
-  // 'password', 'card', 'otp', 'pin', or '' for a field that is none of them (and for what is not a field).
-  function secretKind(e) {
+  // 'password', 'card', 'otp', 'pin', or '' for a field that is none of them (and for what is not a field). known: its name, when the caller has it.
+  function secretKind(e, known) {
     if (!editable(e)) return '';
     if (e.type === 'password') return 'password';
     const tokens = (e.getAttribute('autocomplete') || '').toLowerCase().split(/\s+/);
@@ -1628,7 +1669,7 @@
     if (tokens.some(k => k.startsWith('cc-'))) return 'card';
     if (tokens.includes('one-time-code')) return 'otp';
     if (e.isContentEditable || e.tagName === 'TEXTAREA') return '';
-    const said = [e.name, e.id, e.getAttribute('aria-label'), e.placeholder, name(e, role(e))].filter(v => typeof v === 'string').join(' ').replace(/(\p{Ll})(\p{Lu})/gu, '$1 $2');       // (creditCardNumber is "credit Card Number")
+    const said = [e.name, e.id, e.getAttribute('aria-label'), e.placeholder, known ?? name(e, role(e))].filter(v => typeof v === 'string').join(' ').replace(/(\p{Ll})(\p{Lu})/gu, '$1 $2');       // (creditCardNumber is "credit Card Number")
     if (CARD.test(said)) return 'card';
     if (OTP.test(said)) return 'otp';
     if (PIN.test(said)) return 'pin';
@@ -1637,6 +1678,13 @@
     if (['text', ''].includes(e.type) && PASSWORD.test(said) && !NOT_A_PASSWORD.test(said)) return 'password';
     return '';
   }
+  // A password, however the page has the field now: one that it shows in a text box after a "show password" switch is still one. autocomplete or its name usually says so, and it is
+  // remembered here for the field that nothing says it of. Its value is never said, and never compared (a guess would be answered): it is filled, or it is not.
+  const passwords = new WeakSet();
+  // (The first test keeps a listing fast: secretKind can say nothing of a button or a link, and asking whether it is editable costs on a page with hundreds.)
+  const isPassword = (e, known) => passwords.has(e) || ((e.tagName === 'INPUT' || e.tagName === 'TEXTAREA' || e.hasAttribute('autocomplete')) && secretKind(e, known) === 'password' && !!passwords.add(e));
+  const filled = e => !!(e.isContentEditable ? e.innerText : e.value);
+  const kindOf = e => isPassword(e) ? 'password' : secretKind(e);       // (for what an action is about to touch: a password shown in a text box is one all the same)
 
   const SUBMITS = e => (e.tagName === 'BUTTON' && e.type === 'submit') || (e.tagName === 'INPUT' && (e.type === 'submit' || e.type === 'image'));
   // A <form> answers .elements, .querySelectorAll, .tagName and the like with a control of its own name (<input name="elements">): its controls are asked of the prototype, not of it.
@@ -1649,11 +1697,11 @@
     let box = e.parentElement;
     for (let up = 0; box && box !== document.body && up < 4; box = box.parentElement, up++) {
       const fields = [...QSA.call(box, 'input,textarea,select')];
-      if (fields.length <= 14 && fields.some(f => visible(f) && secretKind(f))) return box;
+      if (fields.length <= 14 && fields.some(f => visible(f) && kindOf(f))) return box;
     }
     return null;
   }
-  const secretIn = f => { for (const c of controlsOf(f)) if (visible(c) && secretKind(c)) return secretKind(c); return ''; };
+  const secretIn = f => { for (const c of controlsOf(f)) if (visible(c) && kindOf(c)) return kindOf(c); return ''; };
   // The control that Enter in a field presses: the first submit button of its form.
   const defaultSubmit = f => { const b = controlsOf(f).find(SUBMITS); return b && !b.disabled ? b : null; };
   // (An option of a list the page draws is a control: a menu that has "Delete everything" among its options deletes when it is picked.)
@@ -1699,6 +1747,7 @@
 
   // withNear: the buttons round a box to type in too (for an Enter in it: nothing else asks for them).
   function aim(ref, at, withNear) {
+    if (at) aiming();                  // (looked at again after the user's answer, just before the click)
     let e = ref ? el(ref) : at ? under(at[0], at[1]) : focused() ?? document.activeElement;
     if (!e || e === document.body || e === document.documentElement) return null;
     // A label passes a click (and the focus, which is where typing goes) on to its control: that is what it reaches.
@@ -1719,7 +1768,7 @@
       id: idOf(t), role: r || '', name: generic && said.length > 40 ? '' : said,       // (what a plain paragraph says is not what a button is called)
       names: framed ? [t.title, t.name].filter(Boolean).map(v => clip(v)) : namesOf(t, r, generic),
       acts: !NOT_ACTS.has(r) && !editable(t),
-      field: secretKind(t),
+      field: kindOf(t),
       input: t.tagName === 'INPUT' && editable(t),                        // Enter in it submits its form
       editable: editable(t), near: withNear && editable(t) ? near(t) : [],            // (Enter in a box to type in may send it: a chat, a comment box)
       submits: t.form ? SUBMITS(t) : !!f && r === 'button',                     // (a page with no form round its fields: any button in the box that holds a secret field)
@@ -1785,13 +1834,16 @@
     return !!a && i === b.length;
   };
   // The same words (case, accents and spacing aside), or the same number ("27,500" and "27500": a page may write what it was given as it likes), or one of a list ("A, B").
-  const number = t => /^[-+]?\d[\d,\s]*(?:\.\d+)?$/.test(norm(t)) ? Number(norm(t).replace(/[,\s]/g, '')) : NaN;
+  // A comma sets off thousands only before a group of exactly three digits: "1,5" is not 15.
+  const number = t => /^[-+]?\d[\d,\s]*(?:\.\d+)?$/.test(norm(t)) && !/,(?!\d{3}(?!\d))/.test(norm(t)) ? Number(norm(t).replace(/[,\s]/g, '')) : NaN;
   const same = (a, b) => fold(a) === fold(b) || (number(a) === number(b) && !Number.isNaN(number(a))) || fold(a).split(/\s*[,;|]\s*/).includes(fold(b));
   // What a control shows, against what was expected of it: { ok, desc, shows } (or an error: the ref is not on the page any more).
   function shownBy(ref, want) {
     let e;
     try { e = el(ref); } catch (err) { return { error: err.message }; }
     const r = role(e), desc = `${r || e.tagName.toLowerCase()} ${JSON.stringify(name(e, r))}`, w = String(want);
+    // A password is never said, and never compared (a guess would be answered): it is filled, or it is not, and that is all that is asked of it.
+    if (isPassword(e)) return { desc, shows: filled(e) ? 'filled' : 'empty', ok: filled(e) === !!w.trim() };
     if (e.type === 'checkbox' || e.type === 'radio' || ['checkbox', 'radio', 'switch', 'menuitemcheckbox', 'menuitemradio'].includes(r)) {
       const on = e.checked ?? e.getAttribute('aria-checked') === 'true', ask = ['true', 'on', 'checked', 'yes'].includes(fold(w)) ? true : ['false', 'off', 'unchecked', 'no'].includes(fold(w)) ? false : null;
       return { desc, shows: on ? 'checked' : 'not checked', ok: ask === on };
@@ -1800,8 +1852,6 @@
       const chosen = [...e.selectedOptions];
       return { desc, shows: chosen.map(o => norm(o.text)).join(', '), ok: chosen.some(o => same(o.text, w) || same(o.value, w)) };
     }
-    // A password is never said, and never compared (a guess would be answered): it is filled, or it is not, and that is all that is asked of it.
-    if (e.type === 'password') { const filled = !!e.value; return { desc, shows: filled ? 'filled' : 'empty', ok: filled === !!w.trim() }; }
     const field = e.tagName === 'INPUT' || e.tagName === 'TEXTAREA' || e.isContentEditable || ['textbox', 'searchbox', 'combobox', 'listbox', 'spinbutton', 'slider'].includes(r);
     const shown = field ? clip(e.isContentEditable ? e.innerText : shows(e), 40) : clip(e.innerText || e.textContent, 40);
     // A field must show what was asked; anything else that has text (a heading, a status) has it among its words.
@@ -1838,7 +1888,8 @@
       : e.control?.type === 'file' ? e.control
       : e.querySelector?.('input[type=file]') || e.closest?.('label')?.control;
     if (!input || input.type !== 'file') throw new Error(`${ref} is not a file input`);
-    if (input.ownerDocument !== document) throw new Error('file inputs inside iframes are not supported yet');
+    // (A selector cannot reach into a frame or a shadow root: the caller clicks instead, and no mark is left on the input.)
+    if (input.getRootNode() !== document) throw new Error('file inputs inside frames or shadow roots are not reached by a selector');
     const token = Math.random().toString(36).slice(2);
     input.setAttribute('data-sc-file', token);
     return token;
@@ -1858,16 +1909,33 @@
   let overlayHost = null, ui = null;
   const pos = { x: innerWidth / 2, y: innerHeight / 2 };
 
+  // The agent's input is on its way to this page. Its clicks are as trusted as the user's, and the Pause button can be where it clicks (the pill changes width with what it
+  // says), so the button takes no pointer events meanwhile: from the look for where to point, or the cursor's move there, until the click lands (ripple) or the call ends
+  // (rest), and never longer than `ms` whatever happens. The rest of the time the user can press it. Nor do the agent's keys reach it: its Tab passes the button by, and the
+  // button gives up the focus if it has it.
+  let aimed = 0;          // the timer of that time; 0 when no input is on its way
+  function aiming(ms = 5000) {
+    clearTimeout(aimed);
+    aimed = ms && setTimeout(() => aiming(0), ms);
+    if (!ui) return;
+    ui.root.classList.toggle('aiming', !!ms);
+    if (ui.pz.tabIndex !== (ms ? -1 : 0)) ui.pz.tabIndex = ms ? -1 : 0;       // (set only when it changes: each write costs a pass over the styles)
+    if (ms && ui.sh.activeElement === ui.pz) ui.pz.blur();
+  }
+
   function ensureOverlay() {
     if (ui) return ui;
     overlayHost = document.createElement('div');
     overlayHost.style.cssText = 'all:initial;position:fixed;inset:0;pointer-events:none;z-index:2147483647;';
     const sh = overlayHost.attachShadow({ mode: 'closed' });
     sh.innerHTML = `<style>
-      :host{--c:#8958FE;--ink:#8454f4;--ease:cubic-bezier(.23,1,.32,1);--sans:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
-        --shadow:0 1px 2px rgba(0,0,0,.12),0 8px 24px rgba(0,0,0,.16);
-        --surface:#f6f6f7;--raised:#efeff1;--bg:#ffffff;--border:#e4e4e7;--border-strong:#d4d4d8;--text:#18181b;--text-secondary:#52525b;--btn-bg:#18181b;--btn-fg:#ffffff}
-      @media (prefers-color-scheme:dark){:host{--surface:#1e1e21;--raised:#27272a;--bg:#161618;--border:#2e2e32;--border-strong:#3f3f46;--text:#f4f4f5;--text-secondary:#a1a1aa;--btn-bg:#f4f4f5;--btn-fg:#18181b}}
+      /* !important here beats the page's own !important on the host: it cannot make the card unseen with a mask, a blend, a transparent text colour or the colours it takes from
+         the host. (--c and --ink are set on the host, per agent: see paint.) */
+      :host{--c:#8958FE;--ink:#8454f4;--ease:cubic-bezier(.23,1,.32,1);--sans:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif!important;
+        --shadow:0 1px 2px rgba(0,0,0,.12),0 8px 24px rgba(0,0,0,.16)!important;
+        --surface:#f6f6f7!important;--raised:#efeff1!important;--bg:#ffffff!important;--border:#e4e4e7!important;--border-strong:#d4d4d8!important;--text:#18181b!important;--text-secondary:#52525b!important;--btn-bg:#18181b!important;--btn-fg:#ffffff!important;
+        mask:none!important;-webkit-mask-box-image:none!important;mix-blend-mode:normal!important;-webkit-text-fill-color:currentcolor!important}
+      @media (prefers-color-scheme:dark){:host{--surface:#1e1e21!important;--raised:#27272a!important;--bg:#161618!important;--border:#2e2e32!important;--border-strong:#3f3f46!important;--text:#f4f4f5!important;--text-secondary:#a1a1aa!important;--btn-bg:#f4f4f5!important;--btn-fg:#18181b!important}}
       .ring{position:fixed;inset:0;border:4px solid var(--c);opacity:0;transition:opacity .2s var(--ease)}
       .on .ring{opacity:1}
       .on.waiting .ring{border-width:5px}
@@ -1901,6 +1969,8 @@
       .pz{pointer-events:none;visibility:hidden;flex:none;font:600 12px/1 var(--sans);color:#f4f4f5;background:rgba(255,255,255,.14);border:0;border-radius:999px;padding:4px 10px;margin:-4px -6px -4px 4px;cursor:pointer;
         transition:background-color .15s var(--ease),transform .15s var(--ease)}
       .on .pz{pointer-events:auto;visibility:inherit}   /* not "visible": the host is hidden while a screenshot is taken for the model */
+      .aiming .pz{pointer-events:none}   /* the agent's input is on its way (see aiming): its clicks are not the user's */
+      :host::backdrop{display:none!important}   /* in the top layer the page's ::backdrop would dim the page behind the card */
       .pz:hover{background:rgba(255,255,255,.22)}
       .pz:active{transform:scale(.97)}
       .pz:focus-visible{outline:2px solid #f4f4f5;outline-offset:2px}
@@ -1935,35 +2005,54 @@
     document.documentElement.appendChild(overlayHost);
     const q = s => sh.querySelector(s);
     ui = { sh, root: q('.root'), cur: q('.cur'), tag: q('.tag'), hl: q('.hl'), pill: q('.txt'), ask: q('.ask'), pz: q('.pz') };
+    if (aimed) aiming();       // (asked where to point before the overlay was there)
     // Only real clicks by the user count: page scripts can't reach this closed shadow root, and synthetic
     // events (isTrusted=false) are ignored so a page can't answer on the user's behalf.
-    // The host is in the page's own DOM, so the page can restyle it with !important CSS (scale it up) until a click anywhere lands on a
-    // button: a click counts only on a button of the size it was made, on screen.
+    // The host is in the page's own DOM, so the page can restyle it with !important CSS (scale it up, make it invisible and move it under the pointer) until a click anywhere
+    // lands on a button: a click counts only on a button of the size it was made, on screen, with the host drawn as it was made (plain). A card can also be covered, so
+    // for its buttons the browser is asked whether they are seen (IntersectionObserver with trackVisibility), once it has had time to look. In the top layer, where the card
+    // is (see seat), it says yes under a page's filter on <html> (as a dark-mode extension puts there) or click-through layer, and no under what really is over the card.
+    // Outside it, where Pause is, a mere filter is a no: Pause and Resume, less than an answer, go by the host's style alone.
+    const sighted = new Map(), held = new Map();       // button of the card -> isVisible at its last report; button -> what was seen at its press
+    const looker = new IntersectionObserver(all => { for (const e of all) sighted.set(e.target, e.isVisible); }, { trackVisibility: true, delay: 100 });
+    for (const b of ui.ask.querySelectorAll('button')) looker.observe(b);
+    const seenNow = b => plain() && (b === ui.pz || performance.now() - cameUp < 400 || sighted.get(b) === true);
+    for (const b of sh.querySelectorAll('button')) for (const type of ['pointerdown', 'keydown']) b.addEventListener(type, () => held.set(b, seenNow(b)));
     const real = e => {
       if (!e.isTrusted) return false;
-      const r = e.currentTarget.getBoundingClientRect();
-      return r.width <= 200 && r.height <= 60 && r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight;
+      const b = e.currentTarget, r = b.getBoundingClientRect(), drawn = plain() && (held.get(b) ?? seenNow(b));
+      held.delete(b);
+      // A click that did not count puts the card on top again: what no look of seat sees (a popover shut and opened between two) is then under it for the next one.
+      if (!drawn && ui.ask.classList.contains('on')) raise();
+      return drawn && r.width <= 200 && r.height <= 60 && r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight;
     };
-    const close = () => { ui.ask.classList.remove('on', 'told'); ui.root.classList.remove('waiting'); overlay.rest(restIdle, restHere); };
+    const close = () => { ui.ask.classList.remove('on', 'told'); ui.root.classList.remove('waiting'); overlay.rest(restIdle, restHere); seat(); };
+    // The extension may have been reloaded under a card or a pill that is up: this script is cut off then (there is no chrome.runtime, or it throws), no answer gets
+    // anywhere, and nothing else can take the overlay down.
+    const cut = () => { close(); overlay.hide(true); };
     for (const [cls, choice] of [['.ask-btns .go', 'done'], ['.ask-btns .no', 'declined']]) {
       q(cls).addEventListener('click', async e => {
         if (!real(e)) return;
         // The answer reaches the agent only while it is waiting on request_user. If it has stopped waiting, say so:
         // it can't be woken from here, and the user has to tell it in its own chat.
-        const r = await chrome.runtime.sendMessage({ sc: 'user', choice }).catch(() => null);
-        if (r?.heard !== false) { close(); return; }
+        let r;
+        try { r = await chrome.runtime.sendMessage({ sc: 'user', choice }).catch(() => null); } catch { cut(); return; }
+        if (r?.heard === true) { close(); return; }        // (no answer at all is not heard: a worker that restarted does not know the card)
         const who = ui.ask.dataset.who;
         ui.ask.querySelector('.who').textContent = choice === 'done' ? 'Thanks' : 'Noted';
         ui.ask.querySelector('.told-why').textContent = `${who} stopped waiting before you finished. Tell it in its chat that you ${choice === 'done' ? 'are done' : 'won\'t do this'}.`;
         ui.ask.classList.add('told');
+        cameUp = performance.now();       // (the note's OK has just come up)
         overlay.status(`Tell ${who} in its chat`);
       });
     }
     q('.ok').addEventListener('click', e => { if (real(e)) close(); });
     // Pause or resume this agent from the page itself (the side panel has the same switch). Real clicks only.
+    // A click leaves the focus where it was: with it on the button, the agent's next Enter or space would press it.
+    q('.pz').addEventListener('mousedown', e => e.preventDefault());
     q('.pz').addEventListener('click', e => {
       if (!real(e)) return;
-      chrome.runtime.sendMessage({ sc: 'user-pause', pause: !ui.paused }).catch(() => {});
+      try { chrome.runtime.sendMessage({ sc: 'user-pause', pause: !ui.paused }).catch(() => {}); } catch { cut(); }
     });
     // While the card is up, tell the extension someone is at the tab (real input only, at most once a
     // second), so request_user can tell "the user is working on it" from "nobody is there".
@@ -1979,6 +2068,37 @@
     return ui;
   }
 
+  // Is our host drawn as it was made? A page can restyle it with !important CSS: faded, filtered, clipped, moved or stretched. (The other ways to hide a card are held off
+  // by !important rules of our own: see the style sheet.)
+  const plain = () => { const c = getComputedStyle(overlayHost); return c.opacity === '1' && c.filter === 'none' && c.clipPath === 'none' && c.zoom === '1' && [c.transform, c.translate, c.rotate, c.scale].every(v => v === 'none'); };
+  let cameUp = 0;       // when the card, or its note, last came up
+  // The topmost modal dialog that is open (showModal()), or null: what the middle of the screen is in (anything outside the topmost one is inert and is not hit).
+  function modal() {
+    for (let p = under(innerWidth / 2, innerHeight / 2); p; p = p.parentElement || p.getRootNode().host) if (p.ownerDocument === document && p.matches('dialog:modal')) return p;
+    return [...document.querySelectorAll('dialog:modal')].at(-1) ?? null;       // (the middle of the screen is in a frame, or the dialog's own layers are over it)
+  }
+  // While the card asks, the host is a popover: in the top layer, where the page's filters, opacity and layers do not reach it. All that is not in an open modal dialog
+  // (often the sign-in that the card is for) is inert and under it, so the host then goes into the topmost one. Back to the root, as it was, once the card is gone. Looked
+  // at while the card is up: a dialog does not say when it opens, and the page may remove it with the card in it, close the popover, or lay its own over it.
+  let seating = 0, raised = new Set();       // raised: what else was in the top layer at the last look
+  // Up again, above everything else in the top layer (unless the page refuses the popover: the browser then says what is over the card).
+  function raise() {
+    if (overlayHost.matches(':popover-open')) overlayHost.hidePopover();
+    overlayHost.showPopover();
+  }
+  function seat() {
+    const asking = ui.ask.classList.contains('on'), home = (asking && modal()) || document.documentElement;
+    if (overlayHost.parentNode !== home) home.appendChild(overlayHost);
+    if (!asking) { overlayHost.popover = null; clearInterval(seating); seating = 0; return; }
+    seating ||= setInterval(seat, 200);
+    if (!overlayHost.popover) overlayHost.popover = 'manual';
+    const c = ui.ask.getBoundingClientRect(), on = overlayHost.getRootNode().elementFromPoint?.(c.x + c.width / 2, c.y + c.height / 2);
+    const others = [...document.querySelectorAll(':popover-open, dialog:modal, :fullscreen')].filter(e => !e.contains(overlayHost));
+    // Closed, or something lies over the card, or something new is in the top layer (its backdrop is over the card even where it is not itself).
+    if (!overlayHost.matches(':popover-open') || (on !== overlayHost && home.contains(on)) || others.some(e => !raised.has(e))) raise();
+    raised = new Set(others);
+  }
+
   // White text on the agent's colour has to be readable: the ink is that colour, darkened until white on it reaches 4.6:1 (the name pill uses it).
   const inkOf = hex => {
     const m = /^#([0-9a-f]{6})$/i.exec(hex);
@@ -1989,7 +2109,7 @@
     while (k > 0 && 1.05 / (lum(rgb.map(v => v * k)) + .05) < 4.6) k -= .005;
     return '#' + rgb.map(v => Math.round(v * k).toString(16).padStart(2, '0')).join('');
   };
-  const paint = color => { if (color) { overlayHost.style.setProperty('--c', color); overlayHost.style.setProperty('--ink', inkOf(color)); } };
+  const paint = color => { if (color) { overlayHost.style.setProperty('--c', color, 'important'); overlayHost.style.setProperty('--ink', inkOf(color), 'important'); } };
   const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;     // the cursor jumps and nothing ripples
   const pauseLabel = () => { ui.pz.textContent = ui.paused ? 'Resume' : 'Pause'; };      // the button says what a click does
   let resumeTimer = 0;      // after a Resume nothing else takes the pill down (the agent's next action brings it back, and rest() takes it down again)
@@ -2029,6 +2149,7 @@
     // here: the agent's latest call was on this tab. In a tab it used before (not here) only the outline stays: the pill and the cursor are where it works now.
     // Says whether an overlay is up here (for the service worker to know which tabs to go on keeping up).
     rest(idle, here = true) {
+      if (aimed) aiming(300);       // (not at once: a call that ends on another tab of the session reaches this one too)
       restIdle = idle; restHere = here;
       const up = !!ui && ui.root.classList.contains('on');
       if (up && !ui.root.classList.contains('waiting') && !ui.paused) {
@@ -2063,6 +2184,7 @@
     // Glide the cursor to (x,y). Duration scales with distance so short hops feel snappy; fast mode
     // keeps the glide under ~120 ms so it doesn't hold up the action.
     async move(x, y, fast) {
+      aiming();
       const u = ensureOverlay();
       const d = Math.hypot(x - pos.x, y - pos.y);
       const ms = Math.round(fast ? Math.min(120, Math.max(50, d * 0.2)) : Math.min(480, Math.max(140, d * 0.6)));
@@ -2074,6 +2196,7 @@
       return { ...pos };
     },
     ripple(x, y) {
+      aiming(0);
       if (calm()) return;
       const u = ensureOverlay();
       const r = document.createElement('div');
@@ -2086,7 +2209,7 @@
     // ref points at the card's buttons.
     ask(who, why, color) {
       const u = ensureOverlay();
-      if (!overlayHost.isConnected) document.documentElement.appendChild(overlayHost);
+      if (!u.ask.classList.contains('on')) cameUp = performance.now();       // (shown again where it is up, it does not come up anew)
       paint(color);
       u.ask.classList.remove('told');
       u.ask.dataset.who = who;
@@ -2097,6 +2220,7 @@
       u.root.classList.remove('think', 'aside');
       u.root.classList.add('on', 'waiting');
       this.status(`Waiting for you: ${why}`);
+      seat();
     },
     paused(on, who) {
       const u = ensureOverlay();
@@ -2104,10 +2228,11 @@
       clearTimeout(resumeTimer);
       if (on) { clearTimeout(idleTimer); u.root.classList.remove('think', 'aside'); u.root.classList.add('on'); }       // the pause is what the pill says now
       else resumeTimer = setTimeout(() => overlay.hide(), 3000);
+      aiming(0);
       pauseLabel();
       this.status(on ? `${who} is paused` : `${who} can go on`);
     },
-    clearAsk() { if (ui) { ui.ask.classList.remove('on', 'told'); ui.root.classList.remove('waiting'); this.rest(restIdle, restHere); } },
+    clearAsk() { if (ui) { ui.ask.classList.remove('on', 'told'); ui.root.classList.remove('waiting'); this.rest(restIdle, restHere); seat(); } },
     pauseRect() {                // test hook: where the user would click to pause or resume, and whether the button is there to be clicked
       const pz = ensureOverlay().pz, b = pz.getBoundingClientRect(), c = getComputedStyle(pz);
       return { x: b.left + b.width / 2, y: b.top + b.height / 2, w: b.width, h: b.height, label: pz.textContent, on: ui.root.classList.contains('on'), visibility: c.visibility, pointerEvents: c.pointerEvents };

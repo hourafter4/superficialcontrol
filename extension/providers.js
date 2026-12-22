@@ -1,5 +1,6 @@
 // Model providers for the side panel's picker, the connection check that runs before a model is saved, and the PKCE
 // pieces of "Sign in with OpenRouter". Pure module (no chrome.* calls, no DOM) so it runs under Node for tests.
+import { tuning } from './agent.js';
 
 // kind: 'key' (paste a key), 'oauth' (sign in, or paste a key), 'local' (a model on this computer), 'custom' (any address).
 // provider: the wire format agent.js speaks to it. keyUrl: where the user makes a key. models: suggestions, the first is the default.
@@ -74,7 +75,7 @@ export async function checkConnection(cfg, { fetch = globalThis.fetch, timeoutMs
     ? {                                                  // the address and headers agent.js uses
       url: `${cfg.baseUrl || 'https://api.anthropic.com'}/v1/messages`,
       headers: { 'content-type': 'application/json', 'x-api-key': cfg.apiKey, 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' },
-      body: { model: cfg.model, max_tokens: 5, messages },
+      body: { model: cfg.model, max_tokens: 5, messages, ...tuning(cfg) },
     }
     : {
       url: `${cfg.baseUrl.replace(/\/$/, '')}/chat/completions`,
@@ -83,7 +84,7 @@ export async function checkConnection(cfg, { fetch = globalThis.fetch, timeoutMs
         ...(cfg.preset === 'opencode-go' ? { 'x-opencode-session': cfg.session || newSession() } : {}),
       },
       // OpenAI's newer models refuse max_tokens and want max_completion_tokens; every other address is asked the usual way first.
-      body: { model: cfg.model, messages, [cfg.preset === 'openai' ? 'max_completion_tokens' : 'max_tokens']: 5, stream: false },
+      body: { model: cfg.model, messages, [cfg.preset === 'openai' ? 'max_completion_tokens' : 'max_tokens']: 5, stream: false, ...tuning(cfg) },
     };
   const wait = patient(timeoutMs);
   const post = body => wait.within(fetch(req.url, { method: 'POST', headers: req.headers, body: JSON.stringify(body), signal: wait.signal }));

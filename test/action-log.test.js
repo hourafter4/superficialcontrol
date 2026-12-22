@@ -18,7 +18,7 @@ const { serve } = await import('./server.js');
 const { BrowserClient } = await import('../bridge/client.js');
 const { Client } = await import('@modelcontextprotocol/sdk/client/index.js');
 const { StdioClientTransport } = await import('@modelcontextprotocol/sdk/client/stdio.js');
-const { LOG_MAX, LOG_DAYS, placeOf, subject, seenSubject, valueSays, outcomeOf, errorSays, entryOf, pruned } = await import('../extension/actionlog.js');
+const { LOG_MAX, LOG_DAYS, placeOf, subject, seenSubject, valueSays, coveredBy, outcomeOf, errorSays, entryOf, pruned } = await import('../extension/actionlog.js');
 
 let ctx, sw, srv, base, host, reader;
 const text = c => c.filter(x => x.type === 'text').map(x => x.text).join('\n');
@@ -100,6 +100,13 @@ test('how it went: done, allowed, refused (a site), denied (an action), covered,
   assert.equal(outcomeOf(new Error('x'), false), 'error');
   assert.equal(errorSays(new Error('Typed 14 chars, but textbox "Email" still shows "hunter2": the text did not go in.\nsecond line')), 'Typed 14 chars, but textbox … still shows …: the text did not go in.');
   assert.equal(errorSays(new Error('no option "Gold"; options: Free, Pro, Team')), 'no option …');
+  // A key is quoted as it was sent: its own quotes and backslashes must not let it through.
+  for (const key of ['hunter2\\', 'pa"ss', 'a"b"c', 'x\\"y']) assert.equal(errorSays(new Error(`unknown key "${key}"`)), 'unknown key …', key);
+  // A click on plain text is named by its tag, not by what it says, and so is what covers a control.
+  assert.equal(subject({ desc: '(10, 20) on <p> "My diagnosis is private"' }), '<p>');
+  assert.equal(subject({ desc: '(10, 20) on <div>' }), '<div>');
+  assert.equal(coveredBy({ covered: '<div> "We value your privacy"' }), 'covered by <div>');
+  assert.equal(coveredBy({ covered: '<div.fc-dialog-overlay>' }), 'covered by <div.fc-dialog-overlay>');
   assert.equal(errorSays(new Error(`The user did not allow “Pay”. ${'x'.repeat(200)}`)).length, 120);
   const e = entryOf({ act: 'click', url: 'https://a.example/p?q=1', el: 'button "Pay"', note: '', allowed: false }, 'Claude Code', '#8958FE', new Error('boom'), 5);
   assert.deepEqual(e, { t: 5, a: 'Claude Code', c: '#8958FE', act: 'click', url: 'https://a.example/p', el: 'button "Pay"', out: 'error', err: 'boom' });
@@ -276,6 +283,33 @@ test('a click that was not made because something covers the control is an entry
     const log = await entriesOf('Covered');
     assert.deepEqual(log.map(shape).slice(1), [['click', 'link "Business"', 'covered by iframe "SP Consent Message" (sp_message_iframe_1533641)', 'covered']]);
     assert.equal(log[1].err, undefined);
+  } finally { A.close(); }
+});
+
+test("a click on plain text, and a control that plain text covers, are named by their tags: the page's words are not kept", async () => {
+  const A = new BrowserClient('Blind');
+  try {
+    await A.call('navigate', { url: `${base}/form.html?words` });
+    const page = ctx.pages().find(p => p.url().includes('form.html?words'));
+    await page.evaluate(() => { const p = document.createElement('p'); p.textContent = 'My diagnosis is private'; document.body.prepend(p); });
+    const box = await page.locator('p:has-text("diagnosis")').boundingBox();
+    await A.call('computer', { action: 'left_click', coordinate: [Math.round(box.x + 20), Math.round(box.y + box.height / 2)] });
+    const tree = text(await A.call('read_page', { full: true }));
+    await page.evaluate(() => { const d = document.createElement('div'); d.textContent = 'We value your privacy'; d.style.cssText = 'position:fixed;inset:0;background:#fff;z-index:9'; document.body.append(d); });
+    await fails(A.call('computer', { action: 'left_click', ref: ref(tree, /button "Create account"/) }));
+    const log = await entriesOf('Blind');
+    assert.deepEqual(log.filter(e => e.act === 'click').map(shape), [['click', '<p>', '', 'done'], ['click', 'button "Create account"', 'covered by <div>', 'covered']]);
+    assert.doesNotMatch(JSON.stringify(log), /diagnosis|privacy/);
+  } finally { A.close(); }
+});
+
+// An agent may close a tab whose address is not there yet: the log says where it was going.
+test('a tab closed before its page has come is logged with the address it was going to', async () => {
+  const A = new BrowserClient('Quick closer');
+  try {
+    const made = /tabId=(\d+)/.exec(text(await A.call('tabs_create', { url: `${base}/delay/3000` })))[1];
+    await A.call('tabs_close', { tabId: Number(made) });
+    assert.deepEqual((await entriesOf('Quick closer')).map(e => [e.act, e.url]), [['tabs_create', `${base}/delay/3000`], ['tabs_close', `${base}/delay/3000`]]);
   } finally { A.close(); }
 });
 
@@ -594,6 +628,27 @@ test('nothing older than a week stays: the next write drops it', async t => {
     assert.deepEqual(raw.map(e => [e.a, e.act]), [['Eight days on', 'read_page']], 'the day-old entries are a week old now');
     await unskip(sw);
   } finally { A.close(); }
+});
+
+test('nothing older than a week is kept or shown, also when no call comes to write it: the heartbeat drops it, and so does opening the Log, and a worker that starts', async t => {
+  t.after(() => unskip(sw));
+  const gone = async (agent, what) => until(async () => !(await stored())?.some(e => e.a === agent), what, 8000);
+  const written = agent => until(async () => (await stored())?.some(e => e.a === agent), 'the entry to be written');
+  const call = async name => { const A = new BrowserClient(name); try { await A.call('navigate', { url: `${base}/form.html?old` }); } finally { A.close(); } await written(name); };
+  await call('Heartbeat');
+  await skip(sw, (LOG_DAYS + 1) * 86400000);
+  await sw.evaluate(() => chrome.alarms.create('bridge-heartbeat', { when: globalThis.realNow() + 100, periodInMinutes: 0.5 }));
+  await gone('Heartbeat', 'the heartbeat to drop it from storage');
+  await unskip(sw);
+  await call('Opened');
+  await skip(sw, (LOG_DAYS + 1) * 86400000);
+  assert.equal((await logNow()).some(e => e.a === 'Opened'), false, 'not sent to the panel');
+  await gone('Opened', 'opening the Log to drop it from storage');
+  await unskip(sw);
+  await sleep(2500);                                        // (nothing is waiting to be written over what is put there now)
+  await sw.evaluate(t => chrome.storage.local.set({ actionLog: [{ t, a: 'Before the restart', c: '#8958FE', act: 'click', url: '', out: 'done' }] }), Date.now() - (LOG_DAYS + 1) * 86400000);
+  await restartWorker();
+  await gone('Before the restart', 'a worker that starts to drop it from storage');
 });
 
 test('Clear log asks once more, then empties the log in the panel, in memory and in storage', async () => {

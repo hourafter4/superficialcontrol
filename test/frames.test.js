@@ -5,6 +5,7 @@ import os from 'node:os';
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { skip, unskip } from './clock.js';
 
 const SC_HOME = `${os.tmpdir()}/sc-frames`;
 fs.rmSync(SC_HOME, { recursive: true, force: true });
@@ -167,4 +168,110 @@ test('a click in the frame goes through the check before an action: "Pay now" in
     await sleep(200);
     assert.match(await title(), /paid/, 'and it was, when the user allowed it');
   } finally { await set({ confirmActions: 'off' }); for (const p of prompts()) await p.close().catch(() => {}); }
+});
+
+// ---------- a control of the frame that is reached some other way is looked at in the frame too ----------
+const done = () => ctx.pages().find(p => p.url().includes('account.html')).frames().find(f => f.url().includes('account-frame')).evaluate(() => document.getElementById('done').textContent);
+const account = async (query = '') => { await open(`account.html${query}`); return text(await A.call('read_page', { full: true })); };
+const asking = async fn => {
+  await set({ confirmActions: 'money' });
+  try { await fn(); } finally { await set({ confirmActions: 'off' }); for (const p of prompts()) await p.close().catch(() => {}); }
+};
+const file = new URL('./fixtures/item.html', import.meta.url).pathname;
+
+test('an option that form_input picks in a dropdown of a frame of another site is looked at in the frame: "Delete account" asks', () => asking(async () => {
+  const box = ref(await account(), /^combobox "Action"/);
+  const [asked, err] = await Promise.all([answer('deny'), fails(A.call('form_input', { ref: box, value: 'Delete account' }))]);
+  assert.match(asked, /click .Delete account./);
+  assert.match(err, /did not allow clicking .Delete account./);
+  assert.doesNotMatch(await done(), /picked/, 'not picked');
+  assert.match(text(await A.call('form_input', { ref: box, value: 'Keep' })), /picked "Keep"/, 'and an option that does nothing of the kind does not ask');
+  assert.equal(prompts().length, 0);
+}));
+
+test('a key press while the focus is in a frame of another site is looked at in that frame: Enter on its "Delete account" asks', () => asking(async () => {
+  const tree = await account();
+  await A.call('computer', { action: 'left_click', ref: ref(tree, /^textbox "Reason"/) });          // (the focus is in the frame)
+  const [asked, err] = await Promise.all([answer('deny'), fails(A.call('computer', { action: 'key', text: 'Tab Enter' }))]);       // (Tab: on to the button)
+  assert.match(asked, /press Enter on .Delete account./);
+  assert.match(err, /did not allow pressing Enter on .Delete account./);
+  const [again] = await Promise.all([answer('deny'), fails(A.call('computer', { action: 'key', text: 'Enter' }))]);       // (the first key of a call, which comes with the look of the page)
+  assert.match(again, /press Enter on .Delete account./);
+  assert.doesNotMatch(await done(), /deleted/, 'not pressed');
+}));
+
+test('typing with no ref while a password field of a frame of another site has the focus is looked at in that frame: "sensitive" asks', async () => {
+  await A.call('computer', { action: 'left_click', ref: ref(await account(), /^textbox "Password"/) });       // (the focus is in the frame)
+  await set({ permMode: 'sensitive', sites: {} });
+  try {
+    await sleep(100);
+    const [asked, err] = await Promise.all([answer('deny'), fails(A.call('computer', { action: 'type', text: 'hunter22' }))]);
+    assert.match(asked, /type into a password field/);
+    assert.match(err, /did not allow .* to type into a password field/);
+    const frame = ctx.pages().find(p => p.url().includes('account.html')).frames().find(f => f.url().includes('account-frame'));
+    assert.equal(await frame.evaluate(() => document.getElementById('pw').value), '', 'not typed');
+  } finally { await set({ permMode: 'act' }); for (const p of prompts()) await p.close().catch(() => {}); }
+});
+
+test('typing with the ref of the frame itself clicks its middle: a password field there is looked at in the frame too', async () => {
+  const tree = await account();
+  const frame = ctx.pages().find(p => p.url().includes('account.html')).frames().find(f => f.url().includes('account-frame'));
+  await frame.evaluate(() => { document.getElementById('pw').style.cssText = 'position:fixed;left:250px;top:190px;width:200px;height:40px'; });       // (where a click on the iframe lands)
+  await set({ permMode: 'sensitive', sites: {} });
+  try {
+    await sleep(100);
+    const [asked, err] = await Promise.all([answer('deny'), fails(A.call('computer', { action: 'type', ref: ref(tree, /^iframe "Account form"/), text: 'hunter22' }))]);
+    assert.match(asked, /type into a password field/);
+    assert.match(err, /did not allow .* to type into a password field/);
+    assert.equal(await frame.evaluate(() => document.getElementById('pw').value), '', 'not typed');
+  } finally { await set({ permMode: 'act' }); for (const p of prompts()) await p.close().catch(() => {}); }
+});
+
+test('a key press with the focus on the page itself costs no look of its own, though a frame of the page is read', () => asking(async () => {
+  await account();
+  await sw.evaluate(() => {
+    const run = chrome.scripting.executeScript.bind(chrome.scripting);
+    globalThis.realRun = run;
+    globalThis.aims = 0;
+    chrome.scripting.executeScript = o => { if (o.args?.[0] === 'aim') aims++; return run(o); };
+  });
+  try {
+    await A.call('computer', { action: 'key', text: 'Enter' });
+    assert.equal(await sw.evaluate(() => aims), 0);
+  } finally { await sw.evaluate(() => { chrome.scripting.executeScript = realRun; }); }
+}));
+
+test('file_upload on an input in a frame of another site is refused before the click: no chooser would come, and the browser would open its own file picker', async () => {
+  const input = ref(await account(), /^button "Attach CV"/);
+  const said = await fails(A.call('file_upload', { ref: input, paths: [file] }));
+  assert.match(said, /^Not attached: button "Attach CV" is in a frame of another site/);
+  assert.match(said, /request_user/);
+  assert.doesNotMatch(await done(), /file clicked/, 'not clicked');
+});
+
+test('a frame of the same site on another address is in the page\'s process: its file input takes a file', async () => {
+  const other = await serve();
+  try {
+    const input = ref(await account(`?origin=${encodeURIComponent(other.base)}`), /^button "Attach CV"/);
+    assert.match(text(await A.call('file_upload', { ref: input, paths: [file] })), /^Attached item\.html to button "Attach CV"\./);
+    assert.match(await done(), /file item\.html;/);
+  } finally { other.srv.close(); }
+});
+
+// Last: the question about the frame's site is left unanswered for this session.
+test('find while the user has not answered whether the frame\'s site is allowed says so, not that nothing matches', async t => {
+  t.after(() => unskip(sw));
+  const B = new BrowserClient('frames-find');          // (a session that has not been allowed the frame's site)
+  try {
+    await B.call('navigate', { url: `${base}/covered-wall.html` });       // (in "act", where nothing is asked)
+    await sleep(600);
+    await set({ permMode: 'ask', sites: { [host()]: true } });
+    const said = B.call('find', { query: 'Accept all' }).then(text, e => e.message);
+    const win = await ctx.waitForEvent('page', { predicate: p => p.url().includes('permission.html'), timeout: 20000 });
+    await win.waitForSelector('#title');
+    await skip(sw, 46000);                                  // (the 45 s that a call waits for an answer)
+    assert.match(await said, /^Waiting for the user to allow frames-find on localhost:\d+: a prompt is open in the browser\./);
+    await unskip(sw);
+    await press(win, '#deny');
+  } finally { B.close(); await set({ permMode: 'act', sites: {} }); }
 });

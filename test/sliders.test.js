@@ -84,3 +84,18 @@ test('in a batch a slider is set with the fields around it, as any field is', as
     { tool: 'form_input', args: { ref: ref(nav, /^slider "Start time: 2023"/), value: 1999 } }] }));
   assert.match(out, /^1\. form_input: slider "Narrow by Price": value set to 0; it shows "Free"\n2\. form_input: slider "Start time: 2023": value set to 1999/);
 });
+
+test('a number with thousands separators is read right for a slider of divs (and "1,5" is one and a half); what is not a number is refused', async () => {
+  const nav = text(await A.call('navigate', { url: `${base}/slider-keys.html` }));
+  const price = ref(nav, /^slider "Price"/), rating = ref(nav, /^slider "Rating"/);
+  const at = id => ctx.pages().find(p => p.url().includes('slider-keys')).getAttribute(`#${id}`, 'aria-valuenow');
+  for (const [value, set] of [['1,000', 1000], ['$1,001', 1001], ['1,002.0', 1002], ['1 000', 1000], ['about 1,003 items', 1003]]) {
+    assert.equal(text(await A.call('form_input', { ref: price, value })), `slider "Price": value set to ${set}`, value);
+    assert.equal(await at('price'), String(set), value);
+  }
+  assert.equal(text(await A.call('form_input', { ref: rating, value: '1,5' })), 'slider "Rating": value set to 1.5');
+  assert.equal(text(await A.call('form_input', { ref: rating, value: '2,50' })), 'slider "Rating": value set to 2.5');
+  for (const value of ['1.000,5', '1,2,3', 'one thousand'])
+    assert.match(await fails(A.call('form_input', { ref: price, value })), /give a number from 0 to 2000/, value);
+  assert.equal(await at('price'), '1003', 'where it was');
+});

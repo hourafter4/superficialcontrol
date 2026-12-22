@@ -1,0 +1,8 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Covered drag</title>
+<style>body{margin:0;font:14px system-ui}.card{position:absolute;left:40px;width:160px;height:40px;background:#ccc;user-select:none}</style></head>
+<body>
+<div class="card" role="button" tabindex="0" id="a" style="top:20px">Card A</div>
+<div class="card" role="button" tabindex="0" id="b" style="top:300px">Card B</div>
+<div style="position:fixed;left:0;top:0;width:400px;height:150px;background:#fff">cookie notice</div>
+<script>window.ev = []; for (const t of ['mousedown', 'mouseup']) addEventListener(t, e => ev.push(`${t}:${e.target.id || e.target.tagName}`), true);</script>
+</body></html>

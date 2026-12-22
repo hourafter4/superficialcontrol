@@ -5,13 +5,14 @@ import os from 'node:os';
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import path from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 
 const SC_HOME = `${os.tmpdir()}/sc-session-end`;
 fs.rmSync(SC_HOME, { recursive: true, force: true });
 process.env.SC_HOME = SC_HOME;
-const { launch, EXT_ID } = await import('./launch.js');
+const { launch, profileDir, EXT_ID } = await import('./launch.js');
 const { serve } = await import('./server.js');
 const { BrowserClient } = await import('../bridge/client.js');
 
@@ -598,4 +599,114 @@ test('when the bridge goes, the sessions that came through it end; a named one (
   assert.ok(await tab(tn), 'the named session\'s tab stays');
   await until(() => hosts().some(p => p !== host), 'Chrome to start a new host', 15000);
   assert.match(text(await N.call('tabs_context', {})), new RegExp(`tabId=${tn} `), 'the CLI\'s next call finds its tab');
+});
+
+// The side panel's own agent, over its port, from a page of the extension (one call at a time).
+const asPanel = (page, id, tabId, args) => page.evaluate(([id, tabId, args]) => new Promise(res => {
+  const port = window.sc ??= chrome.runtime.connect({ name: 'panel' });
+  port.onMessage.addListener(m => { if (m.id === id) res(m.result ?? m.error); });
+  port.postMessage({ id, tool: 'computer', args, tabId, label: 'Test model' });
+}), [id, tabId, args]);
+
+test("when the side panel's run is over the tab is the user's again (no debugger, no agent group, not the panel's), and the next message takes it again", async t => {
+  const page = await ctx.newPage(), side = await ctx.newPage();
+  t.after(async () => { await side.close(); await page.close(); await user.bringToFront(); });
+  await page.goto(`${base}/popups.html?run`);
+  const tabId = await sw.evaluate(async u => (await chrome.tabs.query({ url: u }))[0].id, `${base}/popups.html?run`);
+  await side.goto(`chrome-extension://${EXT_ID}/welcome.html`);
+  await page.bringToFront();
+  // Whether the extension's debugger is on the tab: a command goes through only then (getTargets says "attached" for Playwright's own connection too).
+  const attached = () => sw.evaluate(id => chrome.debugger.sendCommand({ tabId: id }, 'Runtime.evaluate', { expression: '1' }).then(() => true, () => false), tabId);
+  const card = async () => (await side.evaluate(() => chrome.runtime.sendMessage({ sc: 'bridge' }))).sessions.find(x => x.panel);
+  const ended = () => side.evaluate(tabId => window.sc.postMessage({ ended: true, tabId }), tabId);
+
+  assert.match(await asPanel(side, 1, tabId, { action: 'key', text: 'Tab' }), /Pressed Tab/);
+  assert.deepEqual([await attached(), (await tab(tabId)).groupId !== -1], [true, true], 'while the run goes on');
+  await ended();
+  await until(async () => !(await attached()) && (await tab(tabId)).groupId === -1, 'the debugger and the group to be gone');
+  assert.deepEqual((await card()).tabs.map(x => x.id), [tabId], 'its card still says where it worked');
+  await page.click('a');                                    // the user opens a link of the page in a new tab: it is theirs
+  const opened = await until(async () => (await state()).tabs.find(x => x.url.includes('item.html?i=Link')), 'the new tab');
+  await sleep(500);
+  assert.equal((await tab(opened.id)).groupId, -1, 'not put in the agent\'s group');
+  await sw.evaluate(id => chrome.tabs.remove(id), opened.id);
+
+  await page.bringToFront();
+  assert.match(await asPanel(side, 2, tabId, { action: 'key', text: 'Tab' }), /Pressed Tab/);
+  assert.notEqual((await tab(tabId)).groupId, -1, 'taken again');
+
+  // Paused by the user: the debugger goes all the same, and the tab stays the panel's, so that the Resume button of the pill on the page still finds its agent.
+  await side.evaluate(() => chrome.runtime.sendMessage({ sc: 'session-pause', id: 'panel', pause: true }));
+  await ended();
+  await until(async () => !(await attached()) && (await tab(tabId)).groupId === -1, 'the debugger and the group to be gone');
+  await sw.evaluate(id => chrome.scripting.executeScript({ target: { tabId: id }, func: () => { chrome.runtime.sendMessage({ sc: 'user-pause', pause: false }); } }), tabId);
+  await until(async () => (await card()).paused === false, 'resumed from the page');
+});
+
+test('an answer on a card that no agent waits for any more (the worker restarted and forgot it) is not taken as heard: the card says to tell the agent', async t => {
+  const A = agent('Forgotten', 'forgotten-cli');            // a named one: what a restarted worker leaves alone, card and all
+  await A.call('navigate', { url: `${base}/form.html?forgotten` });
+  const [tabId] = await tabIds(A);
+  const page = ctx.pages().find(p => p.url().includes('form.html?forgotten'));
+  t.after(async () => { await page.close(); await user.bringToFront(); });
+  await A.call('request_user', { reason: 'Sign in', timeout_s: 1 });
+  await restartWorker();
+  const inTab = func => sw.evaluate(([id, src]) => chrome.scripting.executeScript({ target: { tabId: id }, func: src === 'rect' ? () => window.__sc.overlay.askRect('go') : () => {
+    for (const host of document.documentElement.children) { const ask = chrome.dom.openOrClosedShadowRoot(host)?.querySelector('.ask'); if (ask) return `${ask.className}: ${ask.textContent}`; }
+  } }), [tabId, func]).then(r => r[0].result);
+  const at = await inTab('rect');
+  await page.mouse.click(at.x, at.y);                       // the user presses Done
+  await until(async () => (await inTab('card'))?.includes('told'), 'the card to say that the agent is to be told');
+  assert.match(await inTab('card'), /stopped waiting/);
+});
+
+// The hosts this test's browser has running (their sockets are in this test's SC_HOME).
+const alive = pid => { try { process.kill(pid, 0); return true; } catch { return false; } };
+const hosts = () => fs.readdirSync(`${SC_HOME}/run`).filter(f => f.endsWith('.sock')).map(f => Number(f.split('.')[0])).filter(alive);
+async function newHost() {
+  const [was] = await until(() => hosts().length && hosts(), 'a host', 15000);
+  process.kill(was);                                        // started by this test's browser, in this test's SC_HOME
+  await until(() => hosts().some(p => p !== was), 'Chrome to start a new host', 15000);
+}
+
+test('a call that was still running when the bridge went is not answered into the next host, which counts its calls from 1 again: another agent would get its answer', async () => {
+  await newHost();                                          // (one of its own, so that both count from 1)
+  const A = agent('Left behind');
+  await A.call('tabs_context', {});                         // call 1 of this host
+  const running = A.call('browser_batch', { actions: [{ tool: 'computer', args: { action: 'wait', duration: 5 } }] }).catch(e => e.message);     // call 2, still running
+  await sleep(500);
+  await newHost();
+  const B = agent('Newcomer');
+  await B.call('tabs_context', {});                         // call 1 of the next host
+  const out = text(await B.call('computer', { action: 'wait', duration: 3 }));                  // call 2: it is still waiting when A's call ends
+  assert.match(out, /^Waited\./, 'B gets its own answer');
+  assert.doesNotMatch(out, /computer wait/);
+  await running;
+});
+
+// Last: it takes the bridge's registration away.
+test('with no host to start, the worker does not try every 2 s for ever: it leaves it to the heartbeat, and to a page that shows the status', async () => {
+  const manifest = path.join(profileDir('.profiles/session-end'), 'NativeMessagingHosts/com.superficialcontrol.bridge.json');
+  const saved = fs.readFileSync(manifest);
+  await panel.close();                                      // (the side panel shows the status)
+  for (const p of ctx.pages().filter(p => p.url().startsWith('chrome-extension://'))) await p.close();
+  await sw.evaluate(() => { const real = globalThis.realConnect = chrome.runtime.connectNative; globalThis.connects = 0; chrome.runtime.connectNative = function (...a) { globalThis.connects++; return real.apply(this, a); }; });
+  const tries = () => sw.evaluate(() => globalThis.connects);
+  try {
+    fs.rmSync(manifest);
+    for (const host of hosts()) process.kill(host);         // the host that had said hello goes: one try 2 s on
+    await until(async () => await tries() >= 1, 'a try after the host that had greeted', 6000);
+    await sleep(5000);
+    assert.ok(await tries() <= 2, `${await tries()} tries in 5 s (the heartbeat may come once)`);
+    const page = await ctx.newPage();
+    await page.goto(`chrome-extension://${EXT_ID}/welcome.html`);      // it keeps a "status" port open
+    const before = await tries();
+    await until(async () => await tries() >= before + 2, 'two more tries, one every 2 s while a page shows the status', 5000);
+    fs.writeFileSync(manifest, saved);                      // the setup has run
+    await until(async () => (await page.evaluate(() => chrome.runtime.sendMessage({ sc: 'bridge' }))).connected, 'the page to see the bridge', 6000);
+    await page.close();
+  } finally {
+    fs.writeFileSync(manifest, saved);
+    await sw.evaluate(() => { chrome.runtime.connectNative = globalThis.realConnect; });
+  }
 });
