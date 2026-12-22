@@ -142,6 +142,11 @@
 
 <main>
 <div id="agents" role="tabpanel" aria-labelledby="viewAgents">
+  <div class="connect" id="access" hidden>
+    <p class="lead">Superficial needs access to websites</p>
+    <p class="sub">Chrome does not allow it on every site, so agents cannot use pages there. Allowing it does not change what Superficial asks you: by default, agents ask before each new site.</p>
+    <button type="button" class="primary" id="allowAccess">Allow access</button>
+  </div>
   <p class="bridge" id="bridge"><span class="dot"></span><span id="bridgeText">Checking for coding agents…</span></p>
   <div class="connect" id="connect" hidden>
     <p class="lead" id="connectLead">Connect your coding agents</p>

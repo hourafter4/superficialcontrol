@@ -59,7 +59,7 @@ const use = want => { if (want === undefined) delete process.env.SC_BROWSER; els
 const NOT_SET_UP = () => `The agent browser is not set up yet. Ask the user to run \`${browserCommand()}\` and follow the steps it prints.`;
 const COULD_NOT_START = () => `Could not start Google Chrome for the agent browser. Ask the user to run \`${browserCommand()}\` to see why, or to set SC_BROWSER=main to use their own browser.`;
 const CLI_COULD_NOT_START = () => `Could not start Google Chrome for the agent browser. Check that Google Chrome is installed and that ${AGENT_PROFILE} can be written to, or set SC_BROWSER=main to have your agents use your own browser.`;
-const DID_NOT_CONNECT = () => `The agent browser did not connect within 30 s. Ask the user to check that the Superficial Control extension is on in its chrome://extensions, or to run \`${browserCommand()}\`.`;
+const DID_NOT_CONNECT = () => `The agent browser did not connect within 30 s. Ask the user to check that the Superficial Control extension is on in its chrome://extensions, or to run \`${browserCommand()}\`. If it is on, and Superficial was updated since this agent started, restart the agent (or reconnect its sc tools).`;
 
 const text = t => ({ content: [{ type: 'text', text: t }] });
 const moved = to => ({ moved: to, error: `this call is for the ${to} browser` });     // the answer for a call that is for the other browser
@@ -665,6 +665,17 @@ test('a lock older than a minute is taken over even if its pid is alive', async 
     assert.equal(calls().length, 1);
     assert.equal(fs.existsSync(LOCK), false);
   } finally { other.kill(); }
+});
+
+test('a new profile starts with the icon pinned; one that Chrome has been in is left as it is', () => {
+  reset();
+  const prefs = `${AGENT_PROFILE}/Default/Preferences`;
+  launchAgentBrowser();
+  assert.deepEqual(JSON.parse(fs.readFileSync(prefs, 'utf8')), { extensions: { pinned_extensions: EXT_IDS } });
+  assert.equal(extensionInstalled(), false);                       // (pinned is not installed)
+  fs.writeFileSync(prefs, '{"extensions":{"pinned_extensions":[]}}');              // the user unpinned it
+  launchAgentBrowser();
+  assert.equal(fs.readFileSync(prefs, 'utf8'), '{"extensions":{"pinned_extensions":[]}}');
 });
 
 test('an extension older than 0.4.0 gets a window at the start: it cannot make one for the first tab', async () => {

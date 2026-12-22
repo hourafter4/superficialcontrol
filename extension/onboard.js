@@ -33,6 +33,16 @@ export function copyOnClick(button, text) {      // text: what to copy, or a fun
   });
 }
 
+// Chrome can keep the extension from websites ("Site access" in chrome://extensions). The notice, hidden while it has every site, says so, and its button asks Chrome for them, which Chrome
+// does in a dialog of its own.
+export function watchAccess(notice, button) {
+  const show = () => chrome.permissions.contains({ origins: ['<all_urls>'] }).then(all => { notice.hidden = all; });
+  button.addEventListener('click', () => chrome.permissions.request({ origins: ['<all_urls>'] }).catch(() => {}));
+  chrome.permissions.onAdded.addListener(show);
+  chrome.permissions.onRemoved.addListener(show);
+  show();
+}
+
 // Keep a status element in sync with the bridge while the page is open. The service worker pushes a snapshot over a
 // port whenever something changes. A worker from before that port (the extension was updated but not reloaded yet)
 // sends nothing: if no snapshot comes within 1.5 s, ask it every second as before. A worker that is gone does not say which browser

@@ -87,12 +87,22 @@ function registerHost() {
     { stdio: 'ignore', env: { ...process.env, SC_NODE: stableNode() } }).status === 0;
 }
 
+// A new profile starts with the extension's icon on the toolbar, where the side panel is opened from: Chrome puts it behind the puzzle icon,
+// and an extension cannot pin itself. Only before Chrome's first start there: after that the toolbar is as the user has it.
+function pinIcon() {
+  try {
+    fs.mkdirSync(`${AGENT_PROFILE}/Default`, { recursive: true });
+    fs.writeFileSync(`${AGENT_PROFILE}/Default/Preferences`, JSON.stringify({ extensions: { pinned_extensions: EXT_IDS } }), { flag: 'wx', mode: 0o600 });
+  } catch { /* there is one already (or it cannot be written: then the icon is not pinned, no more) */ }
+}
+
 // Opens Chrome on the agent profile; false if it could not be started (no host registered, or `open` failed). An agent's call asks
 // for it in the background (-g) and with no window: a Chrome that opens one as it starts comes to the front for a second or two all the
 // same. The extension makes the window when an agent needs a tab, and that takes no focus. The user's own `sc browser` leaves both out,
 // and may pass a page to open.
 export function launchAgentBrowser({ background = false, url } = {}) {
   if (!registerHost()) return false;
+  pinIcon();
   const open = spawnSync(process.env.SC_OPEN || '/usr/bin/open', [...(background ? ['-g'] : []), '-na', 'Google Chrome', '--args',
     `--user-data-dir=${AGENT_PROFILE}`, '--no-first-run', '--no-default-browser-check', ...(background && !needsWindow() ? ['--no-startup-window'] : []), ...(url ? [url] : [])], { stdio: 'ignore' });
   return open.status === 0;
@@ -157,7 +167,7 @@ export async function ensureAgentBrowser({ ready, asked = false, timeoutMs, inte
           if (!launchAgentBrowser(setUp ? { background: true } : { url: addPage() })) throw new Error(`${COULD_NOT_START} Ask the user to run \`${browserCommand()}\` to see why, or to set SC_BROWSER=main to use their own browser.`);
         }
       }
-      if (Date.now() >= deadline) throw new Error(setUp ? `The agent browser did not connect within 30 s. Ask the user to check that the Superficial Control extension is on in its chrome://extensions, or to run \`${browserCommand()}\`.`
+      if (Date.now() >= deadline) throw new Error(setUp ? `The agent browser did not connect within 30 s. Ask the user to check that the Superficial Control extension is on in its chrome://extensions, or to run \`${browserCommand()}\`. If it is on, and Superficial was updated since this agent started, restart the agent (or reconnect its sc tools).`
         : `The user is adding the Superficial Control extension in the agent browser that opened: call again to wait for them. If they do not see it, ask them to run \`${browserCommand()}\`.\n${setupSteps()}`);
       await sleep(intervalMs);
     }

@@ -7,6 +7,8 @@ Status: built 2026-12-15 on branch agent-browser; manual checks pending. Updated
   Either build's ID counts as installed.
 - Preloading the store build through the profile's `External Extensions` folder was tried with Chrome 159 and dropped: Chrome installs it, but asks
   only through a small "Action Required" button, and the store page takes the same two clicks.
+- The first start writes the new profile's `Preferences` with the icon pinned (`extensions.pinned_extensions`; checked with Chrome 159: it lasts until
+  the user has added the extension). An extension cannot pin itself.
 - An agent's start adds `--no-startup-window`: with a window, Chrome came to the front for one to two seconds in spite of `open -g` (measured).
 - `SC_BROWSER` unset means the agent browser only on a Mac with Google Chrome (`/Applications` or `~/Applications`); elsewhere, and on a Mac
   with only another browser, it means `main`, as before this branch.

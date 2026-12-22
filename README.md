@@ -322,7 +322,7 @@ The goal is for cheap, fast models to drive the browser well. The same 10 everyd
 
 Everything below was measured on 2026-12-09, unless noted.
 
-- **Tests.** `npm test` runs 1004 end-to-end and unit tests in throwaway headless Chromium profiles. They cover:
+- **Tests.** `npm test` runs 1026 end-to-end and unit tests in throwaway headless Chromium profiles. They cover:
   - tools, refs, batching, keys and screenshots;
   - session isolation and the MCP protocol;
   - dialogs, pop-up tabs, iframes, drag-and-drop and upload;
@@ -356,6 +356,7 @@ The larger comparison, scored by checking each answer against the live site rath
 
 Superficial lets software act in your signed-in browser. Treat it accordingly.
 
+- **Chrome's own switches.** Chrome can keep an extension from websites ("Site access" in `chrome://extensions`). While it does, Superficial says so on its welcome page, in the side panel and when an agent needs a page, with a button that asks Chrome for access. File uploads need "Allow access to file URLs" there, which is off after an install and which no extension can ask for: the agent tells you when it needs it.
 - **Site permissions.** The first time an agent reads or acts on a site, a prompt window asks you: **Always allow on this site**, **Allow for this session**, or **Don't allow**. Pages and agents can't answer it. In the side panel settings, **Site access** has three modes, and the list of allowed sites:
   - **Ask before an agent uses a new site** (the default).
   - **Ask only for sensitive sites:** no question for an ordinary page. Banks, brokers, payment and crypto services, webmail, sign-in and account-security pages, cloud, ad and store consoles, password managers, government, health and payroll sites, and the checkout, payment, billing, wallet, password, 2FA and admin pages of any site are asked about. So is typing into a password, card, PIN or one-time-code field (with a key too, also one with shift or alt, or a paste), or into a sign-in or payment frame of another site, or pressing the submit of a form that has one, on a site you have not allowed. What an action's reply, or its `expect`, would say about a page you have not allowed waits until you allow it. The check reads the address and the field types, on your machine, and sends nothing anywhere. [`bench/eval/sensitive`](bench/eval/sensitive) holds 511 labelled addresses it is measured on: none of the 274 sensitive ones is missed, and 5 of the 237 ordinary ones are asked about, all government information pages (a government host counts as sensitive as a whole).
@@ -405,7 +406,7 @@ The near-term list is in [ROADMAP.md](ROADMAP.md). Further out:
 | `reports/`, `research_notes/` | The research this started from |
 
 ```sh
-npm test                               # 1004 tests, headless
+npm test                               # 1026 tests, headless
 node scripts/chrome-demo.js            # watch it in real Chrome (separate profile)
 node scripts/capability-check.js       # real-site check, against that browser
 npm run package                        # Chrome Web Store zip in dist/

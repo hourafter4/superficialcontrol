@@ -29,6 +29,8 @@
   .status.on .dot { background: var(--ok); }
   .status:not(.on) .dot { animation: pulse 1.6s ease-in-out infinite; }
   .try code { font-size: 12px; color: var(--text); }
+  .pin { font-size: 12px; }
+  .connect .lead { color: var(--text); }
   .links { display: flex; gap: 20px; }
   small { color: var(--text-secondary); font-size: 12px; line-height: 1.6; }
   .how { margin: 0; padding-left: 20px; display: grid; gap: 4px; color: var(--text-secondary); line-height: 1.6; }
@@ -42,6 +44,14 @@
 </head>
 <body>
 <div class="wrap">
+<!-- In either browser, on top, while there is something to do: the access that Chrome keeps back, and pinning the icon. -->
+  <div class="connect" id="access" hidden>
+    <p class="lead">Superficial needs access to websites</p>
+    <p class="sub">Chrome does not allow it on every site, so agents cannot use pages there. Allowing it does not change what Superficial asks you: by default, agents ask before each new site.</p>
+    <button type="button" class="primary" id="allowAccess">Allow access</button>
+  </div>
+  <p class="pin" id="pin" hidden>Keep Superficial in view: click the puzzle icon in the toolbar, then the pin beside Superficial.</p>
+  <p class="pin" id="files" hidden>For file uploads, turn on "Allow access to file URLs" (chrome://extensions, Superficial, Details).</p>
 <!-- Two sets, one shown: welcome.js picks by which browser this is (the user's own Chrome, or the agent browser). Both start hidden, so the wrong one is never painted first. -->
 <div id="mainIntro" class="set" hidden>
   <div class="top">

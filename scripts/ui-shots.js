@@ -1,5 +1,5 @@
-// Headless screenshots for a UI review: the side panel's Agents view and settings, the welcome page, the hand-over card and the question where agents
-// work, each in light and dark, in the user's own Chrome ("main") and in the agent browser ("agent").
+// Headless screenshots for a UI review: the side panel's Agents view and settings, the welcome page, the hand-over card, the question where agents
+// work and what shows while Chrome keeps the extension from websites, each in light and dark, in the user's own Chrome ("main") and in the agent browser ("agent").
 //   node scripts/ui-shots.js <outdir>        writes <name>-<light|dark>.png
 // Both browsers are headless Chromium on throwaway profiles under a temp SC_HOME: no window opens, and nothing of the user's is touched (not their
 // Chrome, its profile or ~/.superficialcontrol). SC_OPEN is a stub that exits 0, in case anything tried to open a real browser. Run it with the node
@@ -169,7 +169,36 @@ async function shootQuestion(ctx, sw, base) {
   } finally { client.close(); }
 }
 
-// The user's own Chrome: the panel empty and with agents (one of them moved), the welcome page, the hand-over card, the question, settings, the panel without its host.
+// Chrome keeps the extension from websites, as a new install may start: the question at an agent's first call, the panel's notice with that agent waiting, and the welcome page.
+async function shootAccess(ctx, sw, base, panel) {
+  const extensions = await ctx.newPage();
+  await extensions.goto('chrome://extensions');
+  const access = hostAccess => extensions.evaluate(([id, hostAccess]) => new Promise(r => chrome.developerPrivate.updateExtensionConfiguration({ extensionId: id, hostAccess }, () => r())), [EXT_ID, hostAccess]);
+  await access('ON_CLICK');
+  const client = new BrowserClient('Claude Code', undefined, { via: 'mcp', project: 'acme-store' });
+  try {
+    const opened = ctx.waitForEvent('page', { predicate: p => p.url().includes('permission.html'), timeout: 10000 });
+    const call = client.call('navigate', { url: `${base}/list.html`, task: 'Compare lathe prices', model: 'claude-opus-5-5' });
+    const q = await opened;
+    await q.locator('#grant:not([hidden])').waitFor();
+    const { width, height } = await sw.evaluate(() => globalThis.__asked);       // (noted by shootQuestion's spy)
+    await q.setViewportSize({ width, height: height - 80 });
+    await within(2000, 'the buttons to come on', () => q.locator('#grant').isEnabled());
+    await shoot(q, 'question-access', { ready: () => q.locator('#grant').isVisible() });
+    const waiting = async () => await panel.locator('#access').isVisible() && (await cards(panel)).some(c => c.state === 'waiting' && !c.loading);
+    await within(5000, 'the notice and the waiting card', waiting);
+    await shoot(panel, 'panel-access', { ready: waiting });
+    const welcome = await open(ctx, 'welcome.html', WELCOME);
+    const notice = async () => await welcome.locator('#access').isVisible() && await welcome.locator('#pin').isVisible() && await welcomeIs(welcome, 'main')();
+    await within(10000, 'the welcome page to say what is missing', notice);
+    await shoot(welcome, 'welcome-access', { ready: notice });
+    await welcome.close();
+    await access('ON_ALL_SITES');
+    await call;
+  } finally { client.close(); await extensions.close(); }
+}
+
+// The user's own Chrome: the panel empty and with agents (one of them moved), the welcome page, the hand-over card, the question, settings, what shows without site access, the panel without its host.
 async function mainBrowser(base) {
   console.log('main browser');
   // Clients that name no browser, with "everyday Chrome" chosen for every agent: they talk to this browser's host, start nothing, are not asked, and have "Move to" on their cards.
@@ -228,6 +257,8 @@ async function mainBrowser(base) {
     fs.rmSync(`${SC_HOME}/browser`);                             // nothing chosen: the next agent is asked
     await shootQuestion(ctx, sw, base);
     await shootSettings(panel, 'settings-main');
+    fs.writeFileSync(`${SC_HOME}/browser`, 'main');              // (not asked where to work again)
+    await shootAccess(ctx, sw, base, panel);
     await shootDisconnected(panel, 'panel-disconnected-main', profile, 'Connect your coding agents');
   } finally {
     A.close(); B.close();
@@ -264,7 +295,7 @@ try {
   await agentBrowser();
 } finally { srv.close(); }
 
-if (written.length !== 22) throw new Error(`expected 22 shots, wrote ${written.length}`);
+if (written.length !== 28) throw new Error(`expected 28 shots, wrote ${written.length}`);
 console.log(`wrote ${written.length} PNGs to ${outDir}`);
 for (const { name, w, h } of written) console.log(`  ${name}  ${w}x${h}`);
 process.exit(0);

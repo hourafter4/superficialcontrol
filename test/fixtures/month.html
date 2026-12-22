@@ -1,0 +1,50 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Birthday</title>
+<style>
+  .box { display: inline-block; position: relative; min-width: 180px; margin: 4px; padding: 6px; border: 1px solid #999; }
+  ul { list-style: none; margin: 0; padding: 4px; border: 1px solid #999; }
+  ul[hidden] { display: none; }
+  li { padding: 2px 8px; cursor: pointer; }
+  .over { position: absolute; inset: 0; }
+</style>
+</head><body>
+<!-- Dropdowns as sign-up forms draw them: a box with the label and the choice in it, and a list that opens under it. Each takes a pick its own way (see make). -->
+<div id="root"></div>
+<!-- In a frame: the control right under its page's body, and a line elsewhere in that page that names the month once it was clicked, although nothing took it. -->
+<iframe title="Framed" style="width: 420px; height: 200px" srcdoc="<div role='combobox' aria-label='framed' aria-haspopup='listbox' aria-controls='l' tabindex='0' onclick='l.hidden = !l.hidden'>Month</div>
+  <ul role='listbox' id='l' hidden><li role='option' onclick='l.hidden = true; note.textContent = &quot;March is not open yet&quot;'>March</li><li role='option'>April</li></ul>
+  <p>Other things</p><p id='note'></p>"></iframe>
+<script>
+  const MONTHS = ['January', 'February', 'March', 'April'];
+  function make(how) {
+    const field = document.createElement('div'), box = document.createElement('div'), label = document.createElement('span'), value = document.createElement('span');
+    const list = document.createElement('ul');
+    list.setAttribute('role', 'listbox'); list.hidden = true; list.id = `list-${how}`;
+    box.className = 'box';
+    label.textContent = 'Month ';
+    // The element with the role: the box itself, or one in it that holds only the label ("beside"), or an empty sheet over it ("sheet").
+    const combo = how === 'beside' || how === 'sheet' ? document.createElement('div') : box;
+    for (const [k, v] of [['role', 'combobox'], ['aria-haspopup', 'listbox'], ['aria-controls', list.id], ['aria-label', how], ['tabindex', 0]]) combo.setAttribute(k, v);
+    if (how === 'beside') { combo.style.display = 'inline'; combo.append(label); box.append(combo, value); }
+    else if (how === 'sheet') { combo.className = 'over'; box.append(label, value, combo); }
+    else box.append(label, value);
+    if (how === 'contents') value.style.display = 'contents';
+    if (how === 'hushed') value.setAttribute('aria-hidden', 'true');
+    box.onclick = () => { list.hidden = !list.hidden; };
+    for (const m of MONTHS) {
+      const item = document.createElement('li');
+      item.setAttribute('role', 'option'); item.textContent = m;
+      item.onclick = () => {
+        list.hidden = true;
+        if (how === 'deaf') return;                                                        // closes, and takes nothing
+        if (how === 'late') setTimeout(() => { value.textContent = m; }, 900);              // written a while after the list has gone
+        else value.textContent = m;
+      };
+      list.append(item);
+    }
+    field.append(box, list);
+    document.getElementById('root').append(field);
+  }
+  for (const how of ['late', 'beside', 'sheet', 'contents', 'hushed', 'deaf']) make(how);
+</script>
+</body></html>

@@ -1,6 +1,6 @@
 // Service worker: sessions, tab ownership, and the two ways in —
 // the native bridge (external harnesses via MCP/CLI) and the side panel (built-in agent).
-import { tools, notes, note, call, aimIn, ov, pageOpener, busy, keepUp, lights, pillTab, ACTIONS, actionOf, urlOf, usage, bind, foreign, dialogOf, dialogLine, answers, release, drawing, stayed, reacted, DialogOpen, expectOf, expectProblem, beforehand, verify, verdict, EXPECT_MS, undelivered } from './tools.js';
+import { tools, notes, note, call, aimIn, ov, pageOpener, busy, keepUp, lights, pillTab, ACTIONS, actionOf, urlOf, usage, bind, foreign, dialogOf, dialogLine, answers, release, drawing, stayed, reacted, DialogOpen, expectOf, expectProblem, beforehand, verify, verdict, EXPECT_MS, undelivered, reaches } from './tools.js';
 import { downloadSays, downloadUrl, nameOf, related } from './downloads.js';
 import { sensitiveUrl } from './sensitive.js';
 import { riskyAction } from './risky.js';
@@ -23,6 +23,7 @@ function session(id, label) {
     s = { id, label: clean(label, 40) || id, color, groupColor, tabs: new Set(), tabId: null, who: {}, said: {}, title: '',
       busy: 0, actions: 0, activity: '', activityAt: 0, error: null, stopped: false, since: Date.now(),
       place: undefined, clicked: false, pinned: false,              // see "where agents work"
+      lacks: 0,                                                     // its calls that wait for Chrome's site access (see needAccess)
       opened: new Set(), pageOpened: new Map(), grouped: new Set(), kept: new Set(), named: '', collapsed: false,   // see "the end of a session"
       tabsTold: new Set(),                                          // the tabs whose id the agent has been told (see mention)
       downloads: new Set(), acting: new Map(), catching: null,      // see "downloads"
@@ -302,7 +303,7 @@ function fullUrl(url) {
   return `${/(^|\.)localhost$|^\d+(\.\d+){3}$|^\[/.test(host) ? 'http' : 'https'}://${url}`;
 }
 const settle1s = p => new Promise(res => { const t = setTimeout(done, 1000); function done() { clearTimeout(t); p.waiters.delete(done); res(); } p.waiters.add(done); });
-const ANSWERS = { site: ['session', 'always', 'deny'], field: ['session', 'always', 'deny'], act: ['allow', 'deny'], browser: ['main', 'agent'] };       // browser: where agents work (see below)
+const ANSWERS = { site: ['session', 'always', 'deny'], field: ['session', 'always', 'deny'], act: ['allow', 'deny'], browser: ['main', 'agent'], access: ['deny'] };       // browser: where agents work (see below); access: Chrome's (see needAccess)
 const KEEP_ANSWER_MS = 120000;   // an answer that its call did not wait for (the agent gave up at 45 s) is kept this long for the call that comes again
 
 // The mode, the confirm level, the always-allowed sites and what becomes of tabs in the agent browser (see theirs) are read from storage once and kept current by onChanged,
@@ -346,6 +347,7 @@ function answer(p, choice) {
 // One window for each question, shared by the calls that ask it (an agent that gave up waiting calls again and finds it, answered or not), and the answer of a call that waited.
 // Up to 45 s per call: harnesses time out tool calls at about 60 s, and the prompt stays open if this call gives up first. spec: { kind, key, host, line, what, why, waiting, no, tabId }.
 // An allowed action is allowed once: the call that takes the answer is the one that goes on. spec.until: when to stop waiting, when the call waited for something before this.
+// spec.ready: whether this call needs no answer any more (Chrome's site access, which can be given elsewhere).
 async function askUser(s, spec) {
   for (const [id, x] of prompts) if (x.choice && Date.now() >= x.fresh) prompts.delete(id);       // (an answer that nobody came back for)
   let p = [...prompts.values()].find(x => x.key === spec.key && !x.taken && (!x.choice || Date.now() < x.fresh));
@@ -363,11 +365,15 @@ async function askUser(s, spec) {
     p.windowId = w.id;
     if (p.choice) chrome.windows.remove(w.id).catch(() => {});       // (answered while it was opening: where agents work can be chosen elsewhere)
     else if (away) chrome.notifications?.create(`perm-${p.id}`, { type: 'basic', iconUrl: 'icon128.png', priority: 2, requireInteraction: true,
-      title: `${s.label} wants to ${spec.what || `use ${spec.host}`}`, message: spec.kind === 'browser' ? 'Click to choose where it works.' : 'Click to allow or decline.' }, () => void chrome.runtime.lastError);
+      title: `${s.label} wants to ${spec.what || `use ${spec.host}`}`,
+      message: { browser: 'Click to choose where it works.', access: 'Chrome has to allow Superficial first. Click to answer.' }[spec.kind] ?? 'Click to allow or decline.' }, () => void chrome.runtime.lastError);
     pushStatus();
   }
   const until = spec.until ?? Date.now() + 45000;
-  while (!p.choice && Date.now() < until) await settle1s(p);
+  while (!p.choice && Date.now() < until) {
+    await settle1s(p);
+    if (await spec.ready?.()) return;
+  }
   if (!p.choice) throw new Error(spec.waiting);
   if (p.taken && p.choice === 'allow') return askUser(s, spec);       // (two calls waited for one action, and the other took the Allow: this one asks again)
   p.taken = true;
@@ -414,12 +420,39 @@ async function checkSite(s, url, before) {
   return true;
 }
 
+// ---------- Chrome's site access ----------
+// Chrome can keep the extension from websites (see reaches in tools.js). Before a call needs such a page the user is asked: one question for every agent that waits, over once access is there,
+// however it was given (the question's button, the side panel's or the welcome page's, or chrome://extensions). The question for the site itself comes after it, as ever. true: the user was asked.
+async function needAccess(s, url) {
+  if (await reaches(url)) return false;
+  s.lacks++;                                       // (its card says that it waits, whichever agent's call opened the question)
+  pushStatus();
+  try {
+    do await askUser(s, {
+      kind: 'access', key: 'access', url, host: hostOf(url), line: 'Superficial access to websites', what: 'use websites', ready: () => reaches(url),
+      waiting: 'Waiting for the user to give Superficial access to websites in Chrome: a prompt is open in the browser (or chrome://extensions: Superficial, Site access, On all sites). Tell the user, or call again to keep waiting.',
+      no: 'Chrome keeps Superficial from this website, so nothing was done there, and the user did not give it access. They turn it on in chrome://extensions: Superficial, Site access, On all sites. Don\'t retry until they have; tell them what you couldn\'t do.',
+    });
+    while (!s.ended && !await reaches(url));       // (access to another site than the one this call is about)
+  } finally { s.lacks--; }
+  if (s.ended) throw new Error('this session has ended');       // (the question went on for others: this agent is gone, and its tabs with it)
+  return true;
+}
+chrome.permissions.onAdded.addListener(async () => {
+  for (const p of prompts.values()) if (p.kind === 'access' && !p.choice && await reaches(p.url)) answer(p, 'granted');
+});
+// The page that a call is about: Chrome's access to it first, then the user's own question for its site. true: the user was asked.
+async function openSite(s, url) {
+  const asked = await needAccess(s, url);
+  return await checkSite(s, url) || asked;
+}
+
 const MOVED = 'The page changed while the user was deciding, so it was not done. Look at the page again, then try again.';
 // The site of the page the tab is on is allowed, as far as settings ask. A question takes the user's time, and the page has it too (a redirect, a link): what they allowed may not be where the
 // tab is by then, so after a question the address is read again, until it needs none (a page that keeps moving is given up on). url: the address as it was read before. Returns the one that needed none.
 async function allowSite(s, tabId, url) {
   for (let i = 0; i < 3; i++) {
-    if (!await checkSite(s, url)) return url;
+    if (!await openSite(s, url)) return url;
     url = address(await chrome.tabs.get(tabId));
   }
   if (await sayso(s, url)) throw new Error(MOVED);
@@ -908,7 +941,7 @@ async function dispatchTool(s, name, args, rec) {
   if (name === 'tabs_create') {
     const no = offLimits(args.url || '') || (args.url ? webOnly(args.url) : '');
     if (no) throw new Error(no);
-    if (args.url) await checkSite(s, fullUrl(args.url));
+    if (args.url) await openSite(s, fullUrl(args.url));
     const id = await newTab(s, args.url && fullUrl(args.url), args.foreground);
     s.tabsTold.add(id);
     return `Created tabId=${id}`;
@@ -966,7 +999,9 @@ async function dispatchTool(s, name, args, rec) {
     const tabId = await resolveTab(s, args);
     if (asks.has(tabId) && !args.user_done) rec.skip = true;                 // (the agent calls again while the user has not come: one hand-over, not a line for each call that waits)
     rec.note = args.user_done ? 'the user said they are done' : clean(args.reason, 100);
-    rec.url = (await chrome.tabs.get(tabId).catch(() => null))?.url ?? '';
+    const at = await chrome.tabs.get(tabId).catch(() => null);
+    rec.url = at?.url ?? '';
+    if (at) await needAccess(s, address(at));                                  // (the card is drawn in the page)
     return requestUser(s, tabId, args);
   }
   if (name === 'download') return download(s, args, rec);
@@ -987,7 +1022,7 @@ async function dispatchTool(s, name, args, rec) {
   if (asked && (!asked.told || !answers(name, args, asked))) return dialogLine(asked);        // (a question the agent has not been shown is shown first)
   await foreign(s, tabId, args, s.linked);
   let seen = args.url;                                         // (the address whose site was looked at: what the reply tells of another is looked at again, below)
-  if (to) await checkSite(s, args.url);                        // (the address it goes to: what is on the page it leaves is not read)
+  if (to) await openSite(s, args.url);                         // (the address it goes to: what is on the page it leaves is not read)
   else seen = await allowSite(s, tabId, address(tab));
   if (asks.has(tabId) && !READ_ONLY.has(name)) throw new Error(asks.get(tabId).result
     ? 'The user has answered your request_user in the browser. Call request_user to get their answer and the page they ended on.'
@@ -1127,7 +1162,12 @@ async function wrapUp(s) {
   sessions.delete(s.id);
   persist();
   pushStatus();
-  for (const p of [...prompts.values()]) if (p.s === s) { if (!p.choice) answer(p, 'deny'); prompts.delete(p.id); }
+  for (const p of [...prompts.values()]) if (p.s === s) {
+    const other = p.kind === 'access' && [...sessions.values()].find(x => x.lacks);
+    if (other) { p.s = other; continue; }                                        // (others wait for it too: it goes on as theirs)
+    if (!p.choice) answer(p, 'deny');
+    prompts.delete(p.id);
+  }
   await tidy(s);                                                                 // (a tab where the user is answering a hand-over stays, see theirs)
   for (const tabId of s.tabs) dropAsk(tabId);
   pushStatus();
@@ -1359,7 +1399,7 @@ chrome.runtime.onStartup.addListener(connect);
 // extension id, so the sender URL is checked too).
 async function sessionInfo(s) {
   const ask = [...asks.values()].find(a => a.session === s && !a.result);
-  const perm = [...prompts.values()].find(p => p.s === s && !p.choice);
+  const perm = [...prompts.values()].find(p => !p.choice && (p.s === s || (p.kind === 'access' && s.lacks)));
   const ids = s.last != null && !s.tabs.has(s.last) ? [s.last, ...s.tabs] : [...s.tabs];
   const tabs = (await Promise.all(ids.map(id => chrome.tabs.get(id).catch(() => null)))).filter(Boolean)
     .map(t => ({ id: t.id, windowId: t.windowId, title: t.title, url: t.url, icon: t.favIconUrl, current: t.id === (s.tabId ?? s.last), loading: t.status === 'loading' }));

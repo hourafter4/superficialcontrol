@@ -292,6 +292,31 @@ const FRAME_REF = /^\W*ref_?f(\d+)_(\d+)\W*$/i;
 const BY_REF = new Set(['locate', 'setValue', 'choices', 'locked', 'aim', 'watch', 'markFileInput']);
 export const frameOf = ref => Number(FRAME_REF.exec(typeof ref === 'string' ? ref : '')?.[1]) || 0;
 
+// Chrome can keep the extension from websites: "Site access" in chrome://extensions on "On click" (a new install may start like that) or on some sites only. A script injected into a page it
+// keeps the extension from never settles, so none is (mustReach), and a call that needs such a page asks the user first (needAccess in sw.js). Whether every site is granted is read once and
+// kept by Chrome's events: while it is, nothing is looked up.
+let everySite, reading;
+const readAccess = () => reading = chrome.permissions.contains({ origins: ['<all_urls>'] }).then(v => { everySite = v; });
+readAccess();
+chrome.permissions.onAdded.addListener(readAccess);
+chrome.permissions.onRemoved.addListener(readAccess);
+// May a script be put into the page at this address? (Chrome's own pages and about:blank answer at once, with an error, and are left to.)
+export async function reaches(url) {
+  if (everySite) return true;
+  await reading;
+  if (everySite || !/^https?:/i.test(url ?? '')) return true;
+  let at;
+  try { at = new URL(url); } catch { return true; }       // (not an address: the browser says so)
+  return chrome.permissions.contains({ origins: [`${at.protocol}//${at.hostname}/*`] });
+}
+// Where the script would go: the frame's page, else the tab's, and the one it is going to.
+async function mustReach(tabId, frameId) {
+  const urls = frameId ? [framesOf.get(tabId)?.get(frameId)?.href] : await chrome.tabs.get(tabId).then(t => [t.url, t.pendingUrl]);
+  for (const url of urls) {
+    if (!await reaches(url)) throw new Error('Chrome keeps Superficial from this page, so it cannot be seen or used. The user turns that on in chrome://extensions: Superficial, Site access, On all sites.');
+  }
+}
+
 // Run a function from content.js in the tab's isolated world, injecting it first if needed. frameId: in that frame of the tab (0, the page itself, unless the first argument of a tool
 // that takes a ref is a ref of a frame).
 export async function call(tabId, path, args = [], frameId = BY_REF.has(path) ? frameOf(args[0]) : 0) {
@@ -317,6 +342,7 @@ export async function call(tabId, path, args = [], frameId = BY_REF.has(path) ? 
   };
   // (A frame that is gone says so in its own words: the ref is stale.)
   const inFrame = p => frameId ? p.catch(e => { throw /frame|No tab/i.test(e.message) && !/Cannot access|extensions gallery/i.test(e.message) ? new Error(`${FRAME_REF.test(args[0]) ? args[0].replace(/^\W*|\W*$/g, '') : 'the ref'} is stale or not found: its frame is gone. Re-read the page.`) : e; }) : p;
+  if (!everySite) await mustReach(tabId, frameId);
   let r = await inFrame(run());
   if (r?.missing) {
     await inFrame(inTime(chrome.scripting.executeScript({ target: scope, files: ['content.js'] })));
@@ -476,6 +502,7 @@ function probeFrame() { return { href: location.href, w: innerWidth, h: innerHei
 
 // The address a frame has now: it may have gone on to another site since it was read, and the user's answer was about the site it was then.
 async function hrefOf(tabId, id) {
+  if (!everySite) await mustReach(tabId, id);
   const [r] = await inTime(chrome.scripting.executeScript({ target: { tabId, frameIds: [id] }, func: () => location.href }));
   return r?.result ?? '';
 }
@@ -1073,7 +1100,7 @@ async function pick(tabId, a, loc, s, rec) {
   };
   const url = async () => (await chrome.tabs.get(tabId)).url, urlBefore = await url();
   let c = await look();
-  const was = c.value, opened = !c.open;
+  const was = c.value, wasBeside = c.beside, opened = !c.open;
   if (c.says && opened) return `already shows ${JSON.stringify(shortly(c.value))}`;                // set, not toggled
   if (opened) {
     if (loc.covered) throw covered(coveredSays(loc, 'set'), loc, rec);       // (a click would press what covers it)
@@ -1094,15 +1121,21 @@ async function pick(tabId, a, loc, s, rec) {
       if (c.hit.covered) throw covered(coveredSays(c.hit, 'set'), c.hit, rec);
       await click(tabId, c.hit, s);
       await settle(tabId);
-      const now = await look().catch(e => { if (/stale or not found|did not respond/.test(e.message)) return null; throw e; });
+      const after = () => look().catch(e => { if (/stale or not found|did not respond/.test(e.message)) return null; throw e; });
+      const ticked = n => n.hit?.selected === true && (n.hit.box || !n.value);
+      const beside = n => !n.open && n.beside && !wasBeside;             // (the list is gone, and the choice is written around the control)
+      let now = await after();
+      // A page may write the choice a while after its list has gone (after its closing animation, or with a script that it loads at the first pick): it is looked for a little longer.
+      for (const end = Date.now() + 2000; now && now.value === was && !ticked(now) && !beside(now) && Date.now() < end;) { await sleep(150); now = await after(); }
       up = !!now?.open;
       const shows = now && JSON.stringify(shortly(now.value));
       // Taken if it shows the choice where it did not before, or a box is ticked now (an option that the page marks may be marked because the pointer is over it).
       if (!now) said = await url() !== urlBefore ? `picked ${text}; the page went on to another page: ${await pageInfo(tabId)}`       // (a filter that applies at once)
         : `picked ${text}, but ${loc.desc} is not on the page now, so it could not be checked (read_page shows what is there)`;                // (drawn again, and not found)
       else if (now.value !== was && now.has) said = `picked ${text}; it shows ${shows} now`;
-      else if (now.hit?.selected === true && (now.hit.box || !now.value)) said = `picked ${text}${now.value ? `; it shows ${shows} now` : ''}`;
+      else if (ticked(now)) said = `picked ${text}${now.value ? `; it shows ${shows} now` : ''}`;
       else if (now.value !== was) said = `picked ${text}; it shows ${shows} now (it was ${JSON.stringify(shortly(was))})`;
+      else if (beside(now)) said = `picked ${text}; it shows beside the control now`;
       else throw new Error(`clicked ${text}, but ${loc.desc} still shows ${shows}: the page did not take it (read_page shows what changed)`);
     }
   } catch (e) { failed = e; }
@@ -1301,10 +1334,12 @@ export const tools = {
 
   // Put local files into a file input (the ref may be the input, its label, or a wrapper around it).
   async file_upload(tabId, a, s, rec) {
+    rec.note = a.paths.map(p => String(p).split('/').pop()).join(', ');                 // (the names of the files, not what is in them)
+    // Without "Allow access to file URLs", which a store install starts without, Chrome refuses the files ("Not allowed"), after whatever was clicked for them. No extension can ask for it.
+    if (!await chrome.extension.isAllowedFileSchemeAccess()) throw new Error('Not attached: Chrome gives a page no file from this extension while its "Allow access to file URLs" is off. Ask the user to turn it on: chrome://extensions, Superficial, Details, "Allow access to file URLs". Chrome restarts the extension when they do: after that, open the page again and attach the files.');
     await attach(tabId);
     const loc = await where(tabId, s, a.ref);
     rec.el = subject(loc);
-    rec.note = a.paths.map(p => String(p).split('/').pop()).join(', ');                 // (the names of the files, not what is in them)
     // A frame of another site has a process of its own, which the interception of the file chooser (below) does not reach: a click there would open the system's own file picker.
     const fid = frameOf(a.ref);
     if (fid && !await inProcess(tabId, framesOf.get(tabId).get(fid).href)) throw new Error(`Not attached: ${loc.desc} is in a frame of another site, which takes no file from here (a click there would open the system's file picker). Ask the user to attach it: request_user.`);

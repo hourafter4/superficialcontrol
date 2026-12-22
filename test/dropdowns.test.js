@@ -183,3 +183,21 @@ test('the old ref of a hidden control does not point at the control of another r
   const card = await fails(A.call('computer', { action: 'left_click', ref: deleteA }));
   assert.equal(card, `${deleteA} is hidden now (the page no longer shows it). Other controls with that name: ${deleteB} (they may be in other rows). Re-read the page.`);
 });
+
+// A sign-up form's Month (accounts.google.com once said that a pick had failed, with March chosen): where and when the page writes the choice is the page's own.
+const pickMarch = async how => {
+  await A.call('navigate', { url: `${base}/month.html?${how}` });
+  return fails(A.call('form_input', { ref: ref(await tree(), new RegExp(`combobox "${how}"`)), value: 'March' }).then(r => { throw new Error(text(r).split('\n')[0]); }));
+};
+test('a choice that the page writes a while after its list has gone is waited for', async () => {
+  assert.equal(await pickMarch('late'), 'combobox "late": picked "March"; it shows "Month March" now');
+});
+test('a choice written beside the element that has the role, or where assistive technology is not told of it, is seen', async () => {
+  for (const how of ['beside', 'sheet', 'hushed']) assert.equal(await pickMarch(how), `combobox "${how}": picked "March"; it shows beside the control now`, how);
+  assert.equal(await pickMarch('contents'), 'combobox "contents": picked "March"; it shows "Month March" now');
+  assert.match(await tree(), /combobox "contents" \[ref_\d+\] value="Month March"/, 'and the listing says what a box without one of its own shows');
+});
+test('a list that closes and takes nothing is still a failure', async () => {
+  for (const how of ['deaf', 'framed']) assert.match(await pickMarch(how), new RegExp(`^clicked "March", but combobox "${how}" still shows "Month": the page did not take it`), how);
+});
+

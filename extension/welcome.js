@@ -1,4 +1,4 @@
-import { REPO, QUICK_SETUP, NPX_SETUP, SOURCE_SETUP, HARNESSES, copyOnClick, setCommand, watchBridge } from './onboard.js';
+import { REPO, QUICK_SETUP, NPX_SETUP, SOURCE_SETUP, HARNESSES, copyOnClick, setCommand, watchAccess, watchBridge } from './onboard.js';
 
 for (const [id, cmd] of [['quickCmd', QUICK_SETUP], ['npxCmd', NPX_SETUP], ['sourceCmd', SOURCE_SETUP]]) setCommand(document.getElementById(id), cmd);
 document.getElementById('harnesses').textContent = HARNESSES;
@@ -18,6 +18,14 @@ const showIntro = agent => { hide(mainIntro, agent); hide(agentIntro, !agent); }
 chrome.storage.local.get('bridgeRole').then(k => { if (k.bridgeRole && mainIntro.hidden && agentIntro.hidden) showIntro(k.bridgeRole === 'agent'); });
 let waiting = true;
 setTimeout(() => { waiting = false; if (mainIntro.hidden && agentIntro.hidden) showIntro(false); }, 1000);
+
+watchAccess(document.getElementById('access'), document.getElementById('allowAccess'));
+// No extension can pin its own icon: while it is not on the toolbar, a line says how the user does.
+const pin = document.getElementById('pin'), showPin = u => hide(pin, u.isOnToolbar);
+chrome.action.getUserSettings().then(showPin);
+chrome.action.onUserSettingsChanged?.addListener(showPin);
+// Nor can it give itself the files of uploads (see file_upload): a line says where the user does, while it is off. (Chrome restarts the extension as they do.)
+chrome.extension.isAllowedFileSchemeAccess().then(allowed => hide(document.getElementById('files'), allowed));
 
 const asksWhere = document.getElementById('asksWhere'), mac = navigator.platform.startsWith('Mac');
 watchBridge(s => {

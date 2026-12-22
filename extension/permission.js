@@ -1,5 +1,5 @@
 // The prompt of the extension, opened by the service worker in its own window: a site that an agent wants to use, a password, card or code that it wants to type (and the site
-// with it), one action that the user asked to be asked about ("Place order"), or where an agent should work. Only trusted clicks answer it.
+// with it), one action that the user asked to be asked about ("Place order"), where an agent should work, or Chrome's own access to websites. Only trusted clicks answer it.
 // What is said about a page (its host, the name of a button) is the page's, and is only ever set as text.
 const id = new URLSearchParams(location.search).get('id');
 const $ = x => document.getElementById(x);
@@ -21,6 +21,12 @@ chrome.runtime.sendMessage({ sc: 'perm-info', id }, info => {
     document.title = `Where should ${agent} work?`;
     for (const x of ['note', 'always', 'session', 'deny']) $(x).hidden = true;
     for (const x of ['main', 'agent', 'everyRow']) $(x).hidden = false;
+  } else if (info.kind === 'access') {
+    $('title').textContent = document.title = 'Superficial needs access to websites';
+    $('note').textContent = 'Chrome does not allow it here yet, so agents cannot see or use the page.\n\nAllowing it does not change what Superficial asks you: by default, agents ask before each new site.';
+    for (const x of ['always', 'session']) $(x).hidden = true;
+    $('grant').hidden = false;
+    $('deny').textContent = 'Not now';
   } else if (info.kind === 'site') {
     $('label').textContent = agent;
     $('host').textContent = info.host;
@@ -37,6 +43,10 @@ chrome.runtime.sendMessage({ sc: 'perm-info', id }, info => {
       $('allow').hidden = false;
     }
   }
+});
+// Chrome asks the user itself, in a dialog of its own, and only for a click in a page of the extension. The worker sees the access come, and closes this window.
+$('grant').addEventListener('click', e => {
+  if (e.isTrusted) chrome.permissions.request({ origins: ['<all_urls>'] }).catch(() => {});
 });
 for (const choice of ['always', 'session', 'allow', 'deny', 'main', 'agent']) {
   $(choice).addEventListener('click', e => {

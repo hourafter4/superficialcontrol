@@ -1,6 +1,6 @@
 import { runAgent, observePage, describe, refNames } from './agent.js';
 import { LOG_MAX, LOG_DAYS } from './actionlog.js';
-import { REPO, QUICK_SETUP, bridgeStatus, copyOnClick, setCommand, watchBridge } from './onboard.js';
+import { REPO, QUICK_SETUP, bridgeStatus, copyOnClick, setCommand, watchAccess, watchBridge } from './onboard.js';
 import { PROVIDERS, byAddress, checkConnection, exchangeCode, newSession, openRouterAuthUrl, pkceChallenge, pkceVerifier, presetOf } from './providers.js';
 
 const $ = id => document.getElementById(id);
@@ -303,6 +303,7 @@ function renderAgents(s) {
   syncWhere(s);
 }
 watchBridge(renderAgents);
+watchAccess($('access'), $('allowAccess'));
 setInterval(() => { for (const t of document.querySelectorAll('[data-at]')) patchText(t, ago(Number(t.dataset.at))); }, 1000);
 
 // ---------- Log view: what each agent did ----------

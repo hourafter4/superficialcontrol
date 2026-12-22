@@ -254,7 +254,7 @@
     const parts = [];
     for (const w = box.ownerDocument.createTreeWalker(box, 4); w.nextNode();) {
       const p = w.currentNode.parentElement, t = norm(w.currentNode.data);
-      if (t && p && !p.closest(NOT_VALUE) && visible(p)) parts.push(t);
+      if (t && p && !p.closest(NOT_VALUE) && shown(p)) parts.push(t);             // (shown: one with display:contents has no box of its own)
     }
     return parts.join(' ');
   }
@@ -1586,8 +1586,16 @@
     }
   }
 
+  // What the page shows in and around a dropdown's control, two boxes out and short of the body: a choice may be written beside the element that has the role, or be hidden from assistive
+  // technology, which textOf leaves out.
+  function around(e) {
+    let box = e;
+    for (let up = 0; up < 2 && box.parentElement && box.parentElement !== box.ownerDocument.body; up++) box = box.parentElement;       // (its own page's body: a frame's has one)
+    return box.innerText || '';
+  }
+
   // For form_input on a dropdown the page draws: whether its list is open (some of its options are shown), what it shows now, whether that says `want` (as it is: "Lithuania" is
-  // not what "Vilnius, Lithuania" says) or has it among its words, what the list offers, and the option that says `want`, scrolled into view, with where to click it. That option
+  // not what "Vilnius, Lithuania" says) or has it among its words, whether what is around it does, what the list offers, and the option that says `want`, scrolled into view, with where to click it. That option
   // is the one that says exactly that, else the one that says it but for case and accents (a <select> is as strict): not one that only has the words (the "Female" of "Male"),
   // and not one of several (two "Georgia"): then what the list offers is given, and where the same words come twice, the groups they are in.
   async function choices(ref, want, sinceInput) {
@@ -1599,7 +1607,7 @@
     const [exact, loose] = [t => t === norm(want), t => fold(t) === w].map(ok => found.filter((_, i) => ok(words[i])));
     const alike = exact.length ? exact : loose, one = alike.length === 1 ? alike[0][0] : null;
     const names = [...new Set(words)].sort((a, b) => fold(b).includes(w) - fold(a).includes(w));       // (those with the words first: a long list shows them)
-    return { value: value.slice(0, 1000), says: !!w && fold(value) === w, has: phrase(value, want), open: found.length > 0,
+    return { value: value.slice(0, 1000), says: !!w && fold(value) === w, has: phrase(value, want), beside: phrase(around(e), want), open: found.length > 0,
       options: names.slice(0, 20).map(t => clip(t, 200)), more: names.length > 20,
       twice: alike.length > 1 ? alike.slice(0, 8).map(([i, l]) => groupOf(i, l)) : [],
       hit: one && { ...place(one), text: clip(norm(one.innerText), 200), selected: marked(one), box: boxed(one) } };
