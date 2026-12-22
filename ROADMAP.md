@@ -12,5 +12,6 @@ What is planned for Superficial, roughly in order. Shipped items move to the rel
 
 ## Smaller fixes
 
+- The page listing leaves out links and buttons whose own box is empty (`display: contents`, a link around a floated image) and the pages of a `<frameset>`.
 - Decide the final shape of the `expect` argument.
 - Run the benchmarks on more models than DeepSeek V4.1 Flash.

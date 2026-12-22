@@ -3,7 +3,7 @@
 #
 #   curl -fsSL https://raw.githubusercontent.com/hourafter4/superficialcontrol/main/install.sh | sh
 #
-# It needs nothing installed first. It uses Node.js 22 or newer if this computer has it; if not, it downloads the official
+# It needs nothing installed first. It uses Node.js 22 or newer (with its npx) if this computer has it; if not, it downloads the official
 # Node.js from nodejs.org into ~/.superficialcontrol/node (checked against nodejs.org's published checksums). No admin
 # password, no Homebrew, nothing outside that folder. Then it runs `npx superficial-control@latest setup`, which registers
 # the bridge with Chrome and adds the browser tools to every agent it finds. Options pass through:
@@ -17,7 +17,8 @@ SEARCH="${SC_NODE_SEARCH-/opt/homebrew/bin /usr/local/bin $HOME/.volta/bin}"   #
 say() { printf '%s\n' "$*" >&2; }            # stderr: stdout carries the path of the Node.js found
 fail() { say ""; say "Superficial could not be set up: $*"; exit 1; }
 
-ok_node() { [ -x "$1" ] && "$1" -e 'process.exit(+process.versions.node.split(".")[0] >= 22 ? 0 : 1)' 2>/dev/null; }
+# New enough, and with npx beside it (some systems and apps bring node without npm).
+ok_node() { [ -x "$1" ] && [ -x "$(dirname "$1")/npx" ] && "$1" -e 'process.exit(+process.versions.node.split(".")[0] >= 22 ? 0 : 1)' 2>/dev/null; }
 
 find_node() {
   for n in "$(command -v node 2>/dev/null || true)" "$DIR/node/bin/node"; do
@@ -53,11 +54,14 @@ get_node() {
   printf '%s' "$DIR/node/bin/node"
 }
 
-say "Setting up Superficial…"
-NODE="$(find_node)" || NODE="$(get_node)"
-BIN="$(dirname "$NODE")"
-[ -x "$BIN/npx" ] || fail "found Node.js at $NODE, but no npx next to it. Install Node.js from https://nodejs.org and run the command again."
-say "Using Node.js $("$NODE" -v) ($NODE)"
-say ""
-# npx and the setup it runs start `node` by name, so the Node.js found above goes first on PATH.
-PATH="$BIN:$PATH" npm_config_update_notifier=false npm_config_fund=false exec "$BIN/npx" -y superficial-control@latest setup "$@"
+main() {                                      # (all of it is read before any of it runs: a download that was cut off does nothing)
+  say "Setting up Superficial…"
+  NODE="$(find_node)" || NODE="$(get_node)"
+  BIN="$(dirname "$NODE")"
+  say "Using Node.js $("$NODE" -v) ($NODE)"
+  say ""
+  # npx and the setup it runs start `node` by name, so the Node.js found above goes first on PATH. The cache is our own: ~/.npm often has files
+  # that belong to root (an old `sudo npm`), and npx stops at them. A request that hangs is tried again after 30 s (npm's own limit is 5 minutes).
+  PATH="$BIN:$PATH" npm_config_cache="$DIR/npm-cache" npm_config_fetch_timeout=30000 npm_config_update_notifier=false npm_config_fund=false exec "$BIN/npx" -y superficial-control@latest setup "$@"
+}
+main "$@"
