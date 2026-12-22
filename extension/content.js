@@ -22,10 +22,15 @@
   let pickerOn = false;
   let cells = new WeakMap();      // element -> its name (made again with each listing: a picker that draws its next month in the same spans has other days in them)
 
+  // What is a control by itself keeps its own role when the page's role is not one that the listing takes as a control: a <button role=gridcell> (the days of a date picker),
+  // role=none or <a href role=listitem> would be left out.
+  const NATIVE = 'button,a[href],input,select,textarea,summary';
+
   function role(el) {
     if (el.tagName === 'IFRAME' || el.tagName === 'FRAME') return null;   // read through, never a leaf
     if (pickerOn && cells.has(el)) return 'button';
-    const r = el.getAttribute('role');
+    let r = el.getAttribute('role');
+    if (r && el.matches(NATIVE) && !INTERACTIVE.has(r.trim().toLowerCase().split(/\s+/)[0])) r = null;
     // Whatever the page made it of (a button, a div), a control that opens a list of choices is a combobox: it shows one, and it has options.
     if (el.getAttribute('aria-haspopup') === 'listbox' && (!r || r === 'button') && !['SELECT', 'INPUT', 'TEXTAREA'].includes(el.tagName)) return 'combobox';
     // A range is a slider, whatever role the page gave it (store.steampowered.com's price range says role=button: it was a nameless button with no value, minimum or maximum).
@@ -179,23 +184,36 @@
     return (col && shown(col) && said(col.innerText)) || said(before(el));
   }
 
+  // The words that a link, a button or a heading shows name it before its title does, which is a tooltip ("Opens in a new window"). Not a glyph alone (×, ⋮) nor what is hidden
+  // from screen readers (an icon font writes "more_vert" there): the title says what those are.
+  const TEXT_FIRST = new Set(['link', 'button', 'heading']);
+  function words(el) {
+    let t = el.innerText || '';
+    for (const h of el.querySelectorAll('[aria-hidden=true]')) t = t.replace(h.innerText || '', '');
+    return /[\p{L}\p{N}]/u.test(t) ? norm(t) : '';
+  }
+
   function name(el, r) {
     if (pickerOn) { const n = cells.get(el); if (n) return n; }
     const aria = el.getAttribute('aria-label');
     if (aria) return clip(aria);
     const lb = el.getAttribute('aria-labelledby');
     if (lb) {
-      const t = lb.split(/\s+/).map(id => document.getElementById(id)?.innerText || '').join(' ');
+      const root = el.getRootNode();
+      const t = lb.split(/\s+/).map(id => root.getElementById?.(id)?.innerText || '').join(' ');
       if (t.trim()) return clip(t);
     }
-    if (el.labels && el.labels.length) return clip(el.labels[0].innerText);
+    // (A label with no words, an icon or a CSS switch, names nothing: the field has what else names it. A select inside its label is not part of what the label says.)
+    const label = el.labels?.[0];
+    const labelled = label && norm(el.tagName === 'SELECT' && label.contains(el) ? label.innerText.replace(el.innerText, ' ') : label.innerText);
+    if (labelled) return clip(labelled);
     if (el.tagName === 'INPUT' && ['button', 'submit', 'reset'].includes(el.type)) return clip(el.value);
     // (A <form> answers el.title, el.alt and el.placeholder with its own field of that name: Wikipedia's search form has name="title".)
     const own = k => typeof el[k] === 'string' ? el[k] : '';
     if (own('placeholder')) return clip(el.placeholder);
     if (el.type === 'file') return 'Choose file' + (el.multiple ? 's' : '');
     if (own('alt')) return clip(el.alt);
-    if (own('title')) return clip(el.title);
+    if (own('title')) return clip((TEXT_FIRST.has(r) && words(el)) || el.title);
     if (['textbox', 'searchbox', 'combobox', 'listbox', 'spinbutton', 'slider'].includes(r)) return nearby(el) || (r === 'slider' ? headerOf(el) : '');
     // Unlabelled checkboxes/radios (custom-styled lists, e.g. a todo row): use the row's text.
     if (r === 'checkbox' || r === 'radio') {
@@ -300,14 +318,16 @@
       const label = norm(c.getAttribute('aria-label'));
       leaves.push({ c, t, named: !!label && label !== t });         // (a cell that has a name of its own, the date, keeps it)
     }
-    const takes = ({ c, named }) => {
-      if (named || c.disabled || c.closest('[aria-disabled=true]') || /disabled/i.test(c.getAttribute('class') || '')) return false;
+    const off = ({ c }) => c.disabled || c.closest('[aria-disabled=true]') || /disabled/i.test(c.getAttribute('class') || '');
+    const takes = l => {
+      const { c, named } = l;
+      if (named || off(l)) return false;
       const cs = getComputedStyle(c);
       return cs.cursor === 'pointer' && cs.pointerEvents !== 'none';
     };
     const set = (c, n) => { if (!cells.has(c)) cells.set(c, n); };        // (the box that holds the header, and so knows the month, is met before the table inside it: its names stay)
     const seq = leaves.filter(l => /^\d{1,2}$/.test(l.t) && +l.t >= 1 && +l.t <= 31), ok = new Set(seq.length >= 28 ? seq.filter(takes).map(l => l.c) : []);
-    if (ok.size >= 28) {
+    if (ok.size && seq.filter(l => ok.has(l.c) || off(l)).length >= 28) {       // (the days that are past are disabled in a booking calendar: they are days all the same)
       let month = -1, year = 0;
       for (const l of leaves) {
         if (l.c === seq[0].c || (seq[0].c.compareDocumentPosition(l.c) & Node.DOCUMENT_POSITION_FOLLOWING)) break;
@@ -694,6 +714,7 @@
         talking = was;
       }
     };
+    const ROLE_OF = /^(?:[+~-] )? *([a-z]+)/;       // (of a line of the listing, or of a delta)
     // Runs of rows are cut to their first three, those that save most first and only as many as it takes to get under the cap. A row is a box of the page that is one of eight or more
     // beside each other of the same kind (the li of a list, the tr of a table, articles): whatever is in each, so that a history in which one revision has a link more than the next is a
     // run too. What is not in rows (a nav of links, a wall of buttons) is a run when lines that have the same roles in the same order come again and again (twenty of one role, or eight
@@ -702,7 +723,7 @@
     const foldRows = limit => {
       const ROWS = 'li,tr,[role=row],[role=listitem],article';
       const rowOf = i => byRef.get(ids[i])?.deref()?.closest(ROWS);
-      const rolesOf = (from, to) => [...new Set(out.slice(from, to).map(l => /^ *([a-z]+)/.exec(l)?.[1] ?? ''))].slice(0, 4).join(', ');
+      const rolesOf = (from, to) => [...new Set(out.slice(from, to).map(l => ROLE_OF.exec(l)?.[1] ?? ''))].slice(0, 4).join(', ');
       const runs = [], taken = new Set();
       // 1. rows of the page
       const groups = [];
@@ -723,7 +744,7 @@
         } else g++;
       }
       // 2. lines that come again and again
-      const roles = out.map((l, i) => taken.has(i) ? `#${i}` : /^ *([a-z]+)/.exec(l)?.[1] ?? '');
+      const roles = out.map((l, i) => taken.has(i) ? `#${i}` : ROLE_OF.exec(l)?.[1] ?? '');
       const startsRows = (from, p, reps) => { for (let k = 1; k < reps; k++) { const a = rowOf(from + k * p); if (!a || a === rowOf(from + k * p - 1)) return false; } return true; };
       for (let i = 0; i < roles.length;) {
         const found = [];
@@ -764,16 +785,21 @@
       // otherwise turn each delta into the whole listing. A row whose first cell is the same as another twin's carries what the whole row says,
       // in 60, and only that row: the others keep their short label, so that one repeat does not change every line. A control that is in no row
       // gets nothing more.
-      const groups = new Map();
+      const groups = new Map(), texts = new Map();      // row -> what it says, read once ('' for a row that is the page's layout, as find takes it: ROW_MAX)
+      const rowSays = row => {
+        let t = texts.get(row);
+        if (t === undefined) texts.set(row, t = norm(row.textContent).length <= ROW_MAX * 4 ? norm(row.innerText) : '');
+        return t;
+      };
       for (const t of twins) (groups.get(t.key) || groups.set(t.key, []).get(t.key)).push(t);
       for (const group of groups.values()) {
         if (group.length < 2) continue;
-        const rows = group.map(t => ({ t, row: t.el.closest('tr,[role=row],li') }));
+        const rows = group.map(t => { const row = t.el.closest('tr,[role=row],li'); return { t, row: row && rowSays(row) ? row : null }; });
         const firsts = rows.map(({ t, row }) => row && clip(opening(row, t), 40));
         const same = new Map();
         for (const f of firsts) same.set(f, (same.get(f) || 0) + 1);
         rows.forEach(({ t, row }, i) => {
-          const all = row && norm(t.name ? norm(row.innerText).replace(t.name, ' ') : row.innerText);
+          const all = row && norm(t.name ? rowSays(row).replace(t.name, ' ') : rowSays(row));
           if (!all) return;
           const label = firsts[i] && same.get(firsts[i]) === 1 ? firsts[i] : clip(all, 60);
           if (label === all) known.add(all);                  // said here, all of it: not again as page text (what the label leaves out still is)
@@ -790,14 +816,20 @@
       await quiet(0, 150, until - performance.now());
       scan();
     }
-    if (opts.cap && size > opts.cap) foldRows(opts.cap);
-    const hard = opts.hard ?? (opts.cap ? Math.round(opts.cap * 1.5) : 0);
-    if (hard && size > hard) {
-      let cut = 0;
-      while (out.length > 1 && size > hard - 150) { size -= out.pop().length + 1; if (ids.pop().startsWith('ref_')) controls--; cut++; }
-      const more = `(+${cut} more lines: find searches the whole page, and read_page with within lists ${opts.within ? 'a smaller part of this one' : 'a part of it'})`;
-      out.push(more); ids.push('fold:end'); size += more.length + 1;
-    }
+    // Folded, then cut at the end, when `out` is longer than a reply takes: the listing, and what a delta tells.
+    const shorten = () => {
+      if (opts.cap && size > opts.cap) foldRows(opts.cap);
+      const hard = opts.hard ?? (opts.cap ? Math.round(opts.cap * 1.5) : 0);
+      if (hard && size > hard) {
+        let cut = 0;
+        while (out.length > 1 && size > hard - 150) { size -= out.pop().length + 1; if (ids.pop().startsWith('ref_')) controls--; cut++; }
+        const more = `(+${cut} more lines: find searches the whole page, and read_page with within lists ${opts.within ? 'a smaller part of this one' : 'a part of it'})`;
+        out.push(more); ids.push('fold:end'); size += more.length + 1;
+      }
+    };
+    // What changed is told from all the lines, as they are before any is folded away: a change in a row that is folded is a change too.
+    const unfolded = out.slice(), unfoldedIds = ids.slice();
+    shorten();
     const notes = [];
     if (truncated) notes.push(inFrame == null ? `… truncated at ${maxChars} chars; use get_page_text or scroll` : '… the frame has more controls: find searches it');
     // (A frame's listing is its controls and messages: the notes that follow are the page's.)
@@ -842,40 +874,44 @@
     // Compare with what the agent has been shown, then count the whole listing as shown whatever the mode.
     late();
     let moved = false, at = -1;       // the refs this listing shares with the last come in the same order, unless the page moved them
-    for (const id of ids) if (order.has(id)) { if (order.get(id) < at) moved = true; at = order.get(id); }
-    order = new Map(ids.map((id, i) => [id, i]));
-    const changes = [];
+    for (const id of unfoldedIds) if (order.has(id)) { if (order.get(id) < at) moved = true; at = order.get(id); }
+    order = new Map(unfoldedIds.map((id, i) => [id, i]));
+    const changes = [], changedIds = [];
     listings++;
-    for (const id of ids) if (id.startsWith('ref_')) seenIn.set(id, [seenIn.get(id)?.[0] ?? listings, listings]);
+    for (const id of unfoldedIds) if (id.startsWith('ref_')) seenIn.set(id, [seenIn.get(id)?.[0] ?? listings, listings]);
     // A message whose region was written to since the agent last read is told again, though its words are the same: it fired again.
     const again = key => key.startsWith('say:') && touched.get(byRef.get(key.slice(4))?.deref()) > readTick;
-    out.forEach((line, i) => {
-      const was = listed.get(ids[i]), now = line.trimStart();    // 'all' indents lines; the same element is the same line
-      if (was !== now || again(ids[i])) changes.push((was ? '~ ' : '+ ') + line);
-      listed.set(ids[i], now);
+    unfolded.forEach((line, i) => {
+      const id = unfoldedIds[i], was = listed.get(id), now = line.trimStart();    // 'all' indents lines; the same element is the same line
+      if (was !== now || again(id)) { changes.push((was ? '~ ' : '+ ') + line); changedIds.push(id); }
+      listed.set(id, now);
     });
     readTick = tick;
-    const here = new Set(ids);
+    const here = new Set(unfoldedIds);
     for (const [key, line] of listed) {
       if (here.has(key)) continue;
       if (!key.startsWith('ref_')) listed.delete(key);                           // a message that is not up any more
-      else if (gone(key)) { changes.push('- ' + line); listed.delete(key); }
+      else if (gone(key)) { changes.push('- ' + line); changedIds.push(key); listed.delete(key); }
     }
     const fresh = lines?.filter(l => !textShown.has(l));
     textShown = new Set(lines);            // nothing, when the text was too much to compare: it is given whole when it fits again
 
     const whole = lines?.length ? ['Page text:', lines.join('\n')] : [];
     const text = [...out, ...notes, ...whole].join('\n');
+    const all = [...unfolded, ...notes, ...whole].join('\n');       // (what "unchanged" is said of: the folded lines too)
     if (mode === 'delta' && !moved) {      // a sort changes no line, only their order: say it with the whole listing
       const news = fresh?.length ? ['New page text:', fresh.join('\n')] : [];
-      const diff = changes.length || news.length ? [NEW_OR_CHANGED, ...changes, ...news] : [lines && !blind ? NOTHING_NEW_TEXT : NOTHING_NEW];       // (not with a frame whose text cannot be read)
-      if (diff.join('\n').length < [...out, ...whole].join('\n').length) return { delta: [...diff, ...notes].join('\n') };
+      const listing = out;
+      out = changes; ids = changedIds; size = changes.reduce((n, l) => n + l.length + 1, 0);
+      shorten();                           // (what is told is folded only if it is long itself)
+      const diff = out.length || news.length ? [NEW_OR_CHANGED, ...out, ...news] : [lines && !blind ? NOTHING_NEW_TEXT : NOTHING_NEW];       // (not with a frame whose text cannot be read)
+      if (diff.join('\n').length < [...listing, ...whole].join('\n').length) return { delta: [...diff, ...notes].join('\n') };
     }
-    if (mode === 'read' && out.length && lastRead?.filter === filter && lastRead.text === text && !lastRead.told) {
+    if (mode === 'read' && out.length && lastRead?.filter === filter && lastRead.text === all && !lastRead.told) {
       lastRead.told = true;           // asked again at once: whatever it reads through cannot pass full, so it gets the listing this time
       return `Unchanged since your last read_page (${out.length} elements; refs still valid; page text is not compared). Pass full: true to list everything again.`;
     }
-    lastRead = mode === 'read' ? { filter, text } : null;   // only a read_page the agent asked for counts: a listing inside another tool's reply may never reach the model (harnesses trim or hide output)
+    lastRead = mode === 'read' ? { filter, text: all } : null;   // only a read_page the agent asked for counts: a listing inside another tool's reply may never reach the model (harnesses trim or hide output)
     return text;
   }
 
