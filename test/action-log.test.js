@@ -608,7 +608,8 @@ test('the log is written to storage a moment after, and a worker that starts ove
     assert.equal((await logNow()).filter(e => e.a === 'Seed').length, LOG_MAX - 5);
     await A.call('navigate', { url: `${base}/form.html?restart` });
     for (let i = 0; i < 9; i++) await A.call('get_page_text', {});
-    const raw = await until(async () => { const s = await stored(); return s?.some(e => e.a === 'After the restart') && s.length === LOG_MAX && s; }, 'the log to be written at its cap');
+    const raw = await until(async () => { const s = await stored(); return s?.filter(e => e.a === 'After the restart').length === 10 && s; }, 'the ten calls to be written');       // (the week-old entries that went are a write of their own, which can come between the calls)
+    assert.equal(raw.length, LOG_MAX, 'at its cap');
     assert.equal(raw.filter(e => e.a === 'After the restart').length, 10);
     assert.equal(raw[0].el, 'button "Seed 5"', 'the five oldest were the ones that went');
     assert.deepEqual((await logNow()).map(e => e.el).slice(0, 2), ['button "Seed 5"', 'button "Seed 6"']);
