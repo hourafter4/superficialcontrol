@@ -36,7 +36,8 @@ const sent = () => got.filter(c => !(c.tool === 'tabs_context' && c.args.caps));
 before(async () => {
   await new Promise(r => server.listen(`${SC_HOME}/run/${process.pid}.sock`, r));
   client = new Client({ name: 'compat-test', version: '0' });
-  await client.connect(new StdioClientTransport({ command: process.execPath, args: ['bridge/mcp.js'], env: { ...process.env, SC_HOME, SC_BROWSER: 'main' } }));   // the stand-in is on a main socket
+  fs.mkdirSync(`${SC_HOME}/home`);                     // the server's home folder, for "~/"
+  await client.connect(new StdioClientTransport({ command: process.execPath, args: ['bridge/mcp.js'], env: { ...process.env, SC_HOME, SC_BROWSER: 'main', HOME: `${SC_HOME}/home` } }));   // the stand-in is on a main socket
 });
 after(async () => { await client?.close(); server.close(); });
 
@@ -148,4 +149,47 @@ test('the schema says the actions one way and the refs as strings, whatever it t
   assert.deepEqual(props.action.enum, ['left_click', 'double_click', 'triple_click', 'right_click', 'hover', 'left_click_drag', 'type', 'key', 'scroll', 'wait', 'screenshot']);
   assert.equal(props.ref.type, 'string');
   assert.equal(tools.find(t => t.name === 'form_input').inputSchema.properties.ref.type, 'string');
+});
+
+// Chrome takes a path that is not there, or a folder: it puts an unreadable empty file in the input, and the tool says "Attached".
+test('file_upload is sent only with files that exist, by absolute path ("~/" is the home folder), alone or in a batch', async () => {
+  got = [];
+  const file = `${SC_HOME}/home/x.pdf`, link = `${SC_HOME}/link.pdf`;
+  fs.writeFileSync(file, 'x');
+  fs.symlinkSync(file, link);
+  for (const bad of [`${SC_HOME}/none.pdf`, '~/none.pdf', 'package.json', SC_HOME, '~', `${file}/y`]) {       // (package.json is in the server's folder: relative)
+    for (const r of [await call('file_upload', { ref: 'ref_1', paths: [file, bad] }),
+      await call('browser_batch', { actions: [{ tool: 'computer', args: { action: 'left_click', ref: 'ref_1' } }, { tool: 'file_upload', ref: 'ref_1', paths: [bad] }] })]) {
+      assert.equal(r.isError, true, bad);
+      assert.ok(r.content[0].text.startsWith(`file_upload: ${JSON.stringify(bad)} is not a file`), r.content[0].text);
+    }
+  }
+  assert.deepEqual(sent(), [], 'nothing was sent, not even the click before the upload in a batch');
+  await call('file_upload', { ref: 'ref_1', paths: ['~/x.pdf', link] });
+  await call('browser_batch', { actions: [{ tool: 'file_upload', args: { ref: 'ref_1', paths: ['~/x.pdf'] } }] });
+  assert.deepEqual(sent()[0].args.paths, [file, link]);
+  assert.deepEqual(sent()[1].args.actions[0].args.paths, [file]);
+});
+
+test('a tabId written as a string of digits is sent as the number, in a single call and in a batch', async () => {
+  got = [];
+  for (const name of ['read_page', 'tabs_close']) assert.notEqual((await call(name, { tabId: '123' })).isError, true, name);
+  await call('browser_batch', { actions: [{ tool: 'computer', args: { action: 'left_click', ref: 'ref_1', tabId: '123' } }, { tool: 'get_page_text', tabId: '7' }, { tool: 'click', ref: 2, tabId: '8' }] });
+  assert.deepEqual([sent()[0].args.tabId, sent()[1].args.tabId, ...sent()[2].args.actions.map(a => a.args.tabId)], [123, 123, 123, 7, 8]);
+  const { tools } = await client.listTools();
+  for (const name of ['read_page', 'tabs_close']) {
+    const { properties, required = [] } = tools.find(t => t.name === name).inputSchema;
+    assert.deepEqual([properties.tabId.type, required.includes('tabId')], ['number', false], name);
+  }
+  assert.equal((await call('read_page', { tabId: 'the first' })).isError, true, 'anything else is still refused');
+});
+
+test('request_user names the buttons that its card has', async () => {
+  const { tools } = await client.listTools();
+  assert.match(tools.find(t => t.name === 'request_user').description, /a card with "Done" \/ "Decline"\./);                        // (extension/content.js)
+});
+
+test('the schema of computer says that one wait takes at most 10 seconds', async () => {
+  const { tools } = await client.listTools();
+  assert.match(tools.find(t => t.name === 'computer').inputSchema.properties.duration.description, /wait.*at most 10 seconds/);
 });

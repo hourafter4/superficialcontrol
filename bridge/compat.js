@@ -1,6 +1,10 @@
 // What the shim says to the browser extension, whichever version of it is loaded. The extension and this bridge are updated apart (the
 // extension only when its owner reloads it), so the slips models make are fixed here, where an older extension gets the fix too (the
 // extension fixes them as well, for an older bridge). Keep the two alike: extension/tools.js (actionOf, urlOf, usage) and content.js (el).
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
 export const ACTIONS = ['left_click', 'double_click', 'triple_click', 'right_click', 'hover', 'left_click_drag', 'type', 'key', 'scroll', 'wait', 'screenshot'];
 
 // "click" is left_click, and any case, dash or space does for the underscore ("Double-click").
@@ -13,6 +17,9 @@ export const refOf = v => {
   const m = /^\W*(?:ref_?)?(?:(f\d+)_)?(\d+)\W*$/i.exec(String(v).trim());
   return m ? `ref_${m[1] ? `${m[1].toLowerCase()}_` : ''}${m[2]}` : v;
 };
+
+// "123" is the tab 123: the extension knows its tabs by number, and told "123" says that it is not in this session.
+export const tabOf = v => typeof v === 'string' && /^\d+$/.test(v) ? Number(v) : v;
 
 // A url that arrives wrapped in JSON, as weak models write it ('{"url":"https://x"}', '"https://x"'), is the address inside; any other is left as it is.
 export const urlOf = v => {
@@ -37,10 +44,11 @@ export const expectOf = v => {
 export const fieldsOf = v => v && typeof v === 'object' && !Array.isArray(v) ? ('ref' in v ? [v] : Object.entries(v).map(([ref, value]) => ({ ref, value }))) : v;       // (one {ref, value} is one field)
 
 // The arguments of a call as the extension should get them: refs written properly, `value` or `key` for the `text` of type and key, a url without
-// the JSON around it, and each item of a batch in its long form ({tool: "wait"} is {tool: "computer", args: {action: "wait"}}).
+// the JSON around it, a tabId as a number, and each item of a batch in its long form ({tool: "wait"} is {tool: "computer", args: {action: "wait"}}).
 export function fix(tool, args = {}) {
   const a = { ...args };
   for (const k of ['ref', 'start_ref']) if (a[k] != null) a[k] = refOf(a[k]);
+  if (a.tabId != null) a.tabId = tabOf(a.tabId);
   if ((tool === 'navigate' || tool === 'tabs_create') && a.url != null) a.url = urlOf(a.url);
   if (a.expect != null) a.expect = expectOf(a.expect);
   if (tool === 'form_input' && a.fields != null) {
@@ -74,10 +82,19 @@ async function abilities(client) {
   return client.caps = said ? JSON.parse(said).caps : [];
 }
 
-// fix() and a refusal of what the extension on the other side does not understand: the arguments to send.
+// The paths of a file_upload, looked at on the machine that has the files: Chrome takes one that is not there, or a folder, puts an unreadable empty
+// file in the input, and the tool says "Attached". "~/" is the home folder.
+const filesOf = paths => paths.map(p => {
+  const file = String(p).startsWith('~/') ? path.join(os.homedir(), p.slice(2)) : String(p);
+  if (path.isAbsolute(file)) try { if (fs.statSync(file).isFile()) return file; } catch { /* not there */ }
+  throw new Error(`file_upload: ${JSON.stringify(p)} is not a file on this computer: give the absolute path of one that exists`);
+});
+
+// fix() and a refusal of what cannot work (on either side): the arguments to send.
 export async function prepare(client, tool, args) {
   const a = fix(tool, args);
   if (tool === 'computer' && a.action === 'key' && a.text == null) throw new Error('key needs text, e.g. {action: "key", text: "Escape"}');       // (an older extension ends in a TypeError)
+  for (const c of [{ tool, args: a }, ...(tool === 'browser_batch' ? a.actions ?? [] : [])]) if (c?.tool === 'file_upload' && Array.isArray(c.args.paths)) c.args.paths = filesOf(c.args.paths);
   const need = [...new Set([...needs(tool, a), ...(tool === 'browser_batch' ? (a.actions ?? []).flatMap(i => needs(i?.tool, i?.args ?? {})) : [])])];
   if (need.length) {
     const have = await abilities(client);

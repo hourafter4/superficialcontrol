@@ -45,10 +45,10 @@ Claude in Chrome feels fast and smooth because of how it's built, not only becau
   - a click on something covered by a pop-up is not made, and the agent is told what covers it;
   - long pages come back folded: runs of similar rows are shown three at a time, and `read_page` can read inside one box (`within`).
 - **Handing over to you.** When a page needs your login, 2FA, a CAPTCHA, or a decision, the agent calls `request_user`:
-  - the tab comes to the front, macOS shows a notification, and a card asks you to finish and press **Done, continue**;
+  - the tab comes to the front, macOS shows a notification, and a card asks you to finish and press **Done**;
   - the card stays up through sign-in redirects;
   - only your real clicks count, and the agent can't act in that tab until you answer;
-  - the agent keeps waiting while you get to it, up to 10 minutes by default (Settings → "When an agent needs you": 2, 5, 10 or 30 minutes, or don't wait). Press **Done, continue** and it carries on by itself;
+  - the agent keeps waiting while you get to it, up to 10 minutes by default (Settings → "When an agent needs you": 2, 5, 10 or 30 minutes, or don't wait). Press **Done** and it carries on by itself;
   - if you don't come within that time, it stops and asks you in its own chat. Tell it you're done there and it picks up again (`user_done: true`).
 - **Fewer model calls.**
   - Harnesses get `browser_batch`, which runs several actions in one call.
