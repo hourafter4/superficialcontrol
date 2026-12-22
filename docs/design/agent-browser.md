@@ -11,6 +11,33 @@ Status: built 2026-12-15 on branch agent-browser; manual checks pending. Updated
 - `SC_BROWSER` unset means the agent browser only on a Mac with Google Chrome (`/Applications` or `~/Applications`); elsewhere, and on a Mac
   with only another browser, it means `main`, as before this branch.
 
+## 2026-12-22: the user chooses (replaces "Agents use the agent browser by default")
+
+The agent browser is optional. The first time an agent uses the browser, the user is asked where agents should work, once, in the Chrome they
+are in. Nothing changes for anyone who does not choose it, and setup has no step for it.
+
+**The question.** A small window like the one for site access, before the agent's first call does anything:
+
+> **Where should your agents work?**
+> `Claude Code` wants to use the browser.
+> - **In this Chrome** (the primary button): with your sign-ins, in their own tab group.
+> - **In a separate browser**: a Chrome window of their own. You sign in there to what they need.
+>
+> You can change this in settings.
+
+- Asked only where a separate browser can run (a Mac with Google Chrome), only for agents that come through the bridge (not the side panel's own
+  agent), only while nothing is chosen, and never for a client with `SC_BROWSER` set. One question for all agents: calls that come meanwhile wait
+  for the same answer. Closing the window is no answer: the call goes on in this Chrome, and the question comes again with the next new session.
+- **In this Chrome**: the call goes on.
+- **In a separate browser**: the same call goes on there, with no error for the agent. If the agent browser is not set up yet it is opened in
+  front (the user just asked for it) on the extension's store page, and the call waits for it.
+
+**The choice** is one word, `agent` or `main`, in `~/.superficialcontrol/browser`, so every agent and both browsers see the same one. `SC_BROWSER`
+goes before it. No file means `main`. `sc browser` opens the agent browser and chooses it.
+
+**Settings** (the side panel, in both browsers): "Where agents work": This Chrome / A separate browser. In the agent browser: Your everyday Chrome /
+This separate browser. It holds for sessions that have no tabs yet; one that is at work stays where it is.
+
 ## Why
 
 Agents that drive the user's everyday Chrome take over the browser the user is working in. The user wants agents to have
