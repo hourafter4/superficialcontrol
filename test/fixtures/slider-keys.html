@@ -1,0 +1,11 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Slider keys</title></head><body style="font:16px system-ui;margin:20px">
+<!-- Sliders that a page draws, moved with the arrow keys: a price in steps of 1 and a rating in halves. -->
+<div id="price" role="slider" tabindex="0" aria-label="Price" aria-valuemin="0" aria-valuemax="2000" aria-valuenow="900" style="width:200px;height:20px;background:#ccc"></div>
+<div id="rating" role="slider" tabindex="0" aria-label="Rating" aria-valuemin="0" aria-valuemax="10" aria-valuenow="5" style="width:200px;height:20px;margin-top:20px;background:#ccc"></div>
+<script>
+for (const [el, step] of [[price, 1], [rating, 0.5]]) el.addEventListener('keydown', e => {
+  const n = name => Number(el.getAttribute(`aria-value${name}`));
+  const to = { ArrowRight: n('now') + step, ArrowLeft: n('now') - step, Home: n('min'), End: n('max') }[e.key];
+  if (to !== undefined) el.setAttribute('aria-valuenow', Math.min(n('max'), Math.max(n('min'), to)));
+});
+</script></body></html>

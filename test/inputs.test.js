@@ -11,6 +11,7 @@ process.env.SC_HOME = SC_HOME;
 const { launch } = await import('./launch.js');
 const { serve } = await import('./server.js');
 const { BrowserClient } = await import('../bridge/client.js');
+const { errorSays } = await import('../extension/actionlog.js');
 
 let ctx, sw, srv, base, A;
 const text = c => c.filter(x => x.type === 'text').map(x => x.text).join('\n');
@@ -236,4 +237,70 @@ test('a read on a tab that sits on such a page fails at once, saying so', async 
     assert.ok(ms < 1500, `took ${Math.round(ms)} ms`);
   }
   assert.match(text(await A.call('tabs_create', { url: `${base}/form.html` })), /Created tabId=\d+/, 'another tab is the way out');
+});
+
+// ---------- what the keys, a wait and a point are ----------
+const nameBox = () => ctx.pages().find(p => p.url().includes('fields.html'));
+const selected = () => nameBox().evaluate(() => { const n = document.getElementById('name'); return [n.value, n.selectionEnd - n.selectionStart]; });
+
+test('keys: command, ControlOrMeta, option, super and win are the modifiers they say; an unknown one is refused, and nothing is typed', async () => {
+  const [, at] = await fields();
+  await A.call('computer', { action: 'type', ref: at(/textbox "Name"/), text: 'hello' });
+  await nameBox().evaluate(() => {
+    window.mods = [];
+    document.getElementById('name').addEventListener('keydown', e => window.mods.push(['altKey', 'ctrlKey', 'metaKey'].filter(k => e[k]).join()));
+  });
+  const mac = process.platform === 'darwin';
+  for (const [key, mod] of [['Command+a', 'metaKey'], ['ControlOrMeta+a', mac ? 'metaKey' : 'ctrlKey'], ['Super+a', 'metaKey'], ['Win+a', 'metaKey']]) {
+    await nameBox().evaluate(() => { document.getElementById('name').setSelectionRange(5, 5); window.mods.length = 0; });
+    await A.call('computer', { action: 'key', text: key });
+    assert.deepEqual(await selected(), ['hello', 5], `${key} selects all, and types no "a"`);
+    assert.deepEqual(await nameBox().evaluate(() => window.mods), [mod], key);
+  }
+  await nameBox().evaluate(() => { window.mods.length = 0; });
+  await A.call('computer', { action: 'key', text: 'Option+Left' });
+  assert.deepEqual(await nameBox().evaluate(() => window.mods), ['altKey'], 'option is alt');
+  await nameBox().evaluate(() => { window.mods.length = 0; document.getElementById('name').setSelectionRange(5, 5); });
+  assert.match(await fails(A.call('computer', { action: 'key', text: 'Hyper+a' })), /^unknown modifier "Hyper" in "Hyper\+a"/);
+  assert.deepEqual(await selected(), ['hello', 0]);
+  assert.deepEqual(await nameBox().evaluate(() => window.mods), [], 'no key went to the page');
+  // in the action log a shortcut is named, as ctrl+a is, and not counted as so many characters
+  await new Promise(r => setTimeout(r, 2500));
+  const { actionLog } = await sw.evaluate(() => chrome.storage.local.get('actionLog'));
+  assert.ok(actionLog.some(e => e.note === 'Command+a'), JSON.stringify(actionLog.filter(e => e.act === 'key').map(e => e.note)));
+});
+
+test('ctrl or cmd with shift+z redoes what ctrl or cmd+z undid', async () => {
+  const [, at] = await fields();
+  await A.call('computer', { action: 'type', ref: at(/textbox "Name"/), text: 'Ada' });
+  for (const mod of ['ctrl', 'cmd']) {
+    await A.call('computer', { action: 'key', text: `${mod}+z` });
+    assert.notEqual((await selected())[0], 'Ada', `${mod}+z`);
+    await A.call('computer', { action: 'key', text: `${mod}+shift+z` });
+    assert.equal((await selected())[0], 'Ada', `${mod}+shift+z`);
+  }
+});
+
+test('an unknown key is quoted so that the action log leaves it out, a backslash and all', async () => {
+  const said = await fails(A.call('computer', { action: 'key', text: 'hunter2\\' }));
+  assert.equal(said, 'unknown key "hunter2\\\\"');
+  assert.doesNotMatch(errorSays(new Error(said)), /hunter2/);
+});
+
+test('wait says when it waited less than was asked: 10 s is the most for one call', async () => {
+  await fields();
+  assert.equal(text(await A.call('computer', { action: 'wait', duration: 0.1 })), 'Waited.');
+  const [said, ms] = await timed(A.call('computer', { action: 'wait', duration: 60 }));
+  assert.equal(text(said), 'Waited 10 s, the most that one call can wait (60 s was asked for).');
+  assert.ok(ms < 20000, `${Math.round(ms)} ms`);
+});
+
+test('a click, or typing, at a point outside the window is refused with the size of the window, which is what a screenshot shows', async () => {
+  await fields();
+  assert.equal(await fails(A.call('computer', { action: 'left_click', coordinate: [5000, 5000] })),
+    "(5000, 5000) is outside the page's window, which is 1280x800: take a point that a screenshot shows.");
+  for (const [action, coordinate] of [['double_click', [1280, 400]], ['right_click', [400, 800]], ['triple_click', [-5, 20]], ['type', [20, 5000]]])
+    assert.match(await fails(A.call('computer', { action, coordinate, text: 'x' })), /is outside the page's window, which is 1280x800/, `${action} ${coordinate}`);
+  assert.match(await fails(A.call('computer', { action: 'left_click_drag', start_coordinate: [10, 10], coordinate: [5000, 10] })), /is outside the page's window/);
+  assert.match(text(await A.call('computer', { action: 'left_click', coordinate: [1279, 799] })), /^Clicked \(1279, 799\)/, 'the last pixel is in it');
 });

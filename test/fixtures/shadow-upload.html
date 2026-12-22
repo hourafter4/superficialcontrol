@@ -1,0 +1,12 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Shadow upload</title></head><body style="font:16px system-ui;margin:20px">
+<x-upload></x-upload><p id="out">no file</p>
+<script>
+// A file input inside a shadow root: a selector from the document does not reach it.
+customElements.define('x-upload', class extends HTMLElement {
+  constructor() {
+    super();
+    const input = this.attachShadow({ mode: 'open' }).appendChild(Object.assign(document.createElement('input'), { type: 'file', ariaLabel: 'Shadow file' }));
+    input.onchange = () => { out.textContent = [...input.files].map(f => f.name).join(','); };
+  }
+});
+</script></body></html>

@@ -1,0 +1,16 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Account form</title></head><body style="margin:8px;font:16px system-ui">
+<div id="action" role="combobox" tabindex="0" aria-label="Action" aria-controls="list" aria-expanded="false" style="width:200px;height:24px">Choose</div>
+<ul id="list" role="listbox" hidden><li role="option">Keep</li><li role="option">Delete account</li></ul>
+<p><input id="reason" aria-label="Reason"> <button id="del">Delete account</button></p>
+<p><input type="file" id="cv" aria-label="Attach CV"></p>
+<p><input type="password" id="pw" aria-label="Password"></p>
+<p id="done"></p>
+<script>
+const note = what => { done.textContent += `${what};`; };
+const show = open => { list.hidden = !open; action.setAttribute('aria-expanded', open); };
+action.onclick = () => show(list.hidden);
+for (const li of list.children) li.onclick = () => { action.textContent = li.textContent; show(false); note(`picked ${li.textContent}`); };
+del.onclick = () => note('deleted');
+cv.onclick = () => note('file clicked');
+cv.onchange = () => note(`file ${cv.files[0].name}`);
+</script></body></html>

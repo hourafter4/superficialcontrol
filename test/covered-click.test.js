@@ -74,3 +74,41 @@ test('what the page means as the control is clicked: the styled box over a nativ
   assert.match(said.split('\n')[0], /^Clicked checkbox "Remember me" \(the click went to <span\.box>, which is on top of it\)\.$/);
   assert.match(await pageText(), /remember true — /);
 });
+
+// ---------- the other ways to a press ----------
+const file = new URL('./fixtures/item.html', import.meta.url).pathname;
+const covered = async query => {
+  const tree = text(await A.call('navigate', { url: `${base}/covered-controls.html?${query}` }));
+  return re => ref(tree, re);
+};
+const unpressed = async () => assert.match(await pageText(), /^Covered controls — /, 'the layer was not pressed');
+
+test('a drag is not made from or to a control that something is on top of, and the reply says what covers it', async () => {
+  await A.call('navigate', { url: `${base}/covered-drag.html` });
+  const tree = text(await A.call('read_page', { full: true }));
+  const [a, b] = [/button "Card A"/, /button "Card B"/].map(re => ref(tree, re));
+  for (const args of [{ start_ref: a, ref: b }, { start_ref: b, ref: a }])
+    assert.equal(await fails(A.call('computer', { action: 'left_click_drag', ...args })), 'Not dragged: button "Card A" is covered by <div> "cookie notice". Answer or close that first.');
+  assert.deepEqual(await ctx.pages().find(p => p.url().includes('covered-drag')).evaluate(() => window.ev), [], 'nothing was pressed');
+});
+
+test('form_input does not click a dropdown that something is on top of: what is there is not pressed', async () => {
+  const at = await covered('menu');
+  assert.match(await fails(A.call('form_input', { ref: at(/combobox "Fruit"/), value: 'Apple' })),
+    /^Not set: combobox "Fruit" is covered by button "Accept all" \[ref_\d+\]\. Answer or close that first\.$/);
+  await unpressed();
+});
+
+test('nor an option that something is on top of, and the list that it opened is shut again', async () => {
+  const at = await covered('option');
+  assert.match(await fails(A.call('form_input', { ref: at(/combobox "Fruit"/), value: 'Apple' })),
+    /^Not set: option "Apple" is covered by button "Accept all" \[ref_\d+\]\. Answer or close that first\.$/);
+  await unpressed();
+  assert.match(text(await A.call('read_page', { full: true })), /combobox "Fruit" \[ref_\d+\] value="Pick" expanded=false/);
+});
+
+test('file_upload does not click a button that something is on top of', async () => {
+  const at = await covered('upload');
+  assert.match(await fails(A.call('file_upload', { ref: at(/button "Upload photo"/), paths: [file] })), /^Not attached: button "Upload photo" is covered by button "Accept all"/);
+  await unpressed();
+});

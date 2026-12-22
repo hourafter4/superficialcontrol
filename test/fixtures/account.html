@@ -1,0 +1,7 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Account</title>
+<style>body{font:16px system-ui;margin:20px}iframe{width:700px;height:420px;border:1px solid #888}</style></head>
+<body><h1>Account</h1>
+<!-- A form of another site (localhost, not 127.0.0.1) in a frame big enough to be read for the page. ?origin=... puts the frame on another address: one of the same site, say. -->
+<iframe id="accframe" title="Account form"></iframe>
+<script>accframe.src = `${new URLSearchParams(location.search).get('origin') || `http://localhost:${location.port}`}/account-frame.html`;</script>
+</body></html>
