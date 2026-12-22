@@ -106,6 +106,7 @@ export class DialogOpen extends Error { constructor(dialog) { super('the page op
 // Tabs whose last listing was asked for and never delivered, because the page opened a dialog meanwhile: the page counts it as shown when it
 // goes on, so the next one is a whole listing.
 const unseen = new Set();
+export const undelivered = tabId => unseen.add(tabId);       // (and when the service worker gives nothing of what a call read: see vetted there)
 // A wait on the page ends when the page opens a confirm or a prompt: it is blocked on it, and nothing will come until it is answered.
 export function orDialog(tabId, p) {
   let off;
@@ -492,7 +493,11 @@ async function frameFor(tabId, s, iframe) {
     have = [pick[0].frameId, { iframe, href: pick[0].result.href }];
     mine.set(...have);
   }
-  await s.allow?.(have[1].href);                                      // (the user's answer, as for a page: a refusal ends the read of this frame)
+  // (The user's answer, as for a page: a refusal ends the read of this frame. It takes their time, and the frame has it too: after a question its address is read again.)
+  for (let i = 0; await s.allow?.(have[1].href); i++) {
+    if (i === 3) throw new Error('its address kept changing while the user was deciding');
+    have[1].href = await hrefOf(tabId, have[0]);
+  }
   return { id: have[0], ...have[1] };
 }
 
@@ -563,8 +568,12 @@ async function where(tabId, s, ref, look) {
   if (!fid) return call(tabId, 'locate', [ref, look]);
   const f = framesOf.get(tabId)?.get(fid);
   if (!f) throw new Error(`${ref.replace(/^\W*|\W*$/g, '')} is stale or not found. Re-read the page.`);
-  f.href = await hrefOf(tabId, fid).catch(() => { throw new Error(`${ref.replace(/^\W*|\W*$/g, '')} is stale or not found: its frame is gone. Re-read the page.`); });
-  await s?.allow?.(f.href);
+  const address = () => hrefOf(tabId, fid).catch(() => { throw new Error(`${ref.replace(/^\W*|\W*$/g, '')} is stale or not found: its frame is gone. Re-read the page.`); });
+  f.href = await address();
+  for (let i = 0; await s?.allow?.(f.href); i++) {                    // (as in frameFor)
+    if (i === 3) throw new Error(`${ref.replace(/^\W*|\W*$/g, '')} is stale or not found: its frame kept moving. Re-read the page.`);
+    f.href = await address();
+  }
   const loc = await inTop(tabId, ref, await call(tabId, 'locate', [ref, look]));
   loc.frameRef = ref;                                  // (the check before a click looks at this ref again, after the user's answer, as it first did)
   return loc;
@@ -654,7 +663,10 @@ export async function foreign(s, tabId, a, linked) {
     }
     const owner = [...sp.listed].find(([t, set]) => t !== tabId && set.has(n))?.[0];
     if (owner == null) continue;
-    const name = async t => { const x = await chrome.tabs.get(t).catch(() => null); return `${t}${x ? ` (${JSON.stringify(clipTitle(x.title))}${linked?.has(t) ? ', a link opened it' : ''})` : ''}`; };
+    const name = async t => {
+      const x = await chrome.tabs.get(t).catch(() => null), due = x && await s.due?.(x.url || x.pendingUrl);       // (a page that the user has not allowed is not quoted)
+      return `${t}${x ? ` (${due ? `not allowed by the user yet — ${due.host}` : JSON.stringify(clipTitle(x.title))}${linked?.has(t) ? ', a link opened it' : ''})` : ''}`;
+    };
     throw new Error(`ref_${n} is from tab ${await name(owner)}, not this call's tab ${await name(tabId)}. Pass tabId: ${owner} to use it there, or read_page to list this tab's refs.`);
   }
 }
@@ -1184,7 +1196,7 @@ async function inProcess(tabId, href) {
 // ---------- tools ----------
 // Each returns a string, or { text, image }.
 export const tools = {
-  async navigate(tabId, a, s) {
+  async navigate(tabId, a, s, rec) {
     await attach(tabId);
     const url = a.url;
     await begin(tabId, s, url === 'back' || url === 'forward' ? `Going ${url}` : `Opening ${url}`);
@@ -1197,7 +1209,11 @@ export const tools = {
     } else {
       const full = /^[a-z]+:/i.test(url) ? url : 'https://' + url;
       const r = await inTime(cdp(tabId, 'Page.navigate', { url: full }));
-      if (r.isDownload) return `${full} is a file, not a page: Chrome downloads it instead of opening it, and this tab stays on ${await pageInfo(tabId)}`;       // (the browser answers net::ERR_ABORTED)
+      if (r.isDownload) {       // (the browser answers net::ERR_ABORTED)
+        const t = await chrome.tabs.get(tabId), due = await s.due?.(t.url || t.pendingUrl);       // (the page it stays on was not looked at: said as tabs_context says a tab)
+        rec.stays = true;
+        return `${full} is a file, not a page: Chrome downloads it instead of opening it, and this tab stays on ${due ? `(not allowed by the user yet) — ${due.host}` : await pageInfo(tabId)}`;
+      }
       if (r.errorText) throw new Error(`navigation failed: ${r.errorText}`);
     }
     await settle(tabId, 150, 15000, NAV_WAIT);

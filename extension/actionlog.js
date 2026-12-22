@@ -8,6 +8,8 @@ export const LOG_DAYS = 7;            // and none older than this
 // One line of a page's or an agent's words: no control characters, cut short.
 const one = (v, n) => { const t = [...String(v ?? '').replace(/[\s\p{C}]+/gu, ' ').trim()]; return t.length > n ? `${t.slice(0, n - 1).join('')}…` : t.join(''); };
 const noRefs = s => String(s).replace(/\s*\[ref_\w+\]/g, '');
+// A plain element is named by its tag and by what it says (hit() in content.js): the tag is kept, its words are the page's.
+const noWords = s => s.replace(/^(<[^<>]*>) .*$/s, '$1');
 
 // The page an action was made on: its address without the query string and the fragment (origin and path). An address that carries its content (data:, javascript:) is only said to be one.
 const BROWSER_PAGES = /^(chrome|chrome-untrusted|chrome-extension|edge|brave|devtools):$/;
@@ -23,10 +25,10 @@ export function placeOf(url) {
 // What an action was about, in the words the page listing uses: its role and name. A field that holds a secret (a password, a card, a one-time code) is not named: it is only said to be one.
 const SECRET = new Map([['password', 'a password field'], ['card', 'a card field'], ['otp', 'a one-time-code field'], ['pin', 'a PIN field']]);
 // loc: where tools.js located a control (its desc is `role "name"`, or `(x, y) on role "name" [ref_N]` for a point), with what the page said it is (loc.seen).
-export const subject = loc => SECRET.get(loc?.seen?.field) ?? one(noRefs(loc?.desc ?? '').replace(/^\(\d+, \d+\) on /, '').replace(/ ""$/, ''), 100);
+export const subject = loc => SECRET.get(loc?.seen?.field) ?? one(noWords(noRefs(loc?.desc ?? '').replace(/^\(\d+, \d+\) on /, '').replace(/ ""$/, '')), 100);
 // seen: what the page said has the focus (aim in content.js): where a key goes, or text typed without a ref.
 export const seenSubject = seen => !seen || seen.error ? '' : SECRET.get(seen.field) ?? one(seen.role ? `${seen.role}${seen.name ? ` ${JSON.stringify(seen.name)}` : ''}` : '', 100);
-export const coveredBy = loc => one(`covered by ${noRefs(loc.covered)}`, 120);
+export const coveredBy = loc => one(`covered by ${noWords(noRefs(loc.covered))}`, 120);
 // A value that was typed or set: how long it was, never what it was.
 export const valueSays = v => typeof v === 'string' ? `${[...v].length} character${[...v].length === 1 ? '' : 's'}` : '';
 
@@ -34,7 +36,8 @@ export const valueSays = v => typeof v === 'string' ? `${[...v].length} characte
 // allow this action); covered (something was on top of the control, so no click was made); error. e: what the call threw, or null.
 export const outcomeOf = (e, allowed) => !e ? (allowed ? 'allowed' : 'done') : e.refusal === 'site' ? 'refused' : e.refusal === 'act' ? 'denied' : e.covered ? 'covered' : 'error';
 // An error as one short line, without anything quoted in it: a page's words, and what was typed, are quoted in the messages (a field that did not keep its value says what it shows now).
-export const errorSays = e => one(String(e?.message ?? e ?? '').split('\n')[0].replace(/"(?:[^"\\]|\\.)*"|“[^”]*”/g, '…').replace(/; options:.*$/, ''), 120);
+// A key that is no key is quoted as it was sent, so its own quotes and backslashes would get past that: all of it goes.
+export const errorSays = e => one(String(e?.message ?? e ?? '').split('\n')[0].replace(/^unknown key ".*/, 'unknown key …').replace(/"(?:[^"\\]|\\.)*"|“[^”]*”/g, '…').replace(/; options:.*$/, ''), 120);
 
 // The entry for a finished call: { t, a, c, act, url, el, note, out, err }. rec: what the call filled in as it went ({ act, url, el, note, allowed }).
 export function entryOf(rec, agent, color, e, now) {

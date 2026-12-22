@@ -18,8 +18,9 @@ const END = `(?![${L}])`;                                   // the word ends her
 // An amount a button may carry: $49.99, 49,99 €, EUR 12.
 const AMOUNT = String.raw`(?:[$€£¥₹]\s?\d|\d[\d.,]*\s?(?:[$€£¥₹]|eur|usd|gbp|pln|sek|nok|dkk|chf|zl|kr)${END}|(?:eur|usd|gbp)\s?\d)`;
 
-// Things that make a deletion harmless: a filter, a chip, a tag, a keyword, a key of an on-screen keyboard, an item taken out of a cart or a list.
-const HARMLESS = new RegExp(String.raw`(?:^|\s)(?:filters?|filtros?|filtres?|filtras|chips?|tags?|etiquettes?|etiquetas?|keywords?|key|characters?|letters?|from (?:the |your )?(?:cart|basket|bag|wishlist|list|favou?rites)|du panier|del carrito|do carrinho|aus dem warenkorb|is krepselio)${END}`, 'u');
+// Things that make a deletion harmless: a filter, a chip, a keyword, an item taken out of a cart or a list. And a key (of an on-screen keyboard), a tag, a character or a letter, but only
+// when that is all that is deleted: "Delete key" is harmless, "Delete API key" and "Delete all tags" are not.
+const HARMLESS = new RegExp(String.raw`(?:^|\s)(?:filters?|filtros?|filtres?|filtras|chips?|etiquettes?|etiquetas?|keywords?|from (?:the |your )?(?:cart|basket|bag|wishlist|list|favou?rites)|du panier|del carrito|do carrinho|aus dem warenkorb|is krepselio)${END}|^\S+ (?:(?:the )?(?:last|previous) )?(?:key|tags?|characters?|letters?)$`, 'u');
 
 // verb: the first words of the name. then: what may come after it (the rest of the name can say anything after those words; '.*' is anything); an amount may always come after.
 // bare: the verb on its own counts. harm: the harmless objects above are let through.
@@ -180,10 +181,10 @@ const RULES = [
 const SETTINGS_VERB = new RegExp(String.raw`^(?:save|update|apply)(?: (?:and|&) (?:close|continue|exit|done))?$`, 'u');
 const SETTINGS_PAGE = /(?:^|[/#?=&-])(?:settings?|preferences?|account|profile|security|privacy|notifications?)(?:$|[/#?&=-])/i;
 
-// The name as it is compared: no case, no accents (ß as ss), one space between words, a leading "Yes," or "Please" and a trailing arrow, icon or full stop dropped.
+// The name as it is compared: no case, no accents (ß as ss), one space between words, a leading "Yes," or "Please" and a trailing arrow, icon, full stop or question mark dropped.
 function tidy(name) {
   return String(name ?? '').slice(0, 160).normalize('NFD').replace(/\p{M}/gu, '').replace(/ß/g, 'ss').replace(/[’‘`´]/g, "'").toLowerCase()
-    .replace(/^[^\p{L}\p{N}$€£]+/u, '').replace(/[^\p{L}\p{N}$€£)?]+$/u, '').replace(/\s+/g, ' ').trim()
+    .replace(/^[^\p{L}\p{N}$€£]+/u, '').replace(/[^\p{L}\p{N}$€£)]+$/u, '').replace(/\s+/g, ' ').trim()
     .replace(/^i (?:have read and )?(?:understand|agree|accept|confirm|am sure|want to)\b[^,;:.!]*[,;:.!]\s+/, '')            // "I understand the consequences, delete this repository"
     .replace(/^(?:yes|ok|okay|sure|please|click here to|click to|tap to)[,!]?\s+/, '');
 }

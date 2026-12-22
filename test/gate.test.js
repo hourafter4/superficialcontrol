@@ -126,6 +126,28 @@ test('an agent opens web pages and the blank page: javascript:, file:, data: and
   await A.call('tabs_close', { tabId: Number(/tabId=(\d+)/.exec(made)[1]) });
 });
 
+test('a host and a port is an address, not a scheme: localhost, a name with a dot and a number are opened, this computer\'s and numbers without https; javascript: and the like are refused as before', async () => {
+  await setting('money');
+  await fresh();
+  const port = new URL(base).port;
+  for (const [asked, opened] of [[`localhost:${port}/form.html`, `http://localhost:${port}/form.html`], [`127.0.0.1:${port}/form.html`, `http://127.0.0.1:${port}/form.html`]]) {
+    assert.match(text(await A.call('navigate', { url: asked })), /^Navigated\. .*— http:/, asked);
+    assert.ok(ctx.pages().some(p => p.url() === opened), opened);
+  }
+  for (const url of ['javascript:1', 'javascript:1/alert(1)', 'data:1', 'file:1', 'view-source:1', 'about:1']) {
+    assert.match((await A.call('navigate', { url }).then(() => null, e => e))?.message || '', /addresses are not opened|off limits/, url);
+    assert.match((await A.call('tabs_create', { url }).then(() => null, e => e))?.message || '', /addresses are not opened|off limits/, url);
+  }
+  // A name with a port is a host, served with https: what is asked of the user is about that host, and nothing is loaded.
+  await setting('money', 'ask');
+  try {
+    const [win, err] = await Promise.all([window().then(async w => { const t = await w.textContent('#title'); await press(w, '#deny'); return t; }),
+      A.call('tabs_create', { url: 'example.com:8080' }).then(() => null, e => e)]);
+    assert.equal(win, 'Let Codex read and act on example.com:8080?');
+    assert.equal(err?.message, 'The user did not allow Codex on example.com:8080. Don\'t retry; tell the user what you couldn\'t do.');
+  } finally { await setting('money'); }
+});
+
 // ---------- every way to a click is asked about, at the click ----------
 
 test('type with a ref or a point clicks first, and that click is asked about', async () => {
@@ -345,6 +367,24 @@ test('a key that types with shift or alt, or pastes, into a password field is ty
     await act({ action: 'key', text: 'ctrl+c' });
     await act({ action: 'key', text: 'Tab' });
     assert.equal(prompts().length, 0);
+  } finally { await setting('money'); }
+});
+
+test('the other names of the modifiers: command, controlormeta, super and win make a shortcut as ctrl does (a paste is still typing), and option+Enter is a new line as alt+Enter is', async () => {
+  // A call that is not to be asked about: it goes through, or a window opens (which is refused, so that the call ends).
+  const quiet = words => Promise.race([words.then(() => 'not asked'), window().then(async win => { const t = await win.textContent('#title'); await press(win, '#deny'); return t; })]);
+  await setting('off', 'sensitive');
+  try {
+    await fresh();
+    await page.focus('#pw');
+    for (const key of ['Command+a', 'controlormeta+c', 'super+a', 'win+c']) assert.equal(await quiet(act({ action: 'key', text: key })), 'not asked', key);
+    assert.equal(await page.inputValue('#pw'), '', 'nothing reached the field');
+    const [said] = await asks(act({ action: 'key', text: 'Command+v' }));
+    assert.equal(said, `Codex wants to type into a password field on ${host()}`);
+    await setting('all');
+    await fresh();
+    await page.focus('#msg');
+    assert.equal(await quiet(act({ action: 'key', text: 'option+Enter' })), 'not asked');
   } finally { await setting('money'); }
 });
 
