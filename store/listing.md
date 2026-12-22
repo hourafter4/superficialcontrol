@@ -24,7 +24,7 @@ Superficial lets AI agents work in real Chrome, and shows you every action as it
 Coding agents that support MCP, and plain scripts, can drive it through a free local bridge. The built-in side panel does the same with a model you bring.
 
 WHAT'S NEW IN 0.4.0
-• A browser of their own for your agents (macOS, with Google Chrome): coding agents now work in a separate Chrome window by default, so they no longer share the one you are using. It keeps its own sign-ins, starts by itself in the background when an agent needs it, and comes with this extension already added: you confirm it once. You can still send agents to your everyday Chrome with one setting.
+• A browser of their own for your agents (macOS, with Google Chrome): coding agents now work in a separate Chrome window by default, so they no longer share the one you are using. It keeps its own sign-ins, starts by itself in the background when an agent needs it, and is set up in two clicks. You can still send agents to your everyday Chrome with one setting.
 • Safer permissions: when you allow a site, that answer counts for that site only, even if the page moves to another one while you decide. Buttons such as "Delete API key" now ask first, and taking a site off your list applies to every agent at once.
 • Passwords stay hidden from agents also after a page's own "show password" button is pressed.
 • The card that asks for your help works on top of sign-in pop-ups, and a page cannot hide it or press it for you.
