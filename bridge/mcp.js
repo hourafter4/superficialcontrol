@@ -151,7 +151,7 @@ for (const [name, def] of Object.entries(TOOLS)) {
       const content = await call(name, await prepare(browser(), name, args), extra);
       return { content: rulesSaid ? content : withRules(content) };
     } catch (e) {
-      log(`mcp ${name} error: ${e.message}`);
+      log(`mcp ${name} error`);                          // not the message: it can hold page text (a failed expect), which the log never keeps
       return { isError: true, content: [{ type: 'text', text: e.message }] };
     }
   });

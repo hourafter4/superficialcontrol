@@ -31,15 +31,18 @@ const args = process.argv.slice(2);
 const dry = args.includes('--dry-run');
 const remove = args.includes('--remove');
 const copy = args.includes('--copy');
-const only = args.includes('--only') ? args[args.indexOf('--only') + 1].split(',') : null;
+const list = args.includes('--only') ? args[args.indexOf('--only') + 1] ?? '' : null;
+if (list !== null && (!list || list.startsWith('-'))) { console.error('usage: --only needs a list of agents, e.g. --only claude,cursor'); process.exit(2); }
+const only = list?.split(',');
 const memory = !args.includes('--no-memory');
 const BRIDGE = copy ? path.resolve(HOME_DIR, 'bridge') : here;     // where Chrome and the agents are pointed
 const MCP = path.join(BRIDGE, 'mcp.js');
 
 // An agent's command, on PATH or where installers put it: a terminal whose PATH was never set up (no Homebrew line in
 // ~/.zprofile, a fresh Mac) still finds Claude Code in ~/.local/bin. SC_BIN_DIRS replaces that list (tests).
+// The Codex app alone puts no command anywhere: it is inside the app (under APPS, which tests point at their own).
 const BIN_DIRS = (process.env.SC_BIN_DIRS ?? [`${H}/.local/bin`, '/opt/homebrew/bin', '/usr/local/bin', `${H}/.npm-global/bin`, `${H}/.bun/bin`, `${H}/.opencode/bin`].join(':'))
-  .split(':').filter(Boolean);
+  .split(':').filter(Boolean).concat(`${APPS}/Codex.app/Contents/Resources`);
 const which = bin => {
   const r = spawnSync('which', [bin], { encoding: 'utf8' });
   if (r.status === 0) return r.stdout.trim();
@@ -49,8 +52,11 @@ const has = bin => !!which(bin);
 const run = (bin, argv) => {
   if (dry) return { ok: true, note: `would run: ${bin} ${argv.join(' ')}` };
   const r = spawnSync(which(bin) || bin, argv, { encoding: 'utf8', env: process.env });
-  return { ok: r.status === 0, note: (r.stderr || r.stdout || '').trim().split('\n').pop() };
+  return { ok: r.status === 0, note: (r.stderr || r.stdout || '').trim().split('\n').pop(), out: `${r.stdout}${r.stderr}` };
 };
+// What --remove reports for an agent's own `mcp remove`: its failure, or that there was no server to take out (each words it its own way,
+// and only Claude Code fails on it).
+const removed = r => /no (user-scoped )?mcp server (named|found)|server "sc" not found/i.test(r.out) ? { ok: true, note: 'not configured' } : r.ok ? { ok: true } : r;
 
 // Merge (or remove) our server in a JSON config file whose servers live under `key`.
 function jsonConfig(file, key, entry) {
@@ -80,12 +86,12 @@ const HARNESSES = [
   { id: 'claude', name: 'Claude Code', found: () => has('claude') || fs.existsSync(`${H}/.claude.json`),
     apply: () => {
       if (!has('claude')) return jsonConfig(`${H}/.claude.json`, 'mcpServers', { type: 'stdio', ...stdio });
-      run('claude', ['mcp', 'remove', '-s', 'user', NAME]); return remove ? { ok: true } : run('claude', ['mcp', 'add', '-s', 'user', NAME, '--', NODE, MCP]);
+      const r = run('claude', ['mcp', 'remove', '-s', 'user', NAME]); return remove ? removed(r) : run('claude', ['mcp', 'add', '-s', 'user', NAME, '--', NODE, MCP]);
     } },
   { id: 'codex', name: 'Codex (CLI, app)', found: () => has('codex'),
-    apply: () => { run('codex', ['mcp', 'remove', NAME]); return remove ? { ok: true } : run('codex', ['mcp', 'add', NAME, '--', NODE, MCP]); } },
+    apply: () => { const r = run('codex', ['mcp', 'remove', NAME]); return remove ? removed(r) : run('codex', ['mcp', 'add', NAME, '--', NODE, MCP]); } },
   { id: 'gemini', name: 'Gemini CLI', found: () => has('gemini'),
-    apply: () => { run('gemini', ['mcp', 'remove', '-s', 'user', NAME]); return remove ? { ok: true } : run('gemini', ['mcp', 'add', '-s', 'user', NAME, NODE, MCP]); } },
+    apply: () => { const r = run('gemini', ['mcp', 'remove', '-s', 'user', NAME]); return remove ? removed(r) : run('gemini', ['mcp', 'add', '-s', 'user', NAME, NODE, MCP]); } },
   // OpenCode's global config is JSONC (comments), so it is changed only through its own command.
   { id: 'opencode', name: 'OpenCode', found: () => has('opencode'),
     apply: () => remove ? { ok: true, manual: `has no remove command: delete "${NAME}" from ~/.config/opencode/opencode.json(c) by hand` }
@@ -139,7 +145,8 @@ const NOTE = `<!-- superficial:start (added by Superficial setup; running setup 
 For anything in the user's web browser (visiting sites, signing in, filling forms, reading pages behind a login), use the \`sc\` tools (Superficial) first: they drive a real Chrome that the user keeps signed in for you and can watch. When a page needs the user (a password, a code, a captcha), call \`request_user\` and wait.
 <!-- superficial:end -->
 `;
-const BLOCK = /\n*<!-- superficial:start[\s\S]*?<!-- superficial:end -->\n?/g;
+// (Never across another start marker: a note whose end marker was edited away is left alone, not joined to the next one with the user's text between.)
+const BLOCK = /\n*<!-- superficial:start(?:(?!<!-- superficial:start)[\s\S])*?<!-- superficial:end -->\n?/g;
 function memoryNote(file) {
   const was = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '';
   const kept = was.replace(BLOCK, '\n').replace(/\n+$/, '');
@@ -162,7 +169,7 @@ for (const h of HARNESSES) {
   try { r = h.apply(); } catch (e) { r = { ok: false, note: e.message }; }
   if (!r.ok) failed++;
   else done.push(h.id);
-  const status = r.manual ? '' : r.ok ? (dry ? '' : remove ? 'removed' : 'added') : 'FAILED';
+  const status = r.manual ? '' : r.ok ? (dry || r.note === 'not configured' ? '' : remove ? 'removed' : 'added') : 'FAILED';
   console.log(['  ' + h.name.padEnd(16), status, r.manual || r.note].filter(Boolean).join(' '));
   if (r.ok && memory && MEMORY[h.id]) {
     try { console.log(`  ${''.padEnd(16)} ${memoryNote(MEMORY[h.id])}`); } catch (e) { console.log(`  ${''.padEnd(16)} memory note not written: ${e.message}`); }

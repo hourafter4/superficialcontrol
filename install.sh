@@ -47,7 +47,7 @@ get_node() {
   mkdir -p "$tmp/x"
   tar -xzf "$tmp/$file" -C "$tmp/x"
   rm -rf "$DIR/node"
-  mkdir -p "$DIR"
+  mkdir -p -m 700 "$DIR"                       # the bridge's log and sockets go here too: only the user's
   mv "$tmp/x/${file%.tar.gz}" "$DIR/node"
   ok_node "$DIR/node/bin/node" || fail "the downloaded Node.js does not run on this computer."
   printf '%s' "$DIR/node/bin/node"

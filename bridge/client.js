@@ -46,6 +46,7 @@ export class BrowserClient {
     if (!sock && want === 'agent') await ensureAgentBrowser({ ready: async () => !!(sock = await openFirst(want)) });
     if (!sock) throw new Error(`${want === 'main' ? 'No main Chrome connected.' : `No browser with host pid ${want}.`} Open Chrome with the Superficial extension installed. If you have not run the setup yet, run \`npx superficial-control setup\` once (in a clone: \`npm run setup\`) and restart Chrome.`);
     let buf = '';
+    sock.setEncoding('utf8');                             // a character split over two chunks is put together, not decoded in halves
     sock.on('data', d => {
       buf += d;
       let i;
