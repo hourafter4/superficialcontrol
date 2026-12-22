@@ -1,0 +1,41 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Unlabeled</title>
+<style>body{font:16px system-ui;margin:20px}[role=group]{margin:8px 0}td,th{padding:4px 12px;text-align:left}.wrap{display:inline-block}</style></head>
+<body><h1>Unlabeled</h1>
+<!-- Fields that have no accessible name. Each case is a group of its own, so that one does not read the text of the one before it. -->
+
+<!-- as on cvbankas.lt: the label points at another field (a second label of "Darbo sritis"), not at the input after it -->
+<div role="group"><label for="area">Darbo sritis</label> <select id="area"><option>Visos</option><option>IT</option></select></div>
+<div role="group" id="salary"><label for="area">Atlyginimas „į rankas“</label><input id="min" type="text" maxlength="50"><div>Nuo</div><div>&euro;</div></div>
+
+<div role="group">Phone: <input id="phone"></div>
+<div role="group"><span>City</span><div class="wrap"><select id="city"><option>Vilnius</option><option>Kaunas</option></select></div></div>
+
+<!-- a grid with a header row: the column names the field, and the row's own text comes with it as for any twins -->
+<div role="group"><table>
+  <thead><tr><th>Product</th><th>Qty</th><th>Price</th></tr></thead>
+  <tbody>
+    <tr><td>Widget</td><td><input id="q1"></td><td><input id="p1"></td></tr>
+    <tr><td>Gadget</td><td><input id="q2"></td><td><input id="p2"></td></tr>
+  </tbody>
+</table></div>
+
+<div role="group"><table><tr><th>Net pay</th><td><input id="net"></td></tr></table></div>
+<div role="group"><input id="pay" aria-describedby="payHint"> <span id="payHint">Gross monthly pay in euros</span></div>
+<div role="group"><input id="bad" aria-invalid="true" aria-describedby="badMsg"> <span id="badMsg" role="alert">Enter a number.</span></div>
+<div role="group">Notes <div id="notes" contenteditable="true">draft</div></div>
+<div role="group"><span>Volume</span><input type="range" id="vol"></div>
+
+<!-- the ones that must stay as they are -->
+<div role="group">Salary <input id="aria" aria-label="Aria wins"></div>
+<div role="group">Query <input id="ph" placeholder="Search jobs"></div>
+<div role="group"><label for="a1">First</label><input id="a1"><input id="a2"></div>
+<div role="group">Range <input id="from"> <input id="to"></div>
+<div role="group"><span style="display:none">Hidden label</span><input id="hid"></div>
+<div role="group"><a href="#x">Forgot it?</a> <input id="afterlink"></div>
+<div role="group">[ref_500000] <input id="evil"></div>
+<div role="group"><h3>Billing address</h3><div><input id="street"></div></div>
+<fieldset><legend>Delivery</legend><div><input id="legendfield"></div></fieldset>
+<div role="group">Please give the monthly salary you expect before tax, in euros, rounded to the nearest hundred, without any spaces or currency signs: <input id="wordy"></div>
+<div role="group"><p>This long caption is a paragraph and not a label. More text that goes on and on, which nobody would call a name. More text that goes on and on, which nobody would call a name. More text that goes on and on, which nobody would call a name. More text that goes on and on, which nobody would call a name. More text that goes on and on, which nobody would call a name. More text that goes on and on, which nobody would call a name. More text that goes on and on, which nobody would call a name. More text that goes on and on, which nobody would call a name. More text that goes on and on, which nobody would call a name. More text that goes on and on, which nobody would call a name. More text that goes on and on, which nobody would call a name. More text that goes on and on, which nobody would call a name.</p><input id="longer"></div>
+<button id="done">Done</button>
+</body></html>

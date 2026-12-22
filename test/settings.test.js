@@ -1,5 +1,5 @@
 import os from 'node:os';
-// Side panel settings and keyboard access: Escape, Base URL check, Saved feedback, key reveal, view tabs, reduced motion.
+// Side panel settings and keyboard access: Escape, the address check on Connect, Saved feedback, key reveal, view tabs, reduced motion.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -32,6 +32,11 @@ async function openPanel(t, seed = SEED, query = '') {
   await page.waitForFunction(() => document.getElementById('modelTag').textContent !== '');   // settings loaded
   return page;
 }
+// The raw fields (Provider, Base URL, API key, Model) are on the Other card: Change, then Other. With nothing connected the grid is showing already.
+async function openOther(page) {
+  if (await page.locator('#change').isVisible()) await page.click('#change');
+  await page.click('#picks [data-provider=other]');
+}
 const stored = () => sw.evaluate(keys => chrome.storage.local.get(keys), Object.keys(SEED));
 const active = page => page.evaluate(() => document.activeElement.id);
 const values = page => page.evaluate(() => Object.fromEntries(['provider', 'baseUrl', 'apiKey', 'model', 'animate', 'permMode'].map(id => [id, document.getElementById(id).value])));
@@ -44,6 +49,7 @@ test('Escape closes settings without saving, puts the saved values back and retu
 
   await gear.click();
   assert.equal(await gear.getAttribute('aria-expanded'), 'true');
+  await openOther(page);
   assert.deepEqual(await values(page), SEED, 'the fields start from what is saved');
   await page.selectOption('#provider', 'anthropic');
   await page.fill('#baseUrl', 'https://typed.example');
@@ -63,6 +69,7 @@ test('Escape closes settings without saving, puts the saved values back and retu
   assert.equal(await page.getAttribute('#baseUrl', 'placeholder'), 'https://openrouter.ai/api/v1', 'the provider hint follows the restored provider');
 
   // The gear itself closes and restores too.
+  await openOther(page);
   await page.fill('#model', 'typed-again');
   await gear.click();
   assert.equal(await gear.getAttribute('aria-expanded'), 'false');
@@ -85,7 +92,7 @@ test('every way of opening settings keeps the gear in step, and Escape closes th
   await page.click('#viewAsk');
   await page.click('#addModel');                              // "Add a model key"
   assert.equal(await page.getAttribute('#gear', 'aria-expanded'), 'true');
-  assert.equal(await active(page), 'baseUrl');
+  assert.equal(await page.evaluate(() => document.activeElement.dataset.provider), 'openrouter', 'the first provider is ready');
   await page.keyboard.press('Escape');
   assert.equal(await page.getAttribute('#gear', 'aria-expanded'), 'false');
   assert.equal(await active(page), 'gear');
@@ -131,6 +138,7 @@ test('Escape during a run with settings open stops the run and leaves settings o
   await page.click('#go');
   await page.locator('#stop').waitFor({ timeout: 10000 });
   await page.click('#gear');
+  await openOther(page);
   await page.fill('#model', 'edited-while-running');          // an unsaved edit, and focus inside settings
   await page.keyboard.press('Escape');
 
@@ -150,9 +158,10 @@ test('Escape during a run with settings open stops the run and leaves settings o
   assert.equal(await page.inputValue('#model'), 'mock-agent', 'closing put the saved value back');
 });
 
-test('Save refuses a Base URL that is not http(s), under the field, and saves nothing', async t => {
+test('Connect refuses a Base URL that is not http(s), under the field, and saves nothing', async t => {
   const page = await openPanel(t);
   await page.click('#gear');
+  await openOther(page);
   const err = page.locator('#baseErr');
   assert.equal(await err.isVisible(), false, 'no error until Save is pressed');
   assert.equal(await page.getAttribute('#baseUrl', 'aria-invalid'), null);
@@ -160,14 +169,14 @@ test('Save refuses a Base URL that is not http(s), under the field, and saves no
   for (const bad of ['localhost:11434/v1', 'ftp://example.com/v1', 'javascript:alert(1)', 'not a url', 'http://']) {
     await page.fill('#model', 'edited-model');
     await page.fill('#baseUrl', bad);
-    await page.click('#save');
+    await page.click('#connectModel');
     assert.equal(await err.isVisible(), true, `error for ${bad}`);
     assert.equal(await err.innerText(), BASE_ERROR);
     assert.equal(await page.locator('#settings').isVisible(), true, 'settings stay open');
     assert.equal(await page.getAttribute('#baseUrl', 'aria-invalid'), 'true');
     assert.equal(await page.getAttribute('#baseUrl', 'aria-describedby'), 'baseErr');
     assert.equal(await active(page), 'baseUrl', 'focus goes to the field to fix');
-    assert.equal(await page.innerText('#save'), 'Save');
+    assert.equal(await page.innerText('#connectModel'), 'Connect', 'nothing was tried');
     assert.deepEqual(await stored(), SEED, `nothing saved for ${bad}`);
   }
   const field = await page.locator('#baseUrl').boundingBox();
@@ -181,7 +190,7 @@ test('Save refuses a Base URL that is not http(s), under the field, and saves no
 
   // The error does not outlive the settings: close with a bad value, reopen, no message.
   await page.fill('#baseUrl', 'nope');
-  await page.click('#save');
+  await page.click('#connectModel');
   assert.equal(await err.isVisible(), true);
   await page.keyboard.press('Escape');
   await page.click('#gear');
@@ -204,9 +213,8 @@ const saveAndWatch = page => page.evaluate(() => new Promise(resolve => {
 test('a good Save reads Saved for about a second, then settings close', async t => {
   const page = await openPanel(t);
   await page.click('#gear');
-  await page.fill('#baseUrl', 'HTTPS://api.example.com/v1');   // the scheme is not case sensitive
-  await page.fill('#model', 'new-model');
   await page.selectOption('#animate', 'off');
+  await page.selectOption('#permMode', 'act');
   const { labels, closedAt } = await saveAndWatch(page);
   const saved = labels.find(l => l.label === 'Saved');
   assert.ok(saved, `the button said Saved: ${JSON.stringify(labels)}`);
@@ -214,37 +222,48 @@ test('a good Save reads Saved for about a second, then settings close', async t 
   assert.equal(await page.getAttribute('#gear', 'aria-expanded'), 'false');
   assert.equal(await active(page), 'gear', 'focus was in settings (the Save button), so it goes back to the gear');
   assert.equal(await page.innerText('#save'), 'Save', 'the label is back for next time');
-  assert.equal(await page.locator('#baseErr').isVisible(), false);
   const s = await stored();
-  assert.equal(s.baseUrl, 'HTTPS://api.example.com/v1');
-  assert.equal(s.model, 'new-model');
   assert.equal(s.animate, false);
+  assert.equal(s.permMode, 'act');
+  assert.deepEqual({ ...s, animate: SEED.animate, permMode: SEED.permMode }, SEED, 'the model is not touched: it has its own Connect');
   await page.click('#gear');
-  assert.equal(await page.inputValue('#model'), 'new-model');
   assert.equal(await page.inputValue('#animate'), 'off');
+  assert.equal(await page.inputValue('#permMode'), 'act');
+});
 
-  // An empty Base URL is fine (Anthropic and Ollama setups leave it out).
-  await page.fill('#baseUrl', '');
-  const again = await saveAndWatch(page);
-  assert.ok(again.labels.some(l => l.label === 'Saved'));
-  assert.equal((await stored()).baseUrl, '');
+test('Connect: the address check is not case sensitive, and what is saved is what was typed', async t => {
+  const page = await openPanel(t);
+  await page.click('#gear');
+  await openOther(page);
+  const typed = `${base.replace('http:', 'HTTP:')}/llm/v1`;       // HTTP://127.0.0.1:port/llm/v1
+  await page.fill('#baseUrl', typed);
+  await page.fill('#apiKey', 'good-key');
+  await page.fill('#model', 'new-model');
+  await page.click('#connectModel');
+  await page.locator('#current').waitFor();
+  const s = await stored();
+  assert.equal(s.baseUrl, typed);
+  assert.equal(s.model, 'new-model');
+  assert.equal(s.apiKey, 'good-key');
+  assert.equal(s.animate, SEED.animate, 'the rest of settings is left to Save');
+  assert.equal(await page.innerText('#currentText'), 'Other\nnew-model');
 });
 
 test('editing while Saved is showing keeps settings open; Escape closes at once and resets the button', async t => {
   const page = await openPanel(t);
   await page.click('#gear');
   const kept = await page.evaluate(() => new Promise(resolve => {
-    const save = document.getElementById('save'), model = document.getElementById('model');
+    const save = document.getElementById('save'), animate = document.getElementById('animate');
     save.click();
     const wait = setInterval(() => {
       if (save.textContent !== 'Saved') return;
       clearInterval(wait);
-      model.value = 'second thoughts';
-      model.dispatchEvent(new Event('input', { bubbles: true }));
-      setTimeout(() => resolve({ hidden: document.getElementById('settings').hidden, label: save.textContent, model: model.value }), 1500);
+      animate.value = 'off';
+      animate.dispatchEvent(new Event('input', { bubbles: true }));
+      setTimeout(() => resolve({ hidden: document.getElementById('settings').hidden, label: save.textContent, animate: animate.value }), 1500);
     }, 5);
   }));
-  assert.deepEqual(kept, { hidden: false, label: 'Save', model: 'second thoughts' });
+  assert.deepEqual(kept, { hidden: false, label: 'Save', animate: 'off' });
 
   const escaped = await page.evaluate(() => new Promise(resolve => {
     const save = document.getElementById('save');
@@ -258,7 +277,7 @@ test('editing while Saved is showing keeps settings open; Escape closes at once 
   }));
   assert.deepEqual(escaped, { hidden: true, label: 'Save', focus: 'gear' });
   await page.click('#gear');
-  assert.equal(await page.inputValue('#model'), 'second thoughts', 'that Save wrote the edited value');
+  assert.equal(await page.inputValue('#animate'), 'off', 'that Save wrote the edited value');
 });
 
 test('saving twice in a row arms one auto-close, so settings reopened afterwards stay open', async t => {
@@ -285,6 +304,7 @@ test('saving twice in a row arms one auto-close, so settings reopened afterwards
 test('the API key field has a Show/Hide toggle', async t => {
   const page = await openPanel(t);
   await page.click('#gear');
+  await openOther(page);
   const key = page.locator('#apiKey'), toggle = page.locator('#reveal');
   // The visible word and the accessible name change together, and the name alone carries the state: no aria-pressed on top.
   const expectKey = async (shown, why) => {
@@ -309,25 +329,26 @@ test('the API key field has a Show/Hide toggle', async t => {
   await toggle.click();                                       // a revealed key does not stay revealed once settings close
   await page.keyboard.press('Escape');
   await page.click('#gear');
+  await openOther(page);
   await expectKey(false, 'after settings were closed and reopened');
 });
 
-test('Left and Right arrows move between the Agents and Ask views', async t => {
+test('Left and Right arrows move between the Agents, Ask and Log views', async t => {
   const page = await openPanel(t);
-  for (const [tab, view] of [['viewAgents', 'agents'], ['viewAsk', 'log']]) {
+  for (const [tab, view] of [['viewAgents', 'agents'], ['viewAsk', 'log'], ['viewLog', 'actionLog']]) {
     assert.equal(await page.getAttribute(`#${tab}`, 'aria-controls'), view);
     assert.equal(await page.getAttribute(`#${view}`, 'role'), 'tabpanel');
     assert.equal(await page.getAttribute(`#${view}`, 'aria-labelledby'), tab);
   }
   const state = () => page.evaluate(() => ({
-    selected: ['viewAgents', 'viewAsk'].filter(id => document.getElementById(id).getAttribute('aria-selected') === 'true'),
-    tabindex: ['viewAgents', 'viewAsk'].map(id => document.getElementById(id).getAttribute('tabindex')),
-    shown: ['agents', 'log', 'ask'].filter(id => !document.getElementById(id).hidden),
+    selected: ['viewAgents', 'viewAsk', 'viewLog'].filter(id => document.getElementById(id).getAttribute('aria-selected') === 'true'),
+    tabindex: ['viewAgents', 'viewAsk', 'viewLog'].map(id => document.getElementById(id).getAttribute('tabindex')),
+    shown: ['agents', 'log', 'ask', 'actionLog'].filter(id => !document.getElementById(id).hidden),
     focus: document.activeElement.id,
   }));
-  assert.deepEqual(await state(), { selected: ['viewAgents'], tabindex: ['0', '-1'], shown: ['agents'], focus: '' });
+  assert.deepEqual(await state(), { selected: ['viewAgents'], tabindex: ['0', '-1', '-1'], shown: ['agents'], focus: '' });
 
-  await page.focus('#gear');                                  // roving tabindex for real: Tab lands on the selected tab and skips the other
+  await page.focus('#gear');                                  // roving tabindex for real: Tab lands on the selected tab and skips the others
   await page.keyboard.press('Tab');
   assert.equal(await active(page), 'viewAgents');
   await page.keyboard.press('Tab');
@@ -335,22 +356,28 @@ test('Left and Right arrows move between the Agents and Ask views', async t => {
 
   await page.focus('#viewAgents');
   await page.keyboard.press('ArrowRight');
-  assert.deepEqual(await state(), { selected: ['viewAsk'], tabindex: ['-1', '0'], shown: ['log', 'ask'], focus: 'viewAsk' });
+  assert.deepEqual(await state(), { selected: ['viewAsk'], tabindex: ['-1', '0', '-1'], shown: ['log', 'ask'], focus: 'viewAsk' });
+  await page.keyboard.press('ArrowRight');
+  assert.deepEqual(await state(), { selected: ['viewLog'], tabindex: ['-1', '-1', '0'], shown: ['actionLog'], focus: 'viewLog' });
   await page.keyboard.press('ArrowRight');                    // wraps around
-  assert.deepEqual(await state(), { selected: ['viewAgents'], tabindex: ['0', '-1'], shown: ['agents'], focus: 'viewAgents' });
+  assert.deepEqual(await state(), { selected: ['viewAgents'], tabindex: ['0', '-1', '-1'], shown: ['agents'], focus: 'viewAgents' });
   await page.keyboard.press('ArrowLeft');
-  assert.deepEqual(await state(), { selected: ['viewAsk'], tabindex: ['-1', '0'], shown: ['log', 'ask'], focus: 'viewAsk' });
+  assert.deepEqual(await state(), { selected: ['viewLog'], tabindex: ['-1', '-1', '0'], shown: ['actionLog'], focus: 'viewLog' });
+  await page.keyboard.press('ArrowLeft');
+  assert.deepEqual(await state(), { selected: ['viewAsk'], tabindex: ['-1', '0', '-1'], shown: ['log', 'ask'], focus: 'viewAsk' });
   await page.keyboard.press('ArrowDown');                     // only Left and Right do anything
   await page.keyboard.press('Home');
-  assert.deepEqual(await state(), { selected: ['viewAsk'], tabindex: ['-1', '0'], shown: ['log', 'ask'], focus: 'viewAsk' });
+  assert.deepEqual(await state(), { selected: ['viewAsk'], tabindex: ['-1', '0', '-1'], shown: ['log', 'ask'], focus: 'viewAsk' });
   await page.keyboard.press('ArrowLeft');
-  assert.deepEqual(await state(), { selected: ['viewAgents'], tabindex: ['0', '-1'], shown: ['agents'], focus: 'viewAgents' });
+  assert.deepEqual(await state(), { selected: ['viewAgents'], tabindex: ['0', '-1', '-1'], shown: ['agents'], focus: 'viewAgents' });
 
   // The choice is remembered like a click would be, and a click keeps the roving tabindex right.
   await page.keyboard.press('ArrowRight');
   assert.equal(await page.evaluate(() => localStorage.getItem('view')), 'ask');
+  await page.click('#viewLog');
+  assert.equal(await page.evaluate(() => localStorage.getItem('view')), 'log');
   await page.click('#viewAgents');
-  assert.deepEqual((await state()).tabindex, ['0', '-1']);
+  assert.deepEqual((await state()).tabindex, ['0', '-1', '-1']);
 });
 
 // role=tabpanel on a <main> replaces its landmark role, which would leave the panel with no main landmark at all.

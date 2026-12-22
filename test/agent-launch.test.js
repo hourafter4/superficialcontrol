@@ -9,7 +9,7 @@ import fs from 'node:fs';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 // paths.js reads SC_HOME once, when it is first loaded: it is set before the bridge is.
@@ -27,7 +27,7 @@ process.env.SC_OSASCRIPT = OSA;
 delete process.env.SC_BROWSER;
 const { HOME_DIR, RUN_DIR, AGENT_PROFILE, sockPath } = await import('../bridge/paths.js');
 assert.equal(HOME_DIR, HOME);                          // with the user's real home here, a test could start the real agent browser
-const { EXT_ID, LOCK, extensionInstalled, agentChromePid, launchAgentBrowser, ensureAgentBrowser, browserCommand, bringToFront, openAgentBrowser } = await import('../bridge/agent-browser.js');
+const { EXT_IDS, STORE, LOCK, extensionInstalled, agentChromePid, launchAgentBrowser, ensureAgentBrowser, browserCommand, bringToFront, openAgentBrowser } = await import('../bridge/agent-browser.js');
 const { BrowserClient, chooseSockets } = await import('../bridge/client.js');
 
 const stops = new Set();                               // fake hosts still listening
@@ -41,6 +41,7 @@ function reset() {
   fs.mkdirSync(RUN_DIR, { recursive: true, mode: 0o700 });
   delete process.env.SC_BROWSER;
 }
+const [STORE_ID, EXT_ID] = EXT_IDS;
 const has = id => JSON.stringify({ extensions: { settings: { [id]: {} } } });
 // The agent profile as Chrome leaves it once the extension has been loaded in it.
 function install(file = 'Secure Preferences') {
@@ -135,7 +136,7 @@ test('chooseSockets: the agent browser by default, "main" for the user\'s Chrome
   assert.deepEqual(chooseSockets(entries), agents);
 });
 
-test('extensionInstalled: the pinned ID in Secure Preferences or in Preferences; a file it cannot read counts as no', () => {
+test('extensionInstalled: the ID of either build in Secure Preferences or in Preferences; a file it cannot read counts as no', () => {
   const profile = files => {
     const dir = fs.mkdtempSync(`${HOME}/p-`);
     fs.mkdirSync(`${dir}/Default`);
@@ -146,6 +147,7 @@ test('extensionInstalled: the pinned ID in Secure Preferences or in Preferences;
   assert.equal(extensionInstalled(profile({})), false);
   assert.equal(extensionInstalled(profile({ 'Secure Preferences': has(EXT_ID) })), true);
   assert.equal(extensionInstalled(profile({ Preferences: has(EXT_ID) })), true);
+  assert.equal(extensionInstalled(profile({ 'Secure Preferences': has(STORE_ID) })), true, 'the Chrome Web Store build');
   assert.equal(extensionInstalled(profile({ Preferences: '{nope' })), false);
   assert.equal(extensionInstalled(profile({ 'Secure Preferences': '{nope', Preferences: has(EXT_ID) })), true);
   assert.equal(extensionInstalled(profile({ 'Secure Preferences': has('a'.repeat(32)), Preferences: has('b'.repeat(32)) })), false);
@@ -238,7 +240,7 @@ test('not installed: fails at once and launches nothing', async () => {
 test('SC_BROWSER=main, a pid or nonsense never starts the agent browser, even where it could', async () => {
   reset();
   install();                                                       // set up: an auto-start would be possible
-  const tail = 'Open Chrome with the Superficial Control extension (and run `npm run install-host` once).';
+  const tail = 'Open Chrome with the Superficial extension installed. If you have not run the setup yet, run `npx superficial-control setup` once (in a clone: `npm run setup`) and restart Chrome.';
   await assert.rejects(call('main'), { message: `No main Chrome connected. ${tail}` });
   await assert.rejects(call('4242'), { message: `No browser with host pid 4242. ${tail}` });
   await assert.rejects(call('firefox'), { message: 'SC_BROWSER must be "agent", "main" or a host pid' });
@@ -442,6 +444,22 @@ test('sc browser on a fresh profile opens chrome://extensions and prints the ste
   assert.ok(fs.existsSync(`${AGENT_PROFILE}/NativeMessagingHosts/com.superficialcontrol.bridge.json`));
   assert.deepEqual(osa(), []);                                     // no browser to raise
   assert.equal(fs.existsSync(LOCK), false);                        // not an agent's start: no lock
+});
+
+// The npm package has no extension/ folder beside bridge/: there is nothing to load unpacked, and the store has the extension.
+test('sc browser from the npm copy of the bridge opens the Chrome Web Store page and says to add the extension', () => {
+  reset();
+  const dir = `${HOME}/npm copy`;                                  // (a path with a space, as a home folder can have)
+  fs.cpSync(path.join(import.meta.dirname, '../bridge'), `${dir}/bridge`, { recursive: true });
+  fs.writeFileSync(`${dir}/package.json`, '{"type":"module"}');
+  const r = spawnSync(process.execPath, [`${dir}/bridge/cli.js`, 'browser'], { encoding: 'utf8', env: process.env });
+  assert.deepEqual([r.status, r.stderr], [0, '']);
+  assert.equal(r.stdout.trim(), `One-time setup, in the agent browser's Chrome Web Store tab:
+  1. Click Add to Chrome.
+  2. Click Add extension.
+Then sign in to the sites your agents need. Logins stay in this browser.`);
+  assert.deepEqual(calls(), [`${OPEN_LINE()} ${STORE}`]);
+  fs.rmSync(dir, { recursive: true, force: true });
 });
 
 test('sc browser when installed and not running: starts Chrome on the profile, not in the background, with no page', async () => {

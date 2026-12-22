@@ -1,6 +1,6 @@
 # Superficial Control brand sheet
 
-Superficial Control is a LYSIU project. Its direction is **neutral product, coloured agents**: the chrome is ink on paper (black or white primary buttons, one cool-neutral grey family, the system font, no glow, no gradient) and colour is spent on one thing only, which agent is acting. LYSIU purple stays as the mark's colour and as the first agent's colour. Sign it as **Superficial Control · by LYSIU**.
+Superficial Control is a LYSIU project. Its direction is **neutral product, coloured agents**: the chrome is ink on paper (black or white primary buttons, one cool-neutral grey family, the system font, no glow, no gradient) and colour is spent on one thing only, which agent is acting. LYSIU purple stays as the mark's colour and as the first agent's colour. Its formal name is Superficial Control (store listing, manifest `name`, README title, legal text); everywhere else it is just **Superficial**. Sign it as **Superficial · by LYSIU** in the product, and **Superficial Control · by LYSIU** where the formal name is used (banner, store images).
 
 The reasoning is in [`review-2026-12-13.md`](review-2026-12-13.md) (why the old look read as generated) and its "Spec for the redesign", which this sheet restates with the exact values and the numbers that were computed from them.
 
@@ -92,7 +92,8 @@ Text on an agent colour (the name pill) uses its **ink**: the colour darkened to
 ### Side panel
 
 - The run log reads as sentences (`Typed “Ada Lovelace” into Name`); the raw commands with their refs, the replies, the timings and the tokens sit behind a "Details" disclosure on each step.
-- Settings: short provider labels ("OpenAI-compatible", "Anthropic"), sentence-case labels, and a sheet that covers the content row and scrolls on its own, so the empty state is never cut off under it.
+- Settings: sentence-case labels, and a sheet that covers the content row and scrolls on its own, so the empty state is never cut off under it.
+- The model picker (the sheet's Model section) is three states in one place: a grid of provider buttons (two columns, radius 8, at least 44 px tall, a name and one short hint), one provider's card (radius 12) of numbered steps ending in a primary Connect, and a row for what is connected with a Change button and, under it, a quiet Disconnect. What is pressed there is at least 44 px tall and gives `scale(.97)` (`--press`); states swap with the panel's 200 ms rise. Connect asks the model one small question before it saves, and a failure is one line under the button: a danger-coloured dot, the card's own text colour, the server's words after ours.
 
 ## Do and don't
 
@@ -102,7 +103,7 @@ Text on an agent colour (the name pill) uses its **ink**: the colour darkened to
 | Use `--ok` and `--bad` for status, and only on surfaces where they reach 4.5:1 | Put danger-coloured text on `--surface` or `--raised` in light |
 | Put text on an agent colour only in its ink | Put white text on the base colour (amber is 3.19:1) |
 | Use `icon-small.svg` at 16 and 32 px | Scale the 128 master down to toolbar size |
-| Write "Superficial Control · by LYSIU" in regular weight sentence case | Set a label in tracked capitals or mono |
+| Write "Superficial · by LYSIU" in regular weight sentence case | Set a label in tracked capitals or mono |
 | Show the real overlay in marketing (ring, cursor, name pill, pill) | Mock up UI the product doesn't have, or add haze, a dot grid or a coloured half to a headline |
 
 ## Checking it

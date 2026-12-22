@@ -1,23 +1,40 @@
 import { runAgent, observePage, describe, refNames } from './agent.js';
-import { REPO, SETUP, bridgeStatus, copyOnClick, setCommand, watchBridge } from './onboard.js';
+import { LOG_MAX, LOG_DAYS } from './actionlog.js';
+import { REPO, QUICK_SETUP, bridgeStatus, copyOnClick, setCommand, watchBridge } from './onboard.js';
+import { PROVIDERS, byAddress, checkConnection, exchangeCode, newSession, openRouterAuthUrl, pkceChallenge, pkceVerifier, presetOf } from './providers.js';
 
 const $ = id => document.getElementById(id);
 const FIELDS = ['provider', 'baseUrl', 'apiKey', 'model'];
 let cfg = {};
 let savedFields = {};                // every settings field as last saved: closing settings without saving puts these back
 let running = null;
+let chatSession = newSession();       // OpenCode Go wants one id per chat; New chat makes another
 
 // ---------- settings ----------
 async function loadSettings() {
-  const s = await chrome.storage.local.get([...FIELDS, 'animate', 'permMode', 'sites']);
-  cfg = { provider: s.provider || 'openai', baseUrl: s.baseUrl || '', apiKey: s.apiKey || '', model: s.model || '' };
-  savedFields = { ...cfg, animate: s.animate === false ? 'off' : s.animate === 'smooth' ? 'smooth' : 'fast', permMode: s.permMode === 'act' ? 'act' : 'ask' };
+  const s = await chrome.storage.local.get([...FIELDS, 'preset', 'animate', 'permMode', 'confirmActions', 'askWait', 'sites']);
+  cfg = { provider: s.provider || 'openai', baseUrl: s.baseUrl || '', apiKey: s.apiKey || '', model: s.model || '', preset: s.preset || '' };
+  // A model saved before the picker (or its address typed under Other) has no preset that names its provider, and agent.js decides
+  // from the preset whether OpenCode Go's session header goes along. The address says which provider it is: write that back.
+  const found = byAddress(cfg);
+  if (!needsModel() && found !== 'other' && !(providerOf(cfg.preset) && cfg.preset !== 'other')) {
+    cfg.preset = found;
+    await chrome.storage.local.set({ preset: found });
+  }
+  savedFields = { ...modelFields(cfg), animate: s.animate === false ? 'off' : s.animate === 'smooth' ? 'smooth' : 'fast', permMode: ['act', 'sensitive'].includes(s.permMode) ? s.permMode : 'ask',
+    confirmActions: ['all', 'off'].includes(s.confirmActions) ? s.confirmActions : 'money', askWait: ['0', '2', '5', '10', '30'].includes(String(s.askWait)) ? String(s.askWait) : '10' };
   fillFields();
   renderSites(s.sites || {});
+  applyModel();
+}
+const modelFields = c => Object.fromEntries(FIELDS.map(f => [f, c[f]]));
+// A model is saved (at start-up, or by Connect): everything that shows or uses it follows.
+function applyModel() {
   $('modelTag').textContent = cfg.model ? `${cfg.model}` : 'No model set';
   renderHere();
-  $('modelHint').hidden = true;                // loadSettings runs at start-up and after each save
+  $('modelHint').hidden = true;
   $('task').required = !needsModel();          // with no model, Run opens settings even on an empty box
+  renderPicker();
 }
 function needsModel() { return !cfg.model || (cfg.provider === 'openai' && !cfg.baseUrl); }
 function fillFields() {
@@ -25,18 +42,19 @@ function fillFields() {
   syncProvider();
 }
 
-// ---------- views: Agents (who controls which tabs) and Ask (the agent here) ----------
+// ---------- views: Agents (who controls which tabs), Ask (the agent here) and Log (what each agent did) ----------
+const VIEWS = { agents: ['viewAgents', 'agents'], ask: ['viewAsk', 'log'], log: ['viewLog', 'actionLog'] };       // view -> its tab and its panel
 function showView(view) {
-  const ask = view === 'ask';
-  $('agents').hidden = ask; $('log').hidden = !ask; $('ask').hidden = !ask;
-  $('viewAgents').setAttribute('aria-selected', String(!ask));
-  $('viewAsk').setAttribute('aria-selected', String(ask));
-  $('viewAgents').tabIndex = ask ? -1 : 0;     // roving tabindex: only the selected tab is a Tab stop
-  $('viewAsk').tabIndex = ask ? 0 : -1;
+  if (!Object.hasOwn(VIEWS, view)) view = 'agents';
+  for (const [name, [tab, pane]] of Object.entries(VIEWS)) {
+    $(pane).hidden = name !== view;
+    $(tab).setAttribute('aria-selected', String(name === view));
+    $(tab).tabIndex = name === view ? 0 : -1;     // roving tabindex: only the selected tab is a Tab stop
+  }
+  $('ask').hidden = view !== 'ask';
   try { localStorage.setItem('view', view); } catch { /* storage blocked: the choice just isn't remembered */ }
 }
-$('viewAgents').onclick = () => showView('agents');
-$('viewAsk').onclick = () => showView('ask');
+for (const [name, [tab]] of Object.entries(VIEWS)) $(tab).onclick = () => showView(name);
 document.querySelector('[role=tablist]').addEventListener('keydown', e => {   // Left/Right move between the tabs; the view follows focus
   const step = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
   if (!step) return;
@@ -46,18 +64,18 @@ document.querySelector('[role=tablist]').addEventListener('keydown', e => {   //
   next.click();
   next.focus();
 });
-try { showView(localStorage.getItem('view') === 'ask' ? 'ask' : 'agents'); } catch { showView('agents'); }
+try { showView(localStorage.getItem('view')); } catch { showView('agents'); }
 
 function renderHere() {
   if (!$('empty')) return;
   $('hereLead').textContent = cfg.model ? 'Tell the agent what to do on the current tab.' : 'Use the agent here';
   $('hereSub').hidden = !!cfg.model;
 }
-setCommand($('cmd'), SETUP);
+setCommand($('cmd'), QUICK_SETUP);
 $('repo').href = REPO;
 copyOnClick($('copy'), () => $('cmd').textContent);     // what the card shows: the setup command, or in the agent browser the one that opens it
 $('guide').onclick = e => { e.preventDefault(); chrome.tabs.create({ url: 'welcome.html' }); };
-$('addModel').onclick = () => { $('settings').hidden = false; $('baseUrl').focus(); };
+$('addModel').onclick = () => { $('settings').hidden = false; ($('picks').hidden ? $('change') : $('picks').firstElementChild).focus(); };
 
 // ---------- Agents view ----------
 // One card per session (keyed by session id) with one row per tab (keyed by tab id). An update patches what is there:
@@ -217,15 +235,15 @@ function patchCard(c, s) {
   placeNodes(c.el, [c.head, s.activity && c.activity, s.error && c.err, c.row, c.tabs, s.tabs.length > TABS_SHOWN && c.more]);
 }
 
-// While an agent waits for the user and the Ask view is in front, the Agents tab shows a pulsing dot.
+// While an agent waits for the user and the Agents view is not in front, the Agents tab shows a pulsing dot.
 const needDot = el('span', 'need');
 needDot.hidden = true;
 needDot.setAttribute('role', 'img');
 needDot.setAttribute('aria-label', 'An agent needs you');
 needDot.title = 'An agent needs you';
 $('viewAgents').append(needDot);
-const syncNeedDot = () => patchHidden(needDot, !(agentWaiting && $('viewAsk').getAttribute('aria-selected') === 'true'));
-new MutationObserver(syncNeedDot).observe($('viewAsk'), { attributes: true, attributeFilter: ['aria-selected'] });   // however the view was switched
+const syncNeedDot = () => patchHidden(needDot, !(agentWaiting && $('viewAgents').getAttribute('aria-selected') !== 'true'));
+new MutationObserver(syncNeedDot).observe($('viewAgents'), { attributes: true, attributeFilter: ['aria-selected'] });   // however the view was switched
 
 // In the agent browser (s.role) the status line and the connect card speak of it, and the card shows the command that opens it. In the user's
 // own Chrome, or while no host has said which it is, they are as the page has them: coding agents and the setup command.
@@ -241,7 +259,7 @@ function renderAgents(s) {
   patchHidden($('connect'), !!s.connected);
   patchText($('connectLead'), (agent ? agentConnect : mainConnect).lead);
   patchText($('connectSub'), (agent ? agentConnect : mainConnect).sub);
-  setCommand($('cmd'), agent ? s.cmd || 'sc browser' : SETUP);
+  setCommand($('cmd'), agent ? s.cmd || 'sc browser' : QUICK_SETUP);
   patchText($('count'), String(list.length || ''));
   const ids = new Set(list.map(x => x.id));
   for (const id of [...agentCards.keys()]) if (!ids.has(id)) { agentCards.delete(id); clearTimeout(pausePending.get(id)?.timer); pausePending.delete(id); }
@@ -257,6 +275,108 @@ function renderAgents(s) {
 }
 watchBridge(renderAgents);
 setInterval(() => { for (const t of document.querySelectorAll('[data-at]')) patchText(t, ago(Number(t.dataset.at))); }, 1000);
+
+// ---------- Log view: what each agent did ----------
+// One line for each call an agent made, newest first. The service worker keeps the log (see "the action log" in sw.js) and sends it over a port of its own: all of it when the panel connects,
+// then each entry as it is made. Every word of an entry came from a page or an agent, so it only ever goes in through textContent and attributes.
+const ACTS = { click: 'click', double_click: 'double-click', triple_click: 'triple-click', right_click: 'right-click', hover: 'hover', drag: 'drag', type: 'type', key: 'key', scroll: 'scroll', wait: 'wait',
+  screenshot: 'screenshot', navigate: 'navigate', form_input: 'form input', file_upload: 'upload', download: 'download', request_user: 'hand over', tabs_create: 'new tab', tabs_close: 'close tab',
+  read_page: 'read page', get_page_text: 'read text', find: 'find' };
+const READS = new Set(['read_page', 'get_page_text', 'find', 'screenshot']);
+const plainRead = e => READS.has(e.act) && e.out === 'done';        // a read that went through: a lighter line, hidden until asked for (one the user refused, or that failed, is not)
+const OUTCOMES = {                          // outcome -> [what the row says, its look, what it means]
+  allowed: ['Allowed by you', 'ok', 'You chose Allow in the window that asked before this action.'],
+  refused: ['Site not allowed', 'bad', 'You did not allow this site in the window that asked (or closed it).'],
+  denied: ['Not allowed by you', 'bad', "You chose Don't allow in the window that asked before this action."],
+  covered: ['Covered, not done', 'bad', 'Something was on top of the control, so the action was not made.'],
+  error: ['Error', 'bad', ''],
+};
+const LOG_PAGE = 300;                       // rows drawn at first, and for each press of Show older
+const clock = new Intl.DateTimeFormat([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+const dayOf = new Intl.DateTimeFormat([], { day: 'numeric', month: 'short' });
+const when = t => { const d = new Date(t); return new Date().toDateString() === d.toDateString() ? clock.format(d) : `${dayOf.format(d)} ${clock.format(d)}`; };
+
+let trail = [], trailLimit = LOG_PAGE, trailPort = null;      // the entries, oldest first
+let showReads = false;
+try { showReads = localStorage.getItem('logReads') === '1'; } catch { /* storage blocked */ }
+$('logReads').checked = showReads;
+$('logHint').textContent = `Kept on this computer only: no agent and no model is given it. The last ${LOG_MAX} actions, up to ${LOG_DAYS} days. What was typed is never kept, only how much.`;
+
+function logRow(e) {
+  const li = el('li', `ev${plainRead(e) ? ' read' : ''}`), what = el('span', 'what'), out = OUTCOMES[e.out], sub = el('span', 'under');
+  if (/^#[0-9a-f]{6}$/i.test(e.c)) li.style.setProperty('--c', e.c);
+  what.append(el('span', 'did', ACTS[e.act] ?? e.act));
+  if (e.el) what.append(' ', el('span', 'el', e.el));
+  if (e.note) what.append(' ', el('span', 'note', `· ${e.note}`));
+  if (e.err) what.append(' ', el('span', 'err', `· ${e.err}`));
+  if (out) { const tag = el('span', `tag ${out[1]}`, out[0]); if (out[2]) tag.title = out[2]; sub.append(tag); }
+  sub.append(el('span', 'who', e.a));
+  if (e.url) sub.append(el('span', 'where', e.url.replace(/^https:\/\//, '')));
+  li.append(el('span', 'dot'), what, el('time', 'when', when(e.t)), sub);
+  li.title = [new Date(e.t).toLocaleString(), e.a, [ACTS[e.act] ?? e.act, e.el, e.note].filter(Boolean).join(' · '), e.url, out?.[0], e.err].filter(Boolean).join('\n');
+  return li;
+}
+const listed = e => (!$('logAgent').value || e.a === $('logAgent').value) && (showReads || !plainRead(e));
+function syncLog() {
+  const reads = trail.filter(plainRead).length;
+  patchText($('logReadsText'), reads ? `Show reads (${reads})` : 'Show reads');
+  const first = $('logRows').firstElementChild;
+  patchHidden($('logEmpty'), !!first);
+  patchText($('logEmpty'), trail.length ? 'Nothing to show with these choices.' : 'Nothing yet. Every action an agent takes in the browser is listed here, with the page and the element.');
+}
+// The agents in the list: the ones in the log, the latest first. The choice stays while its agent is in the log.
+function syncAgents() {
+  const names = [];
+  for (let i = trail.length - 1; i >= 0; i--) if (!names.includes(trail[i].a)) names.push(trail[i].a);
+  const was = $('logAgent').value;
+  $('logAgent').replaceChildren(new Option('All agents', ''), ...names.map(n => new Option(n, n)));
+  $('logAgent').value = names.includes(was) ? was : '';
+}
+function renderLog() {
+  const rows = [];
+  let more = false;
+  for (let i = trail.length - 1; i >= 0; i--) {
+    if (!listed(trail[i])) continue;
+    if (rows.length === trailLimit) { more = true; break; }
+    rows.push(logRow(trail[i]));
+  }
+  $('logRows').replaceChildren(...rows);
+  patchHidden($('logMore'), !more);
+  syncLog();
+}
+function addEntry(e) {
+  trail.push(e);
+  if (trail.length > LOG_MAX) trail.shift();
+  if (![...$('logAgent').options].some(o => o.value === e.a)) syncAgents();
+  if (listed(e)) {
+    $('logRows').prepend(logRow(e));
+    if ($('logRows').children.length > trailLimit) { $('logRows').lastElementChild.remove(); patchHidden($('logMore'), false); }
+  }
+  syncLog();
+}
+function watchTrail() {
+  const port = trailPort = chrome.runtime.connect({ name: 'actionlog' });
+  port.onMessage.addListener(m => {
+    if (m.all) { trail = m.all; syncAgents(); renderLog(); }
+    else if (m.add) addEntry(m.add);
+    else if (m.cleared) { trail = []; trailLimit = LOG_PAGE; syncAgents(); renderLog(); }
+  });
+  port.onDisconnect.addListener(() => { void chrome.runtime.lastError; trailPort = null; setTimeout(watchTrail, 1000); });       // the worker stopped or restarted: connect again
+}
+watchTrail();
+$('logAgent').onchange = () => { trailLimit = LOG_PAGE; renderLog(); };
+$('logReads').onchange = () => {
+  showReads = $('logReads').checked;
+  try { localStorage.setItem('logReads', showReads ? '1' : '0'); } catch { /* storage blocked */ }
+  trailLimit = LOG_PAGE;
+  renderLog();
+};
+$('logMore').onclick = () => { trailLimit += LOG_PAGE; renderLog(); };
+// Clear log asks once more, in the line itself: the log is the user's record, and there is no taking it back.
+const askClear = on => { patchHidden($('logClear'), on); patchHidden($('logSure'), !on); (on ? $('logNo') : $('logClear')).focus(); };
+$('logClear').onclick = () => askClear(true);
+$('logNo').onclick = () => askClear(false);
+$('logYes').onclick = () => { trailPort?.postMessage({ clear: true }); askClear(false); };
 
 function renderSites(sites) {
   const ul = $('sites');
@@ -277,12 +397,13 @@ function syncProvider() {
 }
 $('provider').onchange = syncProvider;
 $('gear').onclick = () => { $('settings').hidden = !$('settings').hidden; };
+// Save keeps the rest of settings (animation, site access, what an agent is asked about, how long an agent waits for the user). The model is saved by Connect, after its check; a card
+// that was filled in is connected first, so pressing Save never drops what was typed. If it does not connect, nothing says Saved and settings stay open on it.
 $('save').onclick = async () => {
-  const v = Object.fromEntries(FIELDS.map(f => [f, $(f).value.trim()]));
-  if (v.baseUrl && !isHttpUrl(v.baseUrl)) { baseError(true); $('baseUrl').focus(); return; }
-  const pace = $('animate').value;
-  await chrome.storage.local.set({ ...v, animate: pace === 'off' ? false : pace, permMode: $('permMode').value });
-  await loadSettings();
+  const pace = $('animate').value, permMode = $('permMode').value, confirmActions = $('confirmActions').value, askWait = $('askWait').value;
+  await chrome.storage.local.set({ animate: pace === 'off' ? false : pace, permMode, confirmActions, askWait: +askWait });
+  Object.assign(savedFields, { animate: pace, permMode, confirmActions, askWait });
+  if (card?.touched && !$('connectModel').hidden && !(await connect())) return;
   $('save').textContent = 'Saved';
   clearTimeout(saveTimer);                     // a second Save before the first one closes settings must not leave two timers
   saveTimer = setTimeout(closeSettings, 1000);
@@ -308,11 +429,11 @@ $('reveal').onclick = () => showKey($('apiKey').type === 'password');
 new MutationObserver(() => {
   const open = !$('settings').hidden;
   $('gear').setAttribute('aria-expanded', String(open));
-  for (const id of ['agents', 'log']) $(id).inert = open;     // the sheet covers them: no Tab stops underneath
+  for (const id of ['agents', 'log', 'actionLog']) $(id).inert = open;     // the sheet covers them: no Tab stops underneath
   if (open) return;
   clearTimeout(saveTimer);
   $('save').textContent = 'Save';
-  fillFields(); baseError(false); showKey(false);
+  fillFields(); baseError(false); showKey(false); renderPicker();
   $('modelHint').hidden = true;                // the Run-without-a-model hint is for that one opening
 }).observe($('settings'), { attributes: true, attributeFilter: ['hidden'] });
 function closeSettings(refocus = $('settings').contains(document.activeElement)) {
@@ -324,9 +445,224 @@ function closeSettings(refocus = $('settings').contains(document.activeElement))
 window.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('settings').hidden && !running) closeSettings(true); }, true);
 $('settings').addEventListener('input', e => {   // editing again: the message is stale, and a pending auto-close must not discard the edit
   if (e.target === $('baseUrl')) baseError(false);
+  if (card && e.target.closest('#card')) { card.touched = true; clearMsg(); }
   clearTimeout(saveTimer);
   $('save').textContent = 'Save';
 });
+
+// ---------- settings: the model picker ----------
+// One place, three states: the grid of providers (nothing connected, or after Change), one provider's card of steps that ends in
+// Connect, and the row that says what is connected. Connect asks the model a small question first and saves only if it answers.
+let card = null;                              // the open card: { p: provider, mode, verifier }; mode is 'signin', 'signedin', 'code' or 'key'
+let checkSeq = 0;                             // anything that comes back after the card was left or closed is dropped
+const OLLAMA_CMD = 'OLLAMA_ORIGINS=chrome-extension://* ollama serve';
+const REFUSED = {
+  key: () => 'The key was refused. Check it and try again.',
+  model: where => `That model isn't available on ${where}. Pick another.`,
+  error: where => `${where[0].toUpperCase()}${where.slice(1)} answered with an error.`,
+  network: where => `Couldn't reach ${where}.`,
+};
+const providerOf = id => PROVIDERS.find(p => p.id === id);
+// Show a state with a short rise. The class comes off again, so opening settings later does not replay it.
+function reveal(n) {
+  n.hidden = false;
+  n.classList.remove('enter'); void n.offsetWidth; n.classList.add('enter');
+  n.onanimationend = () => n.classList.remove('enter');
+}
+$('picks').replaceChildren(...PROVIDERS.map(p => {
+  const b = el('button', 'pick');
+  b.type = 'button'; b.dataset.provider = p.id;
+  b.append(el('span', 'name', p.name), el('span', 'about', p.hint));
+  b.onclick = () => openCard(p);
+  return b;
+}));
+$('ollamaCmd').textContent = OLLAMA_CMD;
+copyOnClick($('ollamaCopy'), OLLAMA_CMD);
+
+// How the section looks when settings open: the row when a model is saved, the grid when not.
+function renderPicker() {
+  card = null; checkSeq++;
+  const on = !needsModel();
+  $('card').hidden = true; $('current').hidden = !on; $('picks').hidden = on;
+  if (on) { $('currentName').textContent = providerOf(presetOf(cfg)).name; $('currentModel').textContent = cfg.model; }
+}
+function showPicks(focusId) {                 // Change, and the back button
+  card = null; checkSeq++;
+  $('current').hidden = true; $('card').hidden = true; reveal($('picks'));
+  ($('picks').querySelector(`[data-provider="${focusId}"]`) || $('picks').firstElementChild).focus();
+}
+$('change').onclick = () => showPicks(presetOf(cfg));
+$('disconnect').onclick = async () => {       // the key and the model leave this browser; animation and site access stay
+  await chrome.storage.local.remove([...FIELDS, 'preset']);
+  cfg = { provider: 'openai', baseUrl: '', apiKey: '', model: '', preset: '' };
+  Object.assign(savedFields, modelFields(cfg));
+  applyModel();
+  showPicks();
+};
+$('back').onclick = () => showPicks(card.p.id);
+
+function openCard(p) {
+  const mine = !needsModel() && presetOf(cfg) === p.id ? cfg : null;    // back to the connected provider: its key and model are already in
+  card = { p, mode: p.kind === 'oauth' && !mine?.apiKey ? 'signin' : 'key', verifier: '', touched: false };   // touched: something was typed or minted here
+  checkSeq++;
+  const custom = p.kind === 'custom', model = mine?.model || p.models[0] || '';
+  $('provider').value = custom ? mine?.provider || 'openai' : p.provider; syncProvider();
+  $('baseUrl').value = custom ? mine?.baseUrl || '' : p.baseUrl;
+  $('apiKey').value = mine?.apiKey || '';
+  $('code').value = '';
+  $('modelPick').replaceChildren(...p.models.map(m => new Option(m, m)), new Option('Other…', ''));
+  $('modelPick').value = p.models.includes(model) ? model : '';
+  $('model').value = model;
+  $('cardName').textContent = p.name;
+  $('keyPageText').textContent = `Open ${p.name} keys page`;
+  $('keyHelp').textContent = p.keyHelp;
+  showKey(false); baseError(false); clearMsg(); refocus = false; busy(false);
+  $('signin').disabled = false; $('signin').textContent = 'Sign in with OpenRouter';
+  $('picks').hidden = true; $('current').hidden = true; reveal($('card'));
+  layoutCard();
+  focusCard();
+}
+// Which steps show, top to bottom, follows the provider and, for OpenRouter, how the key is coming.
+function layoutCard() {
+  const { p, mode } = card, custom = p.kind === 'custom';
+  const keyPage = p.kind === 'key' || (p.kind === 'oauth' && mode === 'key');
+  const show = {
+    stepSignin: mode === 'signin', stepCode: mode === 'code', stepLocal: p.kind === 'local', stepKeyPage: keyPage,
+    stepProvider: custom, stepBase: custom, stepKey: custom || keyPage, stepModel: mode !== 'signin',
+  };
+  let steps = 0;
+  for (const [id, on] of Object.entries(show)) { $(id).hidden = !on; steps += on; }
+  $('steps').classList.toggle('plain', custom || steps < 2);   // numbers only where there is more than one step
+  $('signedIn').hidden = mode !== 'signedin';
+  $('connectModel').hidden = mode === 'signin';
+  $('viaKey').hidden = !(p.kind === 'oauth' && (mode === 'signin' || mode === 'key'));
+  $('viaKey').textContent = mode === 'key' ? `or sign in with ${p.name}` : 'or paste a key';
+  $('keyHelp').hidden = !p.keyHelp;
+  $('keyLabel').textContent = custom ? 'API key' : 'Paste the key';
+  $('modelStep').textContent = custom ? 'Model' : 'Pick a model';
+  $('modelStep').htmlFor = custom ? 'model' : 'modelPick';
+  syncModel();
+}
+function focusCard() {                        // the first thing there is to do
+  const { p, mode } = card;
+  $(p.kind === 'custom' ? 'baseUrl' : mode === 'signin' ? 'signin' : mode === 'code' ? 'code' : p.kind === 'local' || mode === 'signedin' ? 'modelPick' : 'apiKey').focus();
+}
+// The model field holds the model that will be saved. It shows when the model is typed: on the Other card, or with "Other…" picked.
+function syncModel() {
+  const custom = card.p.kind === 'custom';
+  $('modelPick').hidden = custom;
+  $('model').hidden = !(custom || !$('modelPick').value);
+}
+$('modelPick').onchange = () => {
+  $('model').value = $('modelPick').value;
+  syncModel();
+  if (!$('modelPick').value) $('model').focus();
+};
+$('keyPage').onclick = () => chrome.tabs.create({ url: card.p.keyUrl });
+$('viaKey').onclick = () => { card.mode = card.mode === 'key' ? 'signin' : 'key'; clearMsg(); layoutCard(); focusCard(); };
+$('card').addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.matches('input') && !$('connectModel').hidden) { e.preventDefault(); connect(); } });
+
+// What went wrong, in one line under the button; the server's own words follow.
+const say = (text, detail = '') => {
+  $('connectMsg').textContent = detail ? `${text} ${detail}` : text;
+  $('connectMsg').hidden = false;
+  $('connectMsg').scrollIntoView({ block: 'nearest' });       // the sheet scrolls: the line must not be left below the edge
+};
+function clearMsg() { $('connectMsg').hidden = true; $('connectMsg').textContent = ''; $('saveAnyway').hidden = true; }
+function complain(text, fieldId) { say(text); $(fieldId).focus(); return false; }
+// A disabled button that had the focus drops it to the page: it is given back when the button can be pressed again.
+let refocus = false;
+function busy(on) {
+  if (on) refocus = document.activeElement === $('connectModel');
+  $('connectModel').disabled = on; $('connectModel').textContent = on ? 'Connecting…' : 'Connect';
+  if (!on && refocus) { refocus = false; $('connectModel').focus(); }
+}
+// The line under Connect for a check that failed. Ollama has no key, so there a refusal means the browser was not let in.
+function refusal(r, p, c) {
+  const local = p.kind === 'local', where = local ? 'Ollama' : p.kind === 'custom' ? 'that address' : p.name;
+  if (r.reason === 'key') return local ? 'Ollama refused the browser. Quit the Ollama app, then start it with the command above.' : c.apiKey ? REFUSED.key() : 'That address wants a key. Paste one and try again.';
+  if (r.reason === 'model') return local ? `Ollama doesn't have that model. Run ollama pull ${c.model}, or pick another.` : REFUSED.model(where);
+  if (r.reason === 'network' && local) return r.timeout ? 'Ollama is still loading the model. Wait a moment and press Connect again.' : "Couldn't reach Ollama. Is it running?";
+  return REFUSED[r.reason](where);
+}
+
+// Sign in with OpenRouter. The window opens from this click. If it cannot finish (the user closes it, or OpenRouter would not take
+// the callback address this extension is given), OpenRouter's own page opens in a tab and shows a code to paste instead.
+async function signIn() {
+  const mine = card, had = document.activeElement === $('signin');
+  clearMsg();
+  $('signin').disabled = true; $('signin').textContent = 'Signing in…';
+  mine.verifier = pkceVerifier();
+  const challenge = await pkceChallenge(mine.verifier);
+  let code = '';
+  try {
+    const back = await chrome.identity.launchWebAuthFlow({ url: openRouterAuthUrl(challenge, chrome.identity.getRedirectURL('openrouter')), interactive: true });
+    code = new URL(back).searchParams.get('code') || '';
+  } catch { /* the window was closed, or the address was refused: the pasted code needs neither */ }
+  if (card !== mine) return;
+  const got = code && await takeKey(code);               // still "Signing in…" while the key is fetched: a second press would start a second sign-in
+  if (card !== mine) return;
+  $('signin').disabled = false; $('signin').textContent = 'Sign in with OpenRouter';
+  if (got) return $('modelPick').focus();
+  if (code) { if (had) $('signin').focus(); return; }    // refused or not reachable: the line is under the button, and it can be pressed again
+  chrome.tabs.create({ url: openRouterAuthUrl(challenge) });
+  mine.mode = 'code'; layoutCard(); $('code').focus();
+}
+$('signin').onclick = signIn;
+// OpenRouter's code for the user's own key. True when the key is in the card.
+async function takeKey(code) {
+  const mine = card;
+  try {
+    const key = await exchangeCode(code, mine.verifier);
+    if (card !== mine) return false;
+    $('apiKey').value = key; mine.mode = 'signedin'; mine.touched = true; layoutCard();
+    return true;
+  } catch (e) {
+    if (card === mine) say(e.status ? "OpenRouter didn't accept the code. Sign in again." : REFUSED.network('OpenRouter'), e.message);
+    return false;
+  }
+}
+
+// Connect: check, then save. "Save anyway" is the same without the check. True when the model was saved.
+async function connect({ anyway = false } = {}) {
+  if ($('connectModel').disabled) return false;
+  const mine = card, p = mine.p, seq = ++checkSeq, custom = p.kind === 'custom';
+  clearMsg();
+  if (mine.mode === 'code') {                 // the code OpenRouter showed becomes the key first
+    const code = $('code').value.trim();
+    if (!code) return complain('Paste the code first.', 'code');
+    busy(true);
+    const got = await takeKey(code);
+    if (seq !== checkSeq) return false;
+    busy(false);
+    if (!got) return false;
+  }
+  const provider = custom ? $('provider').value : p.provider, baseUrl = custom ? $('baseUrl').value.trim() : p.baseUrl;
+  // The address of a provider that has its own button counts as that provider, whichever way it was typed in.
+  const c = { provider, baseUrl, apiKey: p.kind === 'local' ? '' : $('apiKey').value.trim(), model: $('model').value.trim(), preset: custom ? byAddress({ provider, baseUrl }) : p.id };
+  if (custom && !(c.baseUrl ? isHttpUrl(c.baseUrl) : c.provider === 'anthropic')) { baseError(true); $('baseUrl').focus(); return false; }   // Anthropic may leave it out
+  if (!c.apiKey && (p.kind === 'key' || p.kind === 'oauth')) return complain('Paste the key first.', 'apiKey');
+  if (!c.model) return complain('Add a model first.', 'model');
+  busy(true);
+  const r = anyway ? { ok: true } : await checkConnection({ ...c, session: chatSession });
+  if (seq !== checkSeq) return false;
+  busy(false);
+  if (!r.ok) {
+    say(refusal(r, p, c), r.message);
+    $('saveAnyway').hidden = false;
+    if (document.activeElement === $('save')) $('connectModel').focus();   // pressed from Save: the way on is Connect, and the line is right under it
+    return false;
+  }
+  await chrome.storage.local.set(c);
+  cfg = c;
+  Object.assign(savedFields, modelFields(c));
+  applyModel();
+  reveal($('current'));
+  $('change').focus();
+  return true;
+}
+$('connectModel').onclick = () => connect();
+$('saveAnyway').onclick = () => connect({ anyway: true });
 
 // ---------- browser bridge (through the service worker) ----------
 const port = chrome.runtime.connect({ name: 'panel' });
@@ -344,6 +680,10 @@ function tool(name, args, tabId) {
     waiting.set(id, { resolve, reject });
     port.postMessage({ id, tool: name, args, tabId, label: cfg.model || 'Agent' });
   });
+}
+// A run is over (answered, failed or stopped): the overlay on its tab is not "thinking" any more, so the worker takes it down at once.
+function runEnded(tabId) {
+  try { port.postMessage({ ended: true, tabId }); } catch { /* the worker restarted and the port is gone: the page takes its overlay down itself after its idle time */ }
 }
 
 async function targetTab() {
@@ -483,7 +823,7 @@ $('ask').onsubmit = async e => {
   const state = { names: new Map() };               // ref -> what the page listing called it, for the log's sentences
   try {
     await runAgent({
-      task, cfg, signal: running.signal,
+      task, cfg: { ...cfg, session: chatSession }, signal: running.signal,
       exec: (name, args) => tool(name, args, tabId),
       observe: async () => {
         const listing = await observePage((name, args) => tool(name, args, tabId));
@@ -499,13 +839,14 @@ $('ask').onsubmit = async e => {
   } finally {
     running = null; runTab = null;
     syncRun(); showTarget();
+    runEnded(tabId);
   }
 };
 $('stop').onclick = stopRun;
 $('task').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); $('ask').requestSubmit(); } });
 
 // ---------- Ask view: New chat, Escape, growing task box ----------
-$('newChat').onclick = () => { log.replaceChildren(emptyState); renderHere(); syncRun(); $('task').focus(); };
+$('newChat').onclick = () => { chatSession = newSession(); log.replaceChildren(emptyState); renderHere(); syncRun(); $('task').focus(); };
 // Escape stops a run from anywhere in the panel; with nothing running it does nothing.
 document.addEventListener('keydown', e => { if (e.key === 'Escape') stopRun(); });
 // The task box starts at 2 rows (CSS min-height) and grows with its text up to 6 (CSS max-height), then scrolls.

@@ -18,11 +18,12 @@ R                    stop here and read the page again
 A <answer>           finished: final answer for the user (one line; use \\n for line breaks)
 
 Rules:
-- Write every step you can already predict in ONE reply (e.g. fill all fields, then click submit). After the last command the page is re-read automatically and shown to you.
+- Be fast: every reply is a slow model call. Write every step you can already predict in ONE reply, several commands (e.g. fill all fields, then click submit); a reply with one command is a wasted call. After the last command the page is re-read automatically and shown to you.
+- Don't use R or G to look again after an action: the page comes back to you anyway. Use G only for text the listing does not show (results, prices, messages).
 - Only use refs from the latest page listing. After a click that loads a new page, end the batch; refs on the new page are new.
 - If a command fails, the remaining commands of that batch are skipped and you get the error.
 - If a result says a dialog is open, the page is waiting for you: answer it first, with K Enter (accept) or K Escape (cancel).
-- When the task is done, reply with A and the answer. Never invent results: read them from the page.
+- Stop and answer as soon as the task is done, or the answer is already on the page you were shown: reply with A and the answer, with no extra checks. Never put A in the same reply as an action: you have not seen what it did. Never invent results: read them from the page.
 End every reply with <<END>>`;
 
 export const STOP = '<<END>>';
@@ -120,7 +121,11 @@ async function* sse(res) {
   }
 }
 
-// cfg: { provider: 'openai'|'anthropic', baseUrl, apiKey, model }
+// OpenCode Go routes and caches by conversation and wants a stable id for each in x-opencode-session. The panel gives every
+// chat its own (cfg.session); a caller without one gets an id that lasts as long as this page.
+const pageSession = `ses_${crypto.randomUUID().replaceAll('-', '')}`;
+
+// cfg: { provider: 'openai'|'anthropic', baseUrl, apiKey, model, preset?, session? }
 export async function* streamText(cfg, system, messages, signal, usage = {}) {
   if (cfg.provider === 'anthropic') {
     const res = await fetch((cfg.baseUrl || 'https://api.anthropic.com') + '/v1/messages', {
@@ -145,7 +150,10 @@ export async function* streamText(cfg, system, messages, signal, usage = {}) {
   // OpenAI-compatible: OpenAI, OpenRouter, Groq, DeepSeek, Gemini (/v1beta/openai), Ollama/LM Studio/vLLM (/v1)
   const res = await fetch(cfg.baseUrl.replace(/\/$/, '') + '/chat/completions', {
     method: 'POST', signal,
-    headers: { 'content-type': 'application/json', ...(cfg.apiKey ? { authorization: `Bearer ${cfg.apiKey}` } : {}) },
+    headers: {
+      'content-type': 'application/json', ...(cfg.apiKey ? { authorization: `Bearer ${cfg.apiKey}` } : {}),
+      ...(cfg.preset === 'opencode-go' ? { 'x-opencode-session': cfg.session || pageSession } : {}),
+    },
     body: JSON.stringify({
       model: cfg.model, stream: true, stop: [STOP], temperature: 0,
       stream_options: { include_usage: true },
@@ -220,7 +228,8 @@ export async function runAgent({ task, cfg, exec, observe, emit = () => {}, sign
       for await (const chunk of stream(cfg, SYSTEM_PROMPT, messages, ctl.signal, usage)) { text += chunk; split.push(chunk); }
       split.end();
     } catch (e) {
-      if (!ctl.signal.aborted) throw e;      // aborted because a command failed: expected
+      if (!ctl.signal.aborted) { failed = true; await queue; throw e; }      // the model's stream broke: what is still queued is not run, and the run is not over while a command is
+      // (aborted because a command failed: expected)
     } finally {
       signal?.removeEventListener('abort', onAbort);
     }

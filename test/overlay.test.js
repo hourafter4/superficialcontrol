@@ -102,20 +102,20 @@ async function overlayPage(query) {
   return ctx.pages().find(p => p.url().includes(`form.html?${query}`));
 }
 
-test('the ring is a solid 2 px line that does not animate; with a soft inner edge it is 3 px while the agent waits', async () => {
+test('the ring is a solid 4 px line that does not animate; with a soft inner edge it is 5 px while the agent waits', async () => {
   const page = await overlayPage('ring');
   const look = () => inOverlay(page, sh => {
     const ring = getComputedStyle(sh.querySelector('.ring')), edge = getComputedStyle(sh.querySelector('.edge'));
     const looping = [...sh.querySelectorAll('*')].flatMap(e => e.getAnimations()).filter(a => a.effect.getTiming().iterations === Infinity).length;
     return { width: ring.borderTopWidth, style: ring.borderTopStyle, glow: ring.boxShadow, looping, edge: edge.opacity };
   });
-  assert.deepEqual(await look(), { width: '2px', style: 'solid', glow: 'none', looping: 0, edge: '0' });
+  assert.deepEqual(await look(), { width: '4px', style: 'solid', glow: 'none', looping: 0, edge: '0' });
   await inOverlay(page, () => window.__sc.overlay.ask('overlay-test', 'Sign in', '#8958FE'));
   await sleep(450);                                                     // the edge fades in
-  assert.deepEqual(await look(), { width: '3px', style: 'solid', glow: 'none', looping: 0, edge: '1' });
+  assert.deepEqual(await look(), { width: '5px', style: 'solid', glow: 'none', looping: 0, edge: '1' });
   await inOverlay(page, () => window.__sc.overlay.clearAsk());
   await sleep(450);
-  assert.deepEqual(await look(), { width: '2px', style: 'solid', glow: 'none', looping: 0, edge: '0' });
+  assert.deepEqual(await look(), { width: '4px', style: 'solid', glow: 'none', looping: 0, edge: '0' });
 });
 
 test('the name pill is the agent colour darkened until white text on it reads at 4.5:1, whichever colour the service worker sends', async () => {
@@ -139,7 +139,7 @@ test('with reduced motion the cursor jumps and a click leaves no ripple', async 
     const got = await inOverlay(page, async sh => {
       await window.__sc.overlay.move(100, 100, true);
       const moving = window.__sc.overlay.move(600, 400, true);
-      const glides = sh.querySelector('.cur').getAnimations().length;   // read before the move has finished
+      const glides = sh.querySelector('.cur').getAnimations().filter(a => !(a instanceof CSSTransition)).length;   // read before the move has finished (the cursor softening between calls is a transition, not a glide)
       await moving;
       const before = sh.querySelectorAll('.rip').length;                // the previous round's ripple may still be fading out
       window.__sc.overlay.ripple(300, 300);
@@ -150,7 +150,7 @@ test('with reduced motion the cursor jumps and a click leaves no ripple', async 
   await page.emulateMedia({ reducedMotion: 'no-preference' });
 });
 
-test('the ask card is a neutral surface in the user\'s colour scheme with an 8 px dot in the agent colour before the title (no edge stripe) and an ink primary button', async () => {
+test('the ask card is a neutral surface in the user\'s colour scheme with a dot in the agent colour, no coloured edge, and an ink primary button', async () => {
   const page = await overlayPage('card');
   const SHADOW = 'rgba(0, 0, 0, 0.12) 0px 1px 2px 0px, rgba(0, 0, 0, 0.16) 0px 8px 24px 0px';          // the one elevation
   for (const [scheme, surface, ink] of [['light', 'rgb(246, 246, 247)', 'rgb(24, 24, 27)'], ['dark', 'rgb(30, 30, 33)', 'rgb(244, 244, 245)']]) {
@@ -158,13 +158,11 @@ test('the ask card is a neutral surface in the user\'s colour scheme with an 8 p
     const got = await inOverlay(page, async sh => {
       window.__sc.overlay.ask('Claude Code', 'Sign in', '#2F6FEB');
       await new Promise(r => setTimeout(r, 300));                      // its entrance, and the colour change if the scheme just flipped, have settled
-      const card = sh.querySelector('.ask'), ask = getComputedStyle(card), dotEl = card.querySelector('.dot'), dot = getComputedStyle(dotEl);
-      return { surface: ask.backgroundColor, radius: ask.borderTopLeftRadius, shadow: ask.boxShadow, stripe: getComputedStyle(card, '::before').content,
-        dot: [dot.backgroundColor, dot.width, dot.height, dot.borderTopLeftRadius], dotBeforeTitle: dotEl.nextElementSibling === sh.querySelector('.who'),
+      const ask = getComputedStyle(sh.querySelector('.ask')), edge = getComputedStyle(sh.querySelector('.ask'), '::before'), dot = getComputedStyle(sh.querySelector('.ask .dot'));
+      return { surface: ask.backgroundColor, radius: ask.borderTopLeftRadius, shadow: ask.boxShadow, edge: edge.content, dot: [dot.backgroundColor, dot.width],
         primary: getComputedStyle(sh.querySelector('.go')).backgroundColor, title: sh.querySelector('.who').textContent, waiting: sh.querySelector('.root').classList.contains('waiting') };
     });
-    assert.deepEqual(got, { surface, radius: '12px', shadow: SHADOW, stripe: 'none', dot: ['rgb(47, 111, 235)', '8px', '8px', '50%'], dotBeforeTitle: true,
-      primary: ink, title: 'Claude Code needs you', waiting: true }, scheme);
+    assert.deepEqual(got, { surface, radius: '12px', shadow: SHADOW, edge: 'none', dot: ['rgb(47, 111, 235)', '8px'], primary: ink, title: 'Claude Code needs you', waiting: true }, scheme);
     await inOverlay(page, () => window.__sc.overlay.clearAsk());
   }
   await page.emulateMedia({ colorScheme: 'light' });
@@ -195,4 +193,29 @@ test('a pressed button in the ask card scales to .97 within 100 to 150 ms, and i
     assert.ok(pressed.ease, 'on the strong ease-out');
     assert.equal(released.transform, 'none');
   } finally { await inOverlay(page, () => window.__sc.overlay.clearAsk()); }
+});
+
+// The Pause button is part of the pill: it is there to be clicked only while the pill is up, and a screenshot for the model (which hides the overlay) has no trace of it.
+test('the Pause button is clickable only while the pill is up, and is not in the model\'s screenshots', async () => {
+  const page = await overlayPage('pz');
+  const look = () => inOverlay(page, sh => { const c = getComputedStyle(sh.querySelector('.pz')); return [sh.querySelector('.root').classList.contains('on'), c.visibility, c.pointerEvents]; });
+  assert.deepEqual(await look(), [true, 'visible', 'auto']);
+  await inOverlay(page, () => window.__sc.overlay.visible(false));
+  assert.equal((await look())[1], 'hidden');
+  await inOverlay(page, () => window.__sc.overlay.visible(true));
+  await inOverlay(page, () => window.__sc.overlay.hide());
+  assert.deepEqual(await look(), [false, 'hidden', 'none']);
+});
+
+test('the Pause button says what a click does: Resume while the agent is paused, Pause again once it lets go of the tab', async () => {
+  const page = await overlayPage('pzlabel');
+  const look = () => inOverlay(page, sh => ({ label: sh.querySelector('.pz').textContent, on: sh.querySelector('.root').classList.contains('on') }));
+  await inOverlay(page, () => window.__sc.overlay.paused(true, 'Agent'));
+  assert.deepEqual(await look(), { label: 'Resume', on: true });
+  await inOverlay(page, () => window.__sc.overlay.hide());
+  assert.deepEqual(await look(), { label: 'Resume', on: true }, 'a paused agent\'s pill stays');
+  await inOverlay(page, () => window.__sc.overlay.hide(true));
+  assert.deepEqual(await look(), { label: 'Pause', on: false });
+  await inOverlay(page, () => window.__sc.overlay.show('Agent'));
+  assert.deepEqual(await look(), { label: 'Pause', on: true });
 });

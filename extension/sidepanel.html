@@ -3,14 +3,14 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Superficial Control</title>
+<title>Superficial</title>
 <link rel="stylesheet" href="sidepanel.css">
 </head>
 <body class="panel">
 <header>
   <div class="brand">
     <svg class="mark" viewBox="0 0 16 16" aria-hidden="true"><rect x="1" y="1" width="14" height="14" rx="3.1" fill="#18181b" stroke="#8958FE" stroke-width="2"/><path fill="#ffffff" stroke="#ffffff" stroke-width=".6" stroke-linejoin="round" d="M4.6 3.9 L7.5 11.9 L8.6 8.6 L11.9 7.5 Z"/></svg>
-    Superficial Control<span class="by">by LYSIU</span>
+    Superficial<span class="by">by LYSIU</span>
   </div>
   <button id="gear" class="icon" title="Model settings" aria-label="Model settings" aria-expanded="false" aria-controls="settings">
     <svg viewBox="0 0 20 20" width="18" height="18"><path fill="currentColor" d="M11.3 1.5l.4 2.2c.6.2 1.1.5 1.6.9l2.1-.8 1.3 2.3-1.7 1.4c.1.6.1 1.2 0 1.8l1.7 1.4-1.3 2.3-2.1-.8c-.5.4-1 .7-1.6.9l-.4 2.2H8.7l-.4-2.2c-.6-.2-1.1-.5-1.6-.9l-2.1.8-1.3-2.3L5 10.3c-.1-.6-.1-1.2 0-1.8L3.3 7.1l1.3-2.3 2.1.8c.5-.4 1-.7 1.6-.9l.4-2.2zM10 7a2.5 2.5 0 100 5 2.5 2.5 0 000-5z"/></svg>
@@ -20,26 +20,75 @@
 <nav class="views" role="tablist" aria-label="Views">
   <button type="button" role="tab" id="viewAgents" aria-selected="true" aria-controls="agents">Agents<span class="count" id="count"></span></button>
   <button type="button" role="tab" id="viewAsk" aria-selected="false" aria-controls="log">Ask</button>
+  <button type="button" role="tab" id="viewLog" aria-selected="false" aria-controls="actionLog">Log</button>
 </nav>
 
 <section id="settings" hidden>
   <p id="modelHint" hidden>Add a model to run tasks here.</p>
-  <label>Provider
-    <select id="provider">
-      <option value="openai">OpenAI-compatible</option>
-      <option value="anthropic">Anthropic</option>
-    </select>
-  </label>
-  <div class="field" id="baseRow">
-    <label for="baseUrl">Base URL</label>
-    <input id="baseUrl" placeholder="https://openrouter.ai/api/v1" spellcheck="false">
-    <p class="field-err" id="baseErr" role="alert" hidden>Base URL must start with http:// or https://</p>
+  <div class="model">
+    <span id="modelLabel">Model</span>
+    <div id="current" hidden>
+      <div class="current">
+        <span id="currentText"><span id="currentName"></span><code id="currentModel"></code></span>
+        <button type="button" id="change">Change</button>
+      </div>
+      <button type="button" id="disconnect" class="link">Disconnect</button>
+    </div>
+    <div class="picks" id="picks" role="group" aria-label="Providers"></div>
+    <div class="card" id="card" role="group" aria-labelledby="cardName" hidden>
+      <div class="cardhead">
+        <button type="button" id="back" class="back" aria-label="Back to providers"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" d="M10 3.5 5.5 8l4.5 4.5"/></svg>Providers</button>
+        <p class="lead" id="cardName"></p>
+      </div>
+      <p class="signed" id="signedIn" role="status" hidden>Signed in to OpenRouter</p>
+      <ol class="steps" id="steps">
+        <li id="stepSignin" hidden>
+          <button type="button" id="signin" class="primary cta">Sign in with OpenRouter</button>
+        </li>
+        <li id="stepCode" hidden>
+          <label class="stitle" for="code">Paste the code OpenRouter shows</label>
+          <input id="code" autocomplete="off" spellcheck="false">
+        </li>
+        <li id="stepLocal" hidden>
+          <span class="stitle">Start Ollama so the browser can reach it</span>
+          <div class="cmd"><code id="ollamaCmd"></code><button type="button" id="ollamaCopy">Copy</button></div>
+          <p class="hint">If the Ollama app is open, quit it first.</p>
+        </li>
+        <li id="stepKeyPage" hidden>
+          <span class="stitle">Create a key</span>
+          <button type="button" id="keyPage" class="ext"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" d="M6.5 3.5h-3v9h9v-3M9.5 3.5h3v3M12.5 3.5l-5 5"/></svg><span id="keyPageText"></span></button>
+          <p class="hint" id="keyHelp" hidden></p>
+        </li>
+        <li id="stepProvider" hidden>
+          <label class="stitle" for="provider">Provider</label>
+          <select id="provider">
+            <option value="openai">OpenAI-compatible</option>
+            <option value="anthropic">Anthropic</option>
+          </select>
+        </li>
+        <li id="stepBase" hidden>
+          <div class="field" id="baseRow">
+            <label class="stitle" for="baseUrl">Base URL</label>
+            <input id="baseUrl" placeholder="https://openrouter.ai/api/v1" spellcheck="false">
+            <p class="field-err" id="baseErr" role="alert" hidden>Base URL must start with http:// or https://</p>
+          </div>
+        </li>
+        <li id="stepKey" hidden>
+          <label class="stitle" for="apiKey" id="keyLabel">Paste the key</label>
+          <div class="keybox"><input id="apiKey" type="password" placeholder="sk-…" autocomplete="off" spellcheck="false"><button type="button" id="reveal" aria-label="Show API key" aria-controls="apiKey">Show</button></div>
+        </li>
+        <li id="stepModel" hidden>
+          <label class="stitle" for="modelPick" id="modelStep">Pick a model</label>
+          <select id="modelPick"></select>
+          <input id="model" placeholder="e.g. google/gemini-3.6-flash" aria-label="Model" spellcheck="false" hidden>
+        </li>
+      </ol>
+      <button type="button" id="connectModel" class="primary cta">Connect</button>
+      <p class="say" id="connectMsg" role="alert" hidden></p>
+      <button type="button" id="saveAnyway" class="link" hidden>Save anyway</button>
+      <button type="button" id="viaKey" class="link" hidden></button>
+    </div>
   </div>
-  <div class="field">
-    <label for="apiKey">API key</label>
-    <div class="keybox"><input id="apiKey" type="password" placeholder="sk-…" autocomplete="off" spellcheck="false"><button type="button" id="reveal" aria-label="Show API key" aria-controls="apiKey">Show</button></div>
-  </div>
-  <label>Model <input id="model" placeholder="e.g. google/gemini-3.6-flash" spellcheck="false"></label>
   <label>Animation
     <select id="animate">
       <option value="fast">Fast: cursor and highlights, no slow-down</option>
@@ -50,11 +99,28 @@
   <label>Site access
     <select id="permMode">
       <option value="ask">Ask before an agent uses a new site</option>
+      <option value="sensitive">Ask only for sensitive sites</option>
       <option value="act">Let agents use any site without asking</option>
     </select>
   </label>
   <div class="sites"><span class="sub">Always allowed</span><ul id="sites"></ul></div>
-  <p class="hint">Your key stays in this browser profile and goes only to the provider you chose. For a model on this computer, use <code>http://localhost:11434/v1</code> as the base URL and leave the key empty.</p>
+  <label>Before an agent acts for you
+    <select id="confirmActions">
+      <option value="money">Ask before it buys, pays or deletes</option>
+      <option value="all">Also before it sends, posts, publishes or changes settings</option>
+      <option value="off">Don't ask</option>
+    </select>
+  </label>
+  <label>When an agent needs you (sign-in, CAPTCHA)
+    <select id="askWait">
+      <option value="0">Don't wait: it asks in its chat after 15 s</option>
+      <option value="2">Wait up to 2 minutes</option>
+      <option value="5">Wait up to 5 minutes</option>
+      <option value="10">Wait up to 10 minutes</option>
+      <option value="30">Wait up to 30 minutes</option>
+    </select>
+  </label>
+  <p class="hint">Your key stays in this browser profile and goes only to the provider you chose.</p>
   <button id="save" class="primary">Save</button>
 </section>
 
@@ -63,7 +129,7 @@
   <p class="bridge" id="bridge"><span class="dot"></span><span id="bridgeText">Checking for coding agents…</span></p>
   <div class="connect" id="connect" hidden>
     <p class="lead" id="connectLead">Connect your coding agents</p>
-    <p class="sub" id="connectSub">One command lets Claude Code, Codex, Cursor and others use Chrome. Run it in a terminal:</p>
+    <p class="sub" id="connectSub">One command lets Claude, Codex, Cursor and others use Chrome. Paste it into Terminal (press ⌘ Space, type Terminal):</p>
     <div class="cmd"><code id="cmd"></code><button id="copy">Copy</button></div>
     <p class="sub"><a href="#" id="guide">Setup guide</a> · <a id="repo" target="_blank" rel="noopener">GitHub</a></p>
   </div>
@@ -82,6 +148,21 @@
       <p class="sub" id="hereSub">Works with any model. <button type="button" class="link" id="addModel">Add a model key</button></p>
     </div>
   </div>
+</div>
+
+<div id="actionLog" role="tabpanel" aria-labelledby="viewLog" hidden>
+  <div class="logbar">
+    <select id="logAgent" aria-label="Agent"><option value="">All agents</option></select>
+    <label class="reads"><input type="checkbox" id="logReads"><span id="logReadsText">Show reads</span></label>
+    <span class="clear">
+      <button type="button" id="logClear" class="link">Clear log</button>
+      <span id="logSure" hidden>Clear it all? <button type="button" id="logYes" class="link">Clear</button> <button type="button" id="logNo" class="link">Keep</button></span>
+    </span>
+  </div>
+  <p class="quiet" id="logEmpty">Nothing yet. Every action an agent takes in the browser is listed here, with the page and the element.</p>
+  <ul id="logRows"></ul>
+  <button type="button" id="logMore" class="link" hidden>Show older</button>
+  <p class="hint" id="logHint"></p>
 </div>
 </main>
 

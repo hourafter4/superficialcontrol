@@ -99,6 +99,49 @@ test('an argument only a newer extension understands is not sent to one that doe
   assert.deepEqual(got.map(c => c.tool), ['computer'], 'it said so once');
 });
 
+test('a url wrapped in JSON, as weak models write it, is sent as the address inside; any other is sent as it is', async () => {
+  got = [];
+  for (const url of ['{"url":"https://example.com/a"}', '"https://example.com/b"', ' {"url": " https://example.com/c "} ', '"{\\"url\\":\\"https://example.com/d\\"}"',
+    'https://example.com/e?q={"a":1}', 'back', 'example.com/f', '{"url":5}', '{not json']) await call('navigate', { url });
+  await call('tabs_create', { url: '{"url":"https://example.com/g"}' });
+  await call('browser_batch', { actions: [{ tool: 'navigate', args: { url: '"https://example.com/h"' } }, { tool: 'navigate', url: '{"url":"https://example.com/i"}' }] });
+  assert.deepEqual(sent().filter(c => c.tool !== 'browser_batch').map(c => c.args.url), [
+    'https://example.com/a', 'https://example.com/b', 'https://example.com/c', 'https://example.com/d',
+    'https://example.com/e?q={"a":1}', 'back', 'example.com/f', '{"url":5}', '{not json', 'https://example.com/g']);
+  assert.deepEqual(sent().at(-1).args.actions.map(a => a.args.url), ['https://example.com/h', 'https://example.com/i']);
+});
+
+// A server of its own for each of these: the rules come with the first reply of a session, and the one above has had its first long ago.
+async function freshSession(run) {
+  const c = new Client({ name: 'rules-test', version: '0' });
+  await c.connect(new StdioClientTransport({ command: process.execPath, args: ['bridge/mcp.js'], env: { ...process.env, SC_HOME } }));
+  try { return await run(c); } finally { await c.close(); }
+}
+test('the first reply of a session carries a few short rules, once: not the replies after it, nor an error', async () => {
+  caps = ['to_text']; got = [];
+  await freshSession(async c => {
+    const bad = await c.callTool({ name: 'computer', arguments: { action: 'key' } });
+    assert.equal(bad.isError, true);
+    assert.doesNotMatch(bad.content[0].text, /Rules for this browser/, 'an error is not the first reply');
+    const first = await c.callTool({ name: 'computer', arguments: { action: 'scroll', to_text: 'x' } });       // (asks the extension what it can do first: that is not a reply to the model)
+    assert.equal(first.content.length, 1);
+    const [head, ...note] = first.content[0].text.split('\n\n');
+    assert.equal(head, 'ok computer', 'the reply itself comes first and is as it was');
+    const lines = note.join('\n\n').split('\n');
+    assert.ok(lines.length <= 6 && note.join('').length < 480, `${lines.length} lines, ${note.join('').length} characters`);
+    for (const re of [/trust the listing and use its refs/, /return only what changed, so don't re-read the page after an action/, /No screenshots unless the question is visual/,
+      /browser_batch/, /page's own forms and filters, not guessed URL parameters/, /request_user/]) assert.match(first.content[0].text, re);
+    for (const name of ['read_page', 'navigate', 'tabs_context']) {
+      const later = await c.callTool({ name, arguments: name === 'navigate' ? { url: 'https://example.com' } : {} });
+      assert.doesNotMatch(later.content[0].text, /Rules for this browser/, `${name} after it`);
+    }
+  });
+  await freshSession(async c => {                    // another session says them again, and in the first text of the reply
+    const r = await c.callTool({ name: 'tabs_context', arguments: {} });
+    assert.match(r.content[0].text, /^No tabs yet\.\n\nRules for this browser/);
+  });
+});
+
 test('the schema says the actions one way and the refs as strings, whatever it takes', async () => {
   const { tools } = await client.listTools();
   const props = tools.find(t => t.name === 'computer').inputSchema.properties;

@@ -132,6 +132,14 @@ test('asking again for a page that has not changed lists it, for clients that ca
   assert.match(text(await A.call('read_page', {})), /Unchanged since your last read_page/);    // and then it says so again
 });
 
+test('a listing inside another reply does not make the next read_page say unchanged: the model may never have seen it', async () => {
+  await A.call('navigate', { url: `${base}/delta.html` });
+  await A.call('read_page', { full: true });                           // stands in for request_user's or a click's listing, which a harness can hide
+  const next = text(await A.call('read_page', {}));
+  assert.doesNotMatch(next, /Unchanged/);
+  assert.match(next, /link "Link 8"/);
+});
+
 test('a ref the page has hidden is refused, not clicked at the corner of the page', async () => {
   const nav = text(await A.call('navigate', { url: `${base}/delta.html` }));
   const more = ref(nav, /button "Show more"/);

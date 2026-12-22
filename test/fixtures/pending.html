@@ -1,0 +1,16 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Pending</title>
+<style>body{font:16px system-ui;margin:30px;max-width:620px}li{margin:4px 0}</style></head>
+<body><h1>Results</h1>
+<!-- As nvd.nist.gov: the page is its header and footer until the data it asked for comes. ?slow=<ms> is how long the first request takes. -->
+<p><button id="more" onclick="more()">Load more</button> <button id="slow" onclick="slow()">Load slowly</button> <button id="beacon" onclick="beacon()">Track</button></p>
+<ul id="list"></ul>
+<script>
+const q = new URLSearchParams(location.search);
+const show = items => { for (const t of items) { const li = document.createElement('li'); const a = document.createElement('a'); a.href = '#' + t; a.textContent = t + ' of ' + list.children.length; li.append(a); list.append(li); } };
+let loaded = 0;
+fetch('/delay/' + (q.get('slow') ?? 100) + '?n=3').then(r => r.json()).then(show);
+function more() { fetch('/delay/600?n=2').then(r => r.json()).then(show); }
+function slow() { fetch('/delay/6000?n=2').then(r => r.json()).then(show); }
+// What a page sends to count its visitors: a request that is not waited for.
+function beacon() { fetch('/delay/5000?n=0&utm=google-analytics.com/collect'); }
+</script></body></html>

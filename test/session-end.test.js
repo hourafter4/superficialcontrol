@@ -112,16 +112,13 @@ test('what the user has taken over stays, ungrouped: a tab they switched to, one
   await user.bringToFront();
 });
 
-test('a tab handed over with request_user stays, and its question goes with the agent', async () => {
+test('a tab handed over with request_user stays, and its question goes with the agent', async tc => {
+  await sw.evaluate(() => chrome.storage.local.set({ overlayIdle: 1000 }));       // the navigation's own ring stays for the idle time (a minute): here, 1 s
+  tc.after(() => sw.evaluate(() => chrome.storage.local.remove('overlayIdle')));
+  await sleep(150);
   const A = agent('Wrap Three');
   await A.call('navigate', { url: `${base}/login.html?w3` });
   const [t] = await tabIds(A);
-  await sleep(4300);                                   // the navigation's own ring goes after 4 s: what is left in the tab is what request_user puts up
-  assert.match(text(await A.call('request_user', { reason: 'Sign in', timeout_s: 1 })), /Still waiting for the user/);     // the card is up, and nobody is waiting on it now
-  assert.equal((await tab(t)).active, true, 'the tab came to the front');
-  await user.bringToFront();
-  const card = () => sw.evaluate(id => chrome.scripting.executeScript({ target: { tabId: id }, func: () => window.__sc.overlay.askRect('go') }).then(([r]) => r.result), t);
-  assert.notDeepEqual(await card(), { x: 0, y: 0 }, 'the card is showing its button');
   const page = ctx.pages().find(p => p.url().includes('login.html?w3'));
   // The overlay lives in a closed shadow root: the DevTools protocol can see into it. 'on' is the ring, the cursor and the status line.
   const ringOn = async () => {
@@ -133,6 +130,12 @@ test('a tab handed over with request_user stays, and its question goes with the 
       return el.attributes[el.attributes.indexOf('class') + 1].split(' ').includes('on');
     } finally { await cdp.detach(); }
   };
+  await until(async () => !(await ringOn()), 'the navigation\'s own ring to go: what is up in the tab after that is what request_user puts up');
+  assert.match(text(await A.call('request_user', { reason: 'Sign in', timeout_s: 1 })), /Still waiting for the user/);     // the card is up, and nobody is waiting on it now
+  assert.equal((await tab(t)).active, true, 'the tab came to the front');
+  await user.bringToFront();
+  const card = () => sw.evaluate(id => chrome.scripting.executeScript({ target: { tabId: id }, func: () => window.__sc.overlay.askRect('go') }).then(([r]) => r.result), t);
+  assert.notDeepEqual(await card(), { x: 0, y: 0 }, 'the card is showing its button');
   assert.equal(await ringOn(), true, 'the agent\'s ring is on');
   A.close();
   await until(async () => (await tab(t)).groupId === -1, 'the tab to be ungrouped');
@@ -426,6 +429,74 @@ test('tabs_close closes a tab that Chrome would not put in the group: it is the 
   assert.equal((await tab(a)).groupId, -1, 'the tab was not grouped');
   assert.match(text(await A.call('tabs_close', { tabId: a })), /^Closed tabId=/);
   await gone(a);
+});
+
+test('tabs_close with no tabId closes a tab that Chrome would not put in the group, and one that is still in it, like the same call with a tabId', async () => {
+  const A = agent('Close All Ungrouped');
+  await sw.evaluate(() => { globalThis.realGroup = chrome.tabs.group; chrome.tabs.group = () => Promise.reject(new Error('Tabs cannot be edited right now (user may be dragging a tab).')); });
+  try { await A.call('navigate', { url: `${base}/form.html?CloseAllUngrouped` }); } finally { await sw.evaluate(() => { chrome.tabs.group = globalThis.realGroup; }); }
+  await A.call('tabs_create', { url: `${base}/form.html?CloseAllUngroupedB` });
+  const [a, b] = await tabIds(A);
+  assert.equal((await tab(a)).groupId, -1, 'the first tab was not grouped');
+  assert.notEqual((await tab(b)).groupId, -1, 'the second is');
+  assert.equal(text(await A.call('tabs_close', {})), `Closed tabId=${a}, tabId=${b}. Current tab: none`);
+  await gone(a, b);
+  assert.deepEqual(await tabIds(A), []);
+});
+
+test('tabs_close with no tabId leaves a tab that waits for the user (request_user), and says so, and does not let go of it', async () => {
+  const { A, a, b } = await twoTabs('Close All Asking');
+  const asking = A.call('request_user', { reason: 'Sign in', tabId: a, timeout_s: 2 }).then(() => 'answered', e => e.message);
+  await until(() => panel.evaluate(async () => (await chrome.runtime.sendMessage({ sc: 'bridge' })).sessions.find(s => s.label === 'Close All Asking')?.waitTab), 'the question to be asked');
+  assert.equal(text(await A.call('tabs_close', {})), `Closed tabId=${b}. Current tab: ${a}\nTab ${a} is not closed: it is waiting for the user (request_user).`);
+  await gone(b);
+  assert.ok(await tab(a), 'the tab that waits is still open');
+  assert.deepEqual(await tabIds(A), [a], 'and still the agent\'s: the user has not answered');
+  await asking;
+  await A.call('request_user', { tabId: a, user_done: true }).catch(() => {});
+  await sw.evaluate(ids => chrome.tabs.remove(ids), [a]);
+  await user.bringToFront();
+});
+
+// A weak model could not close "its tab": no reply ever said which tab it was, and tabs_close wanted the number (6.5% of the calls of the real-site benchmark went on that).
+test('the first reply that uses a tab says which tab it is, once for each tab', async () => {
+  const A = agent('Tab Said');
+  const first = text(await A.call('navigate', { url: `${base}/form.html?TabSaid` }));
+  const [a] = await tabIds(A);
+  assert.match(first.split('\n')[0], new RegExp(`^Navigated\\. .* — \\S+ \\(tabId=${a}\\)$`));
+  assert.doesNotMatch(text(await A.call('read_page', {})).split('\n')[0], /tabId=/, 'said once');
+  assert.doesNotMatch(text(await A.call('navigate', { url: `${base}/list.html?TabSaid` })).split('\n')[0], /tabId=/);
+  const B = agent('Tab Said First Shot');                                // a session whose first call is not a navigate: a tab is opened for it
+  const read = text(await B.call('computer', { action: 'screenshot' }));
+  const [b] = await tabIds(B);
+  assert.match(read.split('\n')[0], new RegExp(`\\(tabId=${b}\\)$`));
+  A.close(); B.close();
+  await gone(a, b);
+});
+
+test('tabs_close with no tabId closes every tab the session opened and says which; with none open it says so', async () => {
+  const A = agent('Close All');
+  await A.call('navigate', { url: `${base}/form.html?CloseAll` });
+  await A.call('tabs_create', { url: `${base}/form.html?CloseAllB` });
+  await A.call('tabs_create', { url: `${base}/form.html?CloseAllC` });
+  const ids = await tabIds(A);
+  assert.equal(ids.length, 3);
+  assert.equal(text(await A.call('tabs_close', {})), `Closed ${ids.map(id => `tabId=${id}`).join(', ')}. Current tab: none`);
+  await gone(...ids);
+  assert.deepEqual(await tabIds(A), []);
+  assert.equal(text(await A.call('tabs_close', {})), 'No tabs to close: this session has none open.');
+});
+
+test('tabs_close with no tabId keeps a tab the user is on, as with a tabId, and says so', async () => {
+  const { A, a, b } = await twoTabs('Close All User');
+  await activate(a);
+  assert.equal(text(await A.call('tabs_close', {})), `Closed tabId=${b}. Current tab: none\n${KEPT(a)}`);
+  await gone(b);
+  assert.ok(await tab(a), 'the tab the user is on is still open');
+  assert.equal((await tab(a)).groupId, -1, 'and it is theirs: out of the agent\'s group');
+  assert.deepEqual(await tabIds(A), []);
+  await sw.evaluate(ids => chrome.tabs.remove(ids), [a]);
+  await user.bringToFront();
 });
 
 // A tab that closes while a call is working on it (the user closed it, or pressed Close tabs) used to fail the call with Chrome's own text.

@@ -1,0 +1,66 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Dropdowns</title>
+<style>
+body{font:16px system-ui;margin:30px}
+.dd{position:relative;display:inline-block;margin:0 10px}
+.dd label{display:inline-block;padding:6px 12px;border:1px solid #888;cursor:pointer}
+.dd ul{position:absolute;left:0;top:36px;margin:0;padding:0;list-style:none;background:#fff;min-width:140px;z-index:5}
+.dd ul:not(:empty){border:1px solid #888}
+li{padding:6px 12px}
+li[aria-selected=true]{font-weight:700}
+#sort{margin-left:20px;padding:6px 12px}
+#sort-list{position:absolute;margin:0;padding:0;list-style:none;background:#fff;border:1px solid #888;z-index:5}
+</style></head>
+<body><h1>Dropdowns</h1>
+<!-- hn.algolia.com (downshift): the root is the combobox. It holds the label that opens it, and a list that has options only while it is open.
+     ?stuck: the options do nothing when clicked. -->
+<span>for</span>
+<div id="when" class="dd" role="combobox" aria-expanded="false" aria-haspopup="listbox" aria-labelledby="when-label">
+  <label id="when-label" tabindex="0">All time</label>
+  <ul id="when-menu" role="listbox" aria-labelledby="when-label"></ul>
+</div>
+<!-- MUI, Headless UI: a button that says it opens a listbox. The list is made at the end of the body and the button points to it while it is open. -->
+<button id="sort" aria-label="Sort by" aria-haspopup="listbox" aria-expanded="false">Newest</button>
+<!-- not a dropdown: its list is links -->
+<div id="toc" tabindex="0">Contents</div><ul><li><a href="/list.html">One</a></li><li><a href="/form.html">Two</a></li></ul>
+<!-- not dropdowns either: a focusable section that holds controls, a code block (docs sites make them focusable) and a header over a list that is page content, in the flow -->
+<div id="sec" tabindex="0"><button>Inside button</button> <a href="/list.html">Inside link</a></div>
+<ul><li>First note</li><li>Second note</li></ul>
+<p>Install it:</p>
+<pre tabindex="0"><code>npm install foo</code></pre>
+<ul><li>Supports Node 18</li><li>Supports Node 20</li></ul>
+<div id="req" tabindex="0">Requirements</div>
+<ul><li>3 years of Python</li><li>English</li></ul>
+<p id="out">nothing chosen</p>
+<script>
+const stuck = location.search.includes('stuck');
+const WHEN = ['All time', 'Last 24h', 'Past Week', 'Past Month', 'Past Year'];
+const label = document.getElementById('when-label'), menu = document.getElementById('when-menu'), when = document.getElementById('when');
+function shut() { menu.replaceChildren(); when.setAttribute('aria-expanded', 'false'); when.removeAttribute('aria-owns'); }
+label.onclick = () => {
+  if (when.getAttribute('aria-expanded') === 'true') return shut();
+  when.setAttribute('aria-expanded', 'true'); when.setAttribute('aria-owns', 'when-menu');
+  menu.replaceChildren(...WHEN.map(t => {
+    const li = document.createElement('li');
+    li.setAttribute('role', 'option'); li.setAttribute('aria-selected', String(t === label.textContent)); li.tabIndex = 1;
+    li.innerHTML = '<button></button>'; li.firstChild.textContent = t;
+    li.onclick = () => { if (stuck) return; label.textContent = t; out.textContent = 'when ' + t; shut(); };
+    return li;
+  }));
+};
+const sort = document.getElementById('sort');
+sort.onclick = () => {
+  const open = document.getElementById('sort-list');
+  if (open) { open.remove(); sort.setAttribute('aria-expanded', 'false'); sort.removeAttribute('aria-controls'); return; }
+  const ul = document.createElement('ul');
+  ul.id = 'sort-list'; ul.setAttribute('role', 'listbox');
+  const b = sort.getBoundingClientRect(); ul.style.left = b.left + 'px'; ul.style.top = b.bottom + scrollY + 'px';
+  for (const t of ['Newest', 'Oldest', 'Most popular']) {
+    const li = document.createElement('li');
+    li.setAttribute('role', 'option'); li.setAttribute('aria-selected', String(t === sort.textContent)); li.textContent = t;
+    li.onclick = () => { sort.textContent = t; out.textContent = 'sort ' + t; ul.remove(); sort.setAttribute('aria-expanded', 'false'); sort.removeAttribute('aria-controls'); };
+    ul.append(li);
+  }
+  document.body.append(ul);
+  sort.setAttribute('aria-expanded', 'true'); sort.setAttribute('aria-controls', 'sort-list');
+};
+</script></body></html>

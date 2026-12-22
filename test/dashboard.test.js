@@ -28,8 +28,7 @@ test('the Agents view lists a harness session with its tab, state and activity',
   await A.call('navigate', { url: `${base}/form.html` });
   await card().waitFor({ timeout: 5000 });
   await panel.locator('.sess .tab .title', { hasText: 'Signup form' }).waitFor({ timeout: 5000 });
-  await panel.locator('.sess.idle', { hasText: 'Claude Code' }).waitFor({ timeout: 5000 });       // the status after the call is pushed up to 100 ms after it returns
-  assert.equal(await card().locator('.badge').innerText(), 'Idle');
+  await card().locator('.badge', { hasText: /^Idle$/ }).waitFor({ timeout: 5000 });          // (the call has returned; the card can still say Working for a moment)
   assert.match(await card().locator('.activity').innerText(), /Opening .*form\.html|Reading page/);
   assert.match(await card().locator('.meta').innerText(), /^(just now|\d+ s ago) · \d+ actions$/);
   assert.equal(await panel.locator('#count').innerText(), '1');
@@ -163,7 +162,7 @@ test('ages read "just now" first, then seconds, minutes and hours', async () => 
 });
 
 // A press shows at once: .97 in 100 to 150 ms on the strong ease-out, back on release. The mouse goes down on the button and is let go elsewhere, so no click is made.
-test('a pressed button scales to .97 within 100 to 150 ms, and is back to size on release', async () => {
+test('a pressed button scales to .98 within 100 to 150 ms, and is back to size on release', async () => {
   const S = new BrowserClient('Presser');
   const until = async (fn, what) => { for (let i = 0; i < 100; i++) { if (await fn()) return; await new Promise(r => setTimeout(r, 50)); } throw new Error(`timed out waiting for ${what}`); };
   try {
@@ -178,7 +177,7 @@ test('a pressed button scales to .97 within 100 to 150 ms, and is back to size o
     await pause.hover();
     await panel.mouse.down();
     try {
-      await until(async () => (await look()).transform === 'matrix(0.97, 0, 0, 0.97, 0, 0)', 'the pressed button to scale to .97');
+      await until(async () => (await look()).transform === 'matrix(0.98, 0, 0, 0.98, 0, 0)', 'the pressed button to scale to .98');
       const { ms, ease } = await look();
       assert.ok(ms >= 100 && ms <= 150, `the press takes ${ms} ms`);
       assert.ok(ease, 'on the strong ease-out');

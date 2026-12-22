@@ -1,0 +1,20 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Shop</title>
+<style>body{font:16px system-ui;margin:30px}button,input{font:inherit;padding:6px 10px;margin:4px}</style></head>
+<body><h1>Basket</h1>
+<!-- Buttons that "Before an agent acts for you" asks about, and ones it does not. A click writes what it did in the title and the list. -->
+<p><button id="order" onclick="did('ordered')">Place order</button>
+<button id="cart" onclick="did('added to cart')">Add to cart</button>
+<button id="send" onclick="did('sent')">Send</button>
+<button id="pay"><span>Pay</span> <small>$5.00</small></button>
+<div role="button" tabindex="0" id="buy" onclick="did('bought')" onkeydown="if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); did('bought by key'); }">Buy now</div>
+<a href="#methods" onclick="did('opened payment methods'); return false">Payment methods</a>
+<button id="filter" onclick="did('filter removed')">Delete filter</button>
+<button id="plain" onclick="did('plain click')">Continue</button></p>
+<form id="account" onsubmit="event.preventDefault(); did('account deleted')"><label>Reason <input id="reason" name="reason"></label> <button id="del">Delete account</button></form>
+<form id="search" onsubmit="event.preventDefault(); did('searched')"><label>Search <input id="q" name="q"></label> <button>Go</button></form>
+<ul id="log"></ul>
+<script>
+document.getElementById('pay').onclick = () => did('paid');
+let n = 0;
+function did(what) { n++; document.title = what; const li = document.createElement('li'); li.textContent = `${n}. ${what}`; log.appendChild(li); }
+</script></body></html>

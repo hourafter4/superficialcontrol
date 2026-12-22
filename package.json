@@ -1,16 +1,27 @@
 {
-  "name": "superficialcontrol",
-  "version": "0.3.0",
-  "private": true,
+  "name": "superficial-control",
+  "version": "0.3.4",
   "type": "module",
-  "description": "Browser-agent extension any harness and any LLM can drive",
+  "description": "Connects coding agents (Claude Code, Codex, Cursor and more) to the Superficial Control Chrome extension. Run: npx superficial-control setup",
   "bin": {
     "sc": "bridge/cli.js",
-    "sc-mcp": "bridge/mcp.js"
+    "sc-mcp": "bridge/mcp.js",
+    "superficial-control": "bridge/superficial-control.js"
   },
+  "files": [
+    "bridge/*.js"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/hourafter4/superficialcontrol.git"
+  },
+  "homepage": "https://github.com/hourafter4/superficialcontrol#readme",
   "scripts": {
     "install-host": "node bridge/install.js",
-    "test": "node --test --test-timeout=60000 --test-concurrency=1 test/*.test.js",
+    "test": "SC_PARTS=1 node --import ./test/isolate.js --test --test-timeout=120000 --test-concurrency=8 test/*.test.js",
     "setup": "node bridge/setup.js",
     "package": "node scripts/package.js"
   },

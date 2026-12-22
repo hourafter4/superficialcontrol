@@ -1,12 +1,16 @@
 // Service worker: sessions, tab ownership, and the two ways in —
 // the native bridge (external harnesses via MCP/CLI) and the side panel (built-in agent).
-import { tools, notes, note, call, ov, pageOpener, busy, ACTIONS, actionOf, usage, bind, foreign, dialogOf, dialogLine, answers, release, drawing, DialogOpen } from './tools.js';
+import { tools, notes, note, call, aimIn, ov, pageOpener, busy, keepUp, lights, pillTab, ACTIONS, actionOf, urlOf, usage, bind, foreign, dialogOf, dialogLine, answers, release, drawing, stayed, reacted, DialogOpen, expectOf, expectProblem, beforehand, verify, verdict, EXPECT_MS } from './tools.js';
+import { downloadSays, downloadUrl, nameOf, related } from './downloads.js';
+import { sensitiveUrl } from './sensitive.js';
+import { riskyAction } from './risky.js';
+import { entryOf, pruned } from './actionlog.js';
 
 const HOST = 'com.superficialcontrol.bridge';
 const COLORS = [['#8958FE', 'purple'], ['#2F6FEB', 'blue'], ['#0D9488', 'cyan'], ['#D97706', 'yellow'], ['#DB2777', 'pink']];   // an agent's colour and the tab group colour that matches it
 // What this extension does that an older one does not, for the bridge to ask for (tabs_context with caps: true) before it sends an argument
 // that needs it: an older extension would ignore the argument and report success (bridge/compat.js).
-const CAPS = ['to_text'];
+const CAPS = ['to_text', 'find', 'expect', 'fields', 'download', 'within'];
 const sessions = new Map();   // id -> { id, label, title, color, groupColor, tabs:Set, tabId, groupId }
 let colorIdx = 0;
 
@@ -19,7 +23,12 @@ function session(id, label) {
     s = { id, label: clean(label, 40) || id, color, groupColor, tabs: new Set(), tabId: null, who: {}, said: {}, title: '',
       busy: 0, actions: 0, activity: '', activityAt: 0, error: null, stopped: false, since: Date.now(),
       opened: new Set(), pageOpened: new Map(), grouped: new Set(), kept: new Set(), named: '', collapsed: false,   // see "the end of a session"
-      onActivity: pushStatus };   // tools.js calls it when `activity` changes
+      tabsTold: new Set(),                                          // the tabs whose id the agent has been told (see mention)
+      downloads: new Set(), acting: new Map(), catching: null,      // see "downloads"
+      flying: new Map(),                                            // tabId -> the action log's record of the call at work there (see "the action log")
+      onActivity: pushStatus,     // tools.js calls it when `activity` changes
+      gate: (tabId, step) => gate(s, tabId, step),     // and this before each input (see "asking before an action")
+      allow: url => checkSite(s, url) };               // and this before a frame of another site is read or acted in: the user is asked about it as about a page
     sessions.set(id, s);
   }
   return s;
@@ -72,6 +81,7 @@ chrome.tabs.onCreated.addListener(async tab => {
     (s.linked ??= new Set()).add(tab.id);
     // Chrome brings the new tab to the front. If the user wasn't watching the agent's tab, put them back where they were.
     if (before != null && before !== opener) chrome.tabs.update(before, { active: true }).catch(() => {});
+    s.tabsTold.add(tab.id);
     note(opener, `The page opened a new tab (tabId=${tab.id}); it is now this session's current tab.`);
     return;
   }
@@ -163,18 +173,35 @@ async function resolveTab(s, args) {
 
 // ---------- handing control to the user (login, 2FA, CAPTCHA, decisions) ----------
 const asks = new Map();   // tabId -> { why, session, result, waiters: Set<fn> }
-const READ_ONLY = new Set(['tabs_context', 'read_page', 'get_page_text', 'request_user']);
+const READ_ONLY = new Set(['tabs_context', 'read_page', 'get_page_text', 'find', 'request_user']);
 
 async function showAsk(tabId, a) {
+  lights(a.session, tabId);                              // the agent's overlay is in this tab now: its calls keep it up, once the card is gone
   await ov(tabId, 'show', [a.session.label, a.session.color]);
   await ov(tabId, 'ask', [a.session.label, a.why, a.session.color], 1500);
 }
 
+// Pause or resume an agent: from its card in the side panel, or the Pause button on the page's status pill. The pill that says so is in the tab where the agent works (the
+// other tabs of the session keep only their outline); the Resume goes to the tabs that were told of the pause.
+function setPaused(s, on) {
+  s.stopped = !!on;
+  const front = pillTab(s), here = s.tabs.has(front) ? front : s.tabId, told = s.pausedIn ??= new Set();
+  if (on && s.tabs.has(here)) told.add(here);
+  for (const id of told) ov(id, 'paused', [s.stopped, s.label]);
+  if (!on) told.clear();
+  pushStatus();
+}
 chrome.runtime.onMessage.addListener((msg, sender) => {
+  if (msg?.sc !== 'user-pause' || sender.id !== chrome.runtime.id || sender.tab?.id == null) return;
+  const s = [...sessions.values()].find(x => x.tabs.has(sender.tab.id));
+  if (s) setPaused(s, msg.pause);
+});
+chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   const a = asks.get(sender.tab?.id);
   if (a && msg?.sc === 'user-active') a.seen = Date.now();
   if (!a || msg?.sc !== 'user') return;
   a.result = msg.choice;
+  reply({ heard: a.waiters.size > 0 || Date.now() < (a.expectUntil || 0) });          // is a request_user call waiting, or about to be? If not, the card tells the user to tell the agent
   for (const w of a.waiters) w();
   pushStatus();
 });
@@ -184,7 +211,13 @@ chrome.tabs.onUpdated.addListener((tabId, info) => {
   if (a && !a.result && info.status === 'complete') showAsk(tabId, a);
 });
 
-const NOBODY_MS = 15000;   // no input in the tab for this long after asking: assume the user is away
+const NOBODY_MS = 15000;   // "Don't wait" in settings: no input in the tab for this long after a call: assume the user is away
+// How long the agent keeps waiting for a user who has not come to the tab (settings, minutes; 0 = NOBODY_MS, then it asks in its chat).
+// The user got a notification: a few minutes is ordinary, and an agent that stopped cannot be woken when they press Done.
+const toAskWait = v => v == null || v === '' || !Number.isFinite(+v) ? 10 : Math.max(0, +v);
+let askWait = 10;
+chrome.storage.local.get('askWait').then(v => { askWait = toAskWait(v.askWait); }, () => {});
+chrome.storage.onChanged.addListener(c => { if (c.askWait) askWait = toAskWait(c.askWait.newValue); });
 
 async function requestUser(s, tabId, args) {
   let a = asks.get(tabId);
@@ -207,51 +240,67 @@ async function requestUser(s, tabId, args) {
     await showAsk(tabId, a);
   }
   // Wait in chunks: some harnesses (e.g. Codex) time out MCP calls at 60 s. The request stays open between calls.
-  // If nobody touches the tab, stop after NOBODY_MS so the agent can ask in its own chat instead of waiting.
+  // If nobody touches the tab for the wait set in settings (askWait minutes since asking; with 0, NOBODY_MS in this call), stop so the agent can ask in its own chat.
   const start = Date.now(), wait = Math.min(Math.max(1, args.timeout_s ?? 50), 50) * 1000;
   const present = () => Date.now() - a.seen < 60000;
-  while (!a.result && Date.now() - start < wait && (present() || Date.now() - start < NOBODY_MS)) {
+  const over = () => askWait > 0 ? Date.now() - a.start >= askWait * 60000 : Date.now() - start >= NOBODY_MS;
+  while (!a.result && Date.now() - start < wait && (present() || !over())) {
     await new Promise(res => { const t = setTimeout(done, 1000); function done() { clearTimeout(t); a.waiters.delete(done); res(); } a.waiters.add(done); });
   }
-  if (!a.result && !present() && Date.now() - start >= NOBODY_MS) {
-    return `Nobody has come to the tab (asked ${Math.round((Date.now() - a.start) / 1000)} s ago); the user is probably away. `
+  const ago = () => { const sec = Math.round((Date.now() - a.start) / 1000); return sec < 120 ? `${sec} s` : `${Math.round(sec / 60)} min`; };
+  if (!a.result && !present() && over()) {
+    a.expectUntil = 0;                                   // told to stop: an answer from here on is not heard
+    return `Nobody has come to the tab (asked ${ago()} ago); the user is probably away. `
       + `Stop here and tell them in your reply what you need ("${a.why}"); the card stays up in the tab. `
       + 'When they say they are done, call request_user with user_done: true. Call it without that only if they are expected at the browser now.';
   }
-  if (!a.result) return `Still waiting for the user ("${a.why}"). Call request_user again to keep waiting; don't act in this tab meanwhile.`;
+  if (!a.result) {
+    a.expectUntil = Date.now() + 30000;                  // told to call again: an answer in the gap before it does is heard (its next call has it)
+    return `Still waiting for the user ("${a.why}"; asked ${ago()} ago${present() ? '' : ', they were notified and have not come to the tab yet'}). `
+      + "Call request_user again now. Don't end your turn or ask the user in your reply: they were told in the browser, and pressing Done there reaches you only "
+      + "while you wait. This says when to stop. Don't act in this tab meanwhile.";
+  }
   asks.delete(tabId);
   chrome.notifications?.clear(`ask-${tabId}`);
   ov(tabId, 'clearAsk');
   const t = await chrome.tabs.get(tabId);
   if (a.result === 'declined') return `The user declined ("${a.why}"). Don't retry this; tell the user what you couldn't do.`;
-  return `The user is done ("${a.why}"). Page now: ${t.title} — ${t.url}\n${await dispatch(s, 'read_page', { tabId, full: true }).catch(() => '')}`;
+  return `The user is done ("${a.why}"). Page now: ${t.title} — ${t.url}\n${await dispatch(s, 'read_page', { tabId, full: true }, null).catch(() => '')}`;
 }
 
 // ---------- site permissions ----------
 // Like Claude in Chrome: before an agent first reads or acts on a site, the user allows it (for this agent's
 // session, or always) or says no. The prompt is an extension window: page scripts can't reach it, and agents
 // can't either (it isn't in any session, and the window id is checked).
-const prompts = new Map();   // id -> { id, key, host, s, windowId, choice, waiters: Set<fn> }
+// Settings, "Site access": ask for every new site ('ask'), ask only for a sensitive one (sensitive.js) and before the agent types a password, a card or a one-time code, or presses the
+// submit of a form that has one, on a site that is not allowed yet ('sensitive'; see guard), or never ('act').
+// The same window asks before an action that "Before an agent acts for you" names (confirmActions, see guard): kind 'act', answered Allow (this one action) or Don't allow.
+const prompts = new Map();   // id -> { id, key, kind, host, line, what, why, tabId, s, windowId, choice, fresh, taken, waiters: Set<fn> }
 const hostOf = url => { try { const u = new URL(url); return /^https?:$/.test(u.protocol) ? u.host : null; } catch { return null; } };
 const fullUrl = url => /^[a-z][a-z0-9+.-]*:/i.test(url) ? url : 'https://' + url;
 const settle1s = p => new Promise(res => { const t = setTimeout(done, 1000); function done() { clearTimeout(t); p.waiters.delete(done); res(); } p.waiters.add(done); });
+const ANSWERS = { site: ['session', 'always', 'deny'], field: ['session', 'always', 'deny'], act: ['allow', 'deny'] };
+const KEEP_ANSWER_MS = 120000;   // an answer that its call did not wait for (the agent gave up at 45 s) is kept this long for the call that comes again
 
-// The mode and the always-allowed sites are read from storage once and kept current by onChanged,
+// The mode, the confirm level and the always-allowed sites are read from storage once and kept current by onChanged,
 // so checkSite doesn't wait on a storage read in front of every tool call. A read that fails is not kept:
 // the next checkSite reads again.
-let permMode, sites = {}, permsLoaded;
-const loadPerms = () => permsLoaded ||= chrome.storage.local.get(['permMode', 'sites'])
-  .then(v => { permMode = v.permMode; sites = v.sites || {}; }, e => { permsLoaded = null; throw e; });
+let permMode, confirmActions, sites = {}, permsLoaded;
+const loadPerms = () => permsLoaded ||= chrome.storage.local.get(['permMode', 'confirmActions', 'sites'])
+  .then(v => { permMode = v.permMode; confirmActions = v.confirmActions; sites = v.sites || {}; }, e => { permsLoaded = null; throw e; });
 loadPerms().catch(() => {});
 chrome.storage.onChanged.addListener(c => {
   if (c.permMode) permMode = c.permMode.newValue;
+  if (c.confirmActions) confirmActions = c.confirmActions.newValue;
   if (c.sites) sites = c.sites.newValue || {};
 });
+const confirmLevel = () => confirmActions === 'all' || confirmActions === 'off' ? confirmActions : 'money';       // (not set: the default, which asks before it buys, pays or deletes)
 
 function answer(p, choice) {
   if (p.choice) return;
   p.choice = choice;
-  if (choice !== 'deny') (p.s.allowed ||= new Set()).add(p.host);
+  p.fresh = Date.now() + KEEP_ANSWER_MS;
+  if (p.kind !== 'act' && choice !== 'deny') (p.s.allowed ||= new Set()).add(p.host);
   if (choice === 'always') chrome.storage.local.get('sites').then(v => chrome.storage.local.set({ sites: { ...v.sites, [p.host]: true } }));
   for (const w of p.waiters) w();
   pushStatus();
@@ -259,32 +308,72 @@ function answer(p, choice) {
   if (p.windowId != null) chrome.windows.remove(p.windowId).catch(() => {});
 }
 
-async function checkSite(s, url) {
-  const host = hostOf(url);
-  if (!host || s.allowed?.has(host)) return;
-  await loadPerms();
-  if (permMode === 'act' || sites[host]) return;
-  const key = `${s.id}|${host}`;
-  let p = [...prompts.values()].find(x => x.key === key && !x.choice);
+// One window for each question, shared by the calls that ask it (an agent that gave up waiting calls again and finds it, answered or not), and the answer of a call that waited.
+// Up to 45 s per call: harnesses time out tool calls at about 60 s, and the prompt stays open if this call gives up first. spec: { kind, key, host, line, what, why, waiting, no, tabId }.
+// An allowed action is allowed once: the call that takes the answer is the one that goes on.
+async function askUser(s, spec) {
+  for (const [id, x] of prompts) if (x.choice && Date.now() >= x.fresh) prompts.delete(id);       // (an answer that nobody came back for)
+  let p = [...prompts.values()].find(x => x.key === spec.key && !x.taken && (!x.choice || Date.now() < x.fresh));
   if (!p) {
-    p = { id: crypto.randomUUID(), key, host, s, windowId: null, choice: null, waiters: new Set() };
+    // What the user decides on is the tab as it is: while one question about a tab is open, another action there does not open a second window (a pile of them), it is told to wait.
+    const open = spec.tabId != null && [...prompts.values()].find(x => x.tabId === spec.tabId && !x.choice);
+    if (open) throw new Error(`The user is deciding whether to allow ${open.what} on ${open.host}: wait for their answer, then try again.`);
+    p = { id: crypto.randomUUID(), ...spec, s, windowId: null, choice: null, waiters: new Set() };
     prompts.set(p.id, p);
     pushStatus();
     // The prompt takes the focus only from a user who is in the browser. With no Chrome window in front they are probably in the terminal the
     // agent runs in, and what they type there must not land in the prompt: it opens behind, and a notification says it is waiting.
     const away = (await chrome.windows.getLastFocused().catch(() => null))?.focused !== true;
-    const w = await chrome.windows.create({ url: `permission.html?id=${p.id}`, type: 'popup', width: 440, height: 340, focused: !away });
+    const w = await chrome.windows.create({ url: `permission.html?id=${p.id}`, type: 'popup', width: 440, height: 360, focused: !away });
     p.windowId = w.id;
     if (away) chrome.notifications?.create(`perm-${p.id}`, { type: 'basic', iconUrl: 'icon128.png', priority: 2, requireInteraction: true,
-      title: `${s.label} wants to use ${host}`, message: 'Click to allow or decline.' }, () => void chrome.runtime.lastError);
+      title: `${s.label} wants to ${spec.what || `use ${spec.host}`}`, message: 'Click to allow or decline.' }, () => void chrome.runtime.lastError);
     pushStatus();
   }
-  // Harnesses time out tool calls at about 60 s; the prompt stays open if this call gives up first.
   const until = Date.now() + 45000;
   while (!p.choice && Date.now() < until) await settle1s(p);
-  if (!p.choice) throw new Error(`Waiting for the user to allow ${s.label} on ${host}: a prompt is open in the browser. Tell the user, or call again to keep waiting.`);
+  if (!p.choice) throw new Error(spec.waiting);
+  if (p.taken && p.choice === 'allow') return askUser(s, spec);       // (two calls waited for one action, and the other took the Allow: this one asks again)
+  p.taken = true;
   prompts.delete(p.id);
-  if (p.choice === 'deny') throw new Error(`The user did not allow ${s.label} on ${host}. Don't retry; tell the user what you couldn't do.`);
+  if (p.choice === 'deny') throw Object.assign(new Error(spec.no), { refusal: spec.kind === 'act' ? 'act' : 'site' });       // (the action log tells a site that was refused from an action)
+}
+
+// While the user is deciding about an action in a tab (a question about it is open), the tab holds still: another action there waits for the answer, up to the wait of a question, and goes on
+// after it (the page it finds then is looked at again: see gate). The call that asked is one of them when it comes again, and takes its answer (it is kept for it, see askUser). Reads go on.
+async function holds(tabId) {
+  const open = () => [...prompts.values()].find(x => x.tabId === tabId && !x.choice);
+  for (let p = open(), until = Date.now() + 45000; p; p = open()) {
+    if (Date.now() >= until) throw new Error(`The user is still deciding whether to allow ${p.what} on ${p.host}: a prompt is open in the browser. Tell the user, or call again to keep waiting.`);
+    await settle1s(p);
+  }
+}
+
+// Is the user asked before this page is used? null: no. Else { host, why }: the site, and what its address looks like when it is a sensitive one.
+// before: set when the call is about a field or a form that 'sensitive' mode asks about even on a site that is not sensitive: what the agent is about to do ("type into a password field").
+async function sayso(s, url, before) {
+  const host = hostOf(url);
+  if (!host || s.allowed?.has(host)) return null;
+  await loadPerms();
+  if (permMode === 'act' || sites[host]) return null;
+  let why = '';
+  if (permMode === 'sensitive') {
+    const sens = sensitiveUrl(url);
+    if (!sens.sensitive && !before) return null;
+    why = sens.sensitive ? sens.why : '';
+  }
+  return { host, why };
+}
+
+async function checkSite(s, url, before) {
+  const q = await sayso(s, url, before);
+  if (!q) return;
+  const { host, why } = q, doing = before ? ` to ${before}` : '';
+  await askUser(s, {
+    kind: before && !why ? 'field' : 'site', key: `${s.id}|${host}`, host, why, what: before || '', line: before ? `${before} on ${host}` : host,
+    waiting: `Waiting for the user to allow ${s.label}${doing} on ${host}: a prompt is open in the browser. Tell the user, or call again to keep waiting.`,
+    no: `The user did not allow ${s.label}${doing} on ${host}. Don't retry; tell the user what you couldn't do.`,
+  });
 }
 
 chrome.windows.onRemoved.addListener(id => {
@@ -300,9 +389,142 @@ chrome.notifications?.onClicked.addListener(id => {
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   const p = msg?.sc?.startsWith?.('perm') && prompts.get(msg.id);
   if (!p || sender.id !== chrome.runtime.id || sender.tab?.windowId !== p.windowId) return;   // only the prompt window itself
-  if (msg.sc === 'perm-info') reply({ host: p.host, label: p.s.label, color: p.s.color, panel: p.s.id === 'panel' });
-  if (msg.sc === 'perm' && ['session', 'always', 'deny'].includes(msg.choice)) answer(p, msg.choice);
+  if (msg.sc === 'perm-info') reply({ kind: p.kind, host: p.host, why: p.why, what: p.what, label: p.s.label, color: p.s.color, panel: p.s.id === 'panel' });
+  if (msg.sc === 'perm' && ANSWERS[p.kind].includes(msg.choice)) answer(p, msg.choice);
 });
+
+// ---------- asking before an action ----------
+// gate runs for each input that does something, right before it goes in (tools.js calls it: the press of a click, each key of a sequence, the typed text, a field that is set, both ends of a
+// drag), and asks the user when settings say so:
+//   'sensitive' site access: typing into a password, card, PIN or one-time-code field (or into a sign-in or payment frame of another site), and pressing the submit of a form that has one,
+//     on a site that is not allowed yet;
+//   "Before an agent acts for you": a click, or an Enter or Space that presses a button, or an Enter in a field that submits a form, on a control whose name says it buys, pays or deletes
+//     (and, at the stricter level, sends, posts, publishes or changes settings; see risky.js), and a click or a key inside a payment frame of another site, whose buttons cannot be read.
+//     The user allows that one action, or refuses it.
+// What the input reaches is asked of the page at that moment (aim in content.js): the element at the point it is aimed at, or what has the focus, whatever tool the call was and whatever
+// ref it gave. The look comes with the call that finds the control (locate, hit, view and watch answer with it, see FRESH_MS), so that the check has no round trip of its own. A control is called by everything it says about itself (its aria-label, its text, its title, the alt of an image in it), so a page that labels its buy button "Continue"
+// does not get by. What the user allowed is the control they were shown: it is looked at again after the answer, and if it is another (or the page has moved) the user is asked again.
+// A page that cannot say what an input reaches (it is busy, or it answers with an error) is not acted on. It is a safety net on names and field types, not a fence: a page that calls its
+// buy button something else in every way, or draws it in a frame of another site that does not look like a payment, gets by.
+const lastOf = k => String(k).split('+').pop();                                  // "shift+Enter" is an Enter
+const isEnter = k => /^(?:enter|return)$/i.test(lastOf(k));
+const isSpace = k => /^(?:space|spacebar)$/i.test(lastOf(k));
+// A key that puts a character in the box that has the focus: a character (with shift or alt, as in shift+x), a space, a paste. Not a combination with ctrl or cmd (select all, copy), not Enter or Tab.
+const isTyped = k => {
+  const mods = String(k).split('+').slice(0, -1).map(m => m.toLowerCase()), last = lastOf(k);
+  return mods.some(m => ['ctrl', 'control', 'cmd', 'meta'].includes(m)) ? /^v$/i.test(last) : [...last].length === 1 || isSpace(k);
+};
+const FIELD_NAMES = { password: 'a password', card: 'a card', otp: 'a one-time code', pin: 'a PIN' };
+const into = kind => kind === 'login' ? 'a sign-in form from another site' : `${FIELD_NAMES[kind] ?? 'a secret'} field`;
+const shortName = n => { const t = [...clean(n, 61)]; return t.length > 60 ? `${t.slice(0, 59).join('')}…` : t.join(''); };       // (a page's words, shown in a window of the extension's: one line, not long)
+const GERUND = { click: 'clicking', 'right-click': 'right-clicking', 'double-click': 'double-clicking', 'triple-click': 'triple-clicking', 'drag from': 'dragging from', 'drag onto': 'dragging onto',
+  'press Enter': 'pressing Enter', 'press Space': 'pressing Space' };
+
+// A frame of another site, whose page cannot be read: what it is is told by its title, its name and its address. A payment form (Stripe, Braintree and Adyen draw the card fields in a frame),
+// or a sign-in (an address that sensitive.js knows).
+const PAYMENT_FRAME = /card|cvc|cvv|expir|payment|stripe|braintree|adyen|checkout|secure/i;
+const frameKind = f => !f ? '' : PAYMENT_FRAME.test(`${f.title} ${f.name} ${f.src}`) ? 'card' : sensitiveUrl(f.src).sensitive ? 'login' : '';
+
+const AIM_MS = 1500;       // what an input reaches is looked at for this long: a page that does not say is not acted on (its click would wait for the same page, and land late)
+const FRESH_MS = 300;      // a look that came with the call that found the control is taken for this long; after it the page is asked again (the pace that glides slowly, a page that is busy)
+const couldNot = why => `The extension could not look at what this would reach (${why}), so it was not done. If the page is busy, wait a moment and try again; if it keeps failing, ask the user to do this step.`;
+// What the page says an input reaches. A ref that is gone is the one thing that may go unanswered: the action says so itself. Any other failure (the page is busy, the look throws) refuses.
+async function lookAt(tabId, ref, at, withNear) {
+  const got = await Promise.race([aimIn(tabId, ref, at, withNear).then(v => ({ v }), e => ({ e })), sleep(AIM_MS)]);
+  const e = got?.e;
+  if (e instanceof DialogOpen) throw e;                                          // (the page asks a question: that is what this call ends with)
+  if (e && /^fn is not a function/.test(e.message)) throw new Error('the check before an action needs this page reloaded: it was open before the extension was updated');
+  if (e && ref && /is stale or not found|is not a ref/.test(e.message)) return null;
+  if (!got || e) throw new Error(couldNot(e ? e.message : 'the page did not answer in time'));
+  return got.v;
+}
+
+async function gate(s, tabId, step) {
+  await loadPerms();
+  const level = confirmLevel(), act = step.act, key = step.key ?? '';
+  const press = act === 'key' && (isEnter(key) || isSpace(key));
+  const typing = act === 'type' || act === 'set' || (act === 'key' && isTyped(key));
+  const pressing = act === 'click' || act === 'drag' || press;
+  const confirms = level !== 'off' && pressing;                                      // it may buy, pay, delete
+  const watching = permMode === 'sensitive' && (pressing || typing);             // it may type a secret, or press the submit of a form that has one
+  if (!confirms && !watching) return;                                                // nothing to look at, and no call is made: a Tab, an input with the check off, a click in 'ask' mode
+  let url;                                                                       // the page's address, read when it is needed
+  const here = async () => url ??= (await chrome.tabs.get(tabId)).url;
+  let secrets = false;                                                           // secrets are asked about: this site is not allowed yet
+  if (watching) {
+    await checkSite(s, await here());                                            // the page may have moved on since the call began (a link, a redirect): its site is allowed first
+    const host = hostOf(url);
+    secrets = !!host && !s.allowed?.has(host) && !sites[host];
+  }
+  if (!confirms && !secrets) return;
+  if (level === 'all') await here();                                             // (a bare Save is a settings change on a page of settings, and nowhere else)
+
+  // The question this input comes to, for what it reaches: { ask } for a secret (the site's own question), { ask, key } for an action (key: the control and the words, as the user is shown them).
+  const question = async (seen, how) => {
+    const names = seen.names ?? [seen.name], frame = frameKind(seen.frame);
+    // 1. a secret: typing into one, or pressing the submit of the form that has it
+    if (secrets) {
+      const field = seen.field || (frame === 'card' || frame === 'login' ? frame : '');
+      const submitting = (act === 'click' && seen.submits) || (press && ((isEnter(key) && (seen.input || seen.submits)) || (isSpace(key) && seen.submits)));
+      if (typing && field) return { ask: () => checkSite(s, url, `type into ${into(field)}`) };
+      if (submitting && seen.form?.field) return { ask: () => checkSite(s, url, `submit a form that has ${into(seen.form.field)}`) };
+      if (press && field && !seen.field) return { ask: () => checkSite(s, url, field === 'login' ? `submit ${into(field)}` : `submit a form that has ${into(field)}`) };       // (Enter in a frame of another site: its form is not ours to read)
+    }
+    // 2. a control that buys, pays, deletes (and at the stricter level sends, posts, publishes, changes settings), or a payment frame, whose buttons cannot be read
+    if (!confirms) return null;
+    const click = step.button === 'right' ? 'right-click' : step.clicks === 3 ? 'triple-click' : step.clicks === 2 ? 'double-click' : 'click';
+    const verb = act === 'click' ? click : act === 'drag' ? how : `press ${isEnter(key) ? 'Enter' : 'Space'}`;
+    let said = [], rest = (n => `${act === 'key' ? 'on ' : ''}“${n}”`);
+    if (act === 'click' || act === 'drag') said = seen.acts ? names : [];
+    else if (isEnter(key) && seen.editable) {
+      // Enter in a box to type in: a one-line field presses its form's button; a box for several lines, or a field that has no form, may send what is typed when the page's script says so
+      // (a chat, a comment box): the buttons round it are asked about, at the stricter level only (it is a guess), and not for shift+Enter (a new line).
+      if (seen.input && seen.form) { said = [seen.form.submit]; rest = n => `to submit “${n}”`; }
+      else if (level === 'all' && !/(?:^|\+)(?:shift|alt)\+/i.test(key)) { said = [seen.form?.submit, ...seen.near]; rest = n => `(it may press “${n}”)`; }
+    } else if (seen.acts && !(seen.role === 'link' && isSpace(key))) said = names;       // (Space does not follow a link)
+    let shown = said.find(n => n && riskyAction(n, level, url));
+    if (shown == null && frame === 'card' && (act === 'click' || press)) {
+      shown = seen.frame.title || 'payment form';
+      rest = n => `in the payment form “${n}” of another site`;
+    }
+    if (shown == null) return null;
+    const where = hostOf(await here()) ?? 'this page', name = shortName(shown), will = `${verb} ${rest(name)}`, doing = `${GERUND[verb]} ${rest(name)}`;
+    const spec = {
+      kind: 'act', tabId, key: `${s.id}|act|${where}|${tabId}|${seen.id}|${will}`, host: where, why: '', what: will, line: `${will} on ${where}`,
+      waiting: `Waiting for the user to allow ${doing} on ${where}: a prompt is open in the browser. Tell the user, or call again to keep waiting.`,
+      no: `The user did not allow ${doing}. Don't retry; tell the user what you couldn't do.`,
+    };
+    return { ask: () => askUser(s, spec), key: spec.key };
+  };
+
+  // The look that came with the call that found the control (a locate, a hit, a view) is the first look, if it is fresh: the check costs no round trip of its own, and the page is asked
+  // only for a look after an answer, or when the call brought none.
+  const given = Array.isArray(step.seen) && Date.now() - step.seenAt < FRESH_MS ? step.seen : [];
+  const ref = act === 'set' ? step.ref : step.frameRef ?? null;       // (a click on a control of a frame of another site is looked at by its ref, there, each time)
+  const near = act === 'key';                                                    // (an Enter in a box to type in asks for the buttons round it)
+  const first = (i, at) => given[i] === undefined ? lookAt(tabId, ref, at, near) : given[i]?.error ? Promise.reject(new Error(couldNot(given[i].error))) : given[i];
+  let points = act === 'drag' ? [[step.from, 'drag from'], [step.to, 'drag onto']] : [[step.at ?? null, '']];
+  if (act === 'drag' && (await first(0, step.from))?.id === (await first(1, step.to))?.id) points = points.slice(0, 1);       // (it starts and ends on one control: a click on it, and one question)
+  let waited = false;                                                            // (the user was asked: what came with the call is old)
+  for (let round = 0; round < 3; round++) {
+    let moved = false;
+    for (const [i, [at, how]] of points.entries()) {
+      const seen = waited ? await lookAt(tabId, ref, at, near) : await first(i, at), q = seen && await question(seen, how);
+      if (!q) continue;
+      await q.ask();
+      waited = true;
+      if (!q.key) continue;
+      const rec = s.flying.get(tabId);
+      if (rec) rec.allowed = true;                                                 // (the user was asked about this action and said Allow: the action log says so)
+      // What the user allowed is the control they were shown. The page had its time while they decided (45 s, or the two minutes an answer is kept): look again, and if it is another control,
+      // or says other words, the answer is not for it.
+      const now = await lookAt(tabId, ref, at, near);
+      if (!now || (await question(now, how))?.key !== q.key) { moved = true; break; }
+    }
+    if (!moved) return;
+  }
+  throw new Error('The page changed while the user was deciding, so it was not done. Look at the page again, then try again.');
+}
 
 // A tab that closes while a call is working on it (the user closed it, or pressed Close tabs) fails the call with whatever the browser says at that moment:
 // "No tab with id: 41157742", "Frame with ID 0 was removed.", "No tab with given id 41157742.", "Detached while handling command.". Say what happened instead:
@@ -312,27 +534,120 @@ async function closedUnder(e, tab) {
   return new Error(`tab ${tab} was closed while this call was running; tabs_context lists the tabs you have`);
 }
 
-async function dispatch(s, name, args = {}) {
-  if (s.stopped && name !== 'tabs_context') throw new Error(`The user paused ${s.label} in the browser's side panel. Stop and tell the user; they can resume it there.`);
+// What the call said must be true (expect), checked after the action: said on a line after its own reply when it holds. When it does not: an Unmet, whose message is the reply, that
+// the action was done, and what the page shows instead (a batch stops there, and the agent need not read the page to find out what happened).
+class Unmet extends Error {}
+async function expected(s, args, r, before) {                  // before: { tab, held }: what already held, in the tab the call began in
+  const tabId = args.tabId ?? s.tabId, said = typeof r === 'string' ? r : r.text;
+  const add = extra => typeof r === 'string' ? `${r}\n${extra}` : { ...r, text: `${r.text}\n${extra}` };
+  if (tabId == null || !s.tabs.has(tabId)) return add('Expect not checked: the tab is not open any more.');
+  if (dialogOf(tabId)) return add('Expect not checked: the page is waiting on that dialog.');
+  let got;
+  const tab = await chrome.tabs.get(tabId), not = await sayso(s, tab.url);          // (the page it ended on: what the expect reads from it is told, so the user has to have allowed it)
+  if (not) return add(`Expect not checked: the page is on ${not.host}, which the user has not allowed yet. read_page asks them.`);
+  const done = await drawing(tabId, tab);          // (a tab nobody is looking at draws nothing, and the page cannot answer late there: it is drawn while it is waited for)
+  try { got = await verify(tabId, expectOf(args.expect), before.tab === tabId ? before.held : new Set()); } catch (e) {
+    if (e instanceof DialogOpen) return add('Expect not checked: the page is waiting on that dialog.');
+    throw new Unmet(`${said}\nExpect not checked (the action above was done): ${e.message}.`);
+  } finally { done(); }
+  if (got.ok) return add(verdict(got));
+  throw new Unmet(`${said}\nExpect failed after ${EXPECT_MS / 1000} s (the action above was done): ${got.bad.join('; ')}.${got.seen ? ` ${got.seen}` : ''} The page may still be working: read it again before repeating the action.`);
+}
+
+// What already holds, in the tab the call is about, before it does anything: a check that holds for that reason proves nothing about the action (expected() says so). Not read
+// from a site the user has not allowed yet, and not before navigate, whose page is replaced.
+async function holding(s, args, name, expect, rec = {}) {
+  const tab = args.tabId ?? s.tabId, none = { tab, held: new Set() };
+  if (expect == null || name === 'navigate' || expectProblem(expect) || tab == null || !s.tabs.has(tab) || dialogOf(tab) || busy(tab)) return none;
+  const t = await chrome.tabs.get(tab).catch(() => null);
+  if (!t) return none;
+  rec.url ||= t.url || '';
+  await checkSite(s, t.url);
+  return { tab, held: await beforehand(tab, expectOf(expect)) };
+}
+
+// ---------- the action log ----------
+// One entry for each call an agent makes (each action of a batch too): when, which agent, what it did, on which page and to which element, and how it went (actionlog.js says what is
+// written and what never is). It stays on this computer: no tool reads it and nothing sends it anywhere, and the side panel reads it over a port of its own. A call fills in a record as it
+// goes (rec: act, url, el, note; allowed, when the user was asked about it and said Allow; error), and the entry is made from that as the call ends, in memory, with no wait for anything.
+// It is written to chrome.storage.local a moment later, with the others that came by then.
+const LOG_KEY = 'actionLog', LOG_WRITE_MS = 2000;
+let trail = [];                     // the entries, oldest first
+let writing = null;                 // the timer of the next write to storage
+const readers = new Set();          // the side panel's open ports
+const trailRead = chrome.storage.local.get(LOG_KEY).then(v => { trail = pruned([...(Array.isArray(v[LOG_KEY]) ? v[LOG_KEY] : []), ...trail], Date.now()); }, () => {});
+
+const LOG_ACTS = { left_click: 'click', left_click_drag: 'drag' };
+function startRecord(name, args) {
+  const a = name === 'computer' ? actionOf(args) : '';
+  return { act: ACTIONS.includes(a) ? LOG_ACTS[a] ?? a : name, skip: name === 'browser_batch' || name === 'tabs_context', url: '', el: '', note: '', allowed: false, error: null };
+}
+// The name the Agents view gives the agent's card.
+const agentName = s => s.id === 'panel' ? `Built-in agent · ${s.label}` : s.title.startsWith(`${s.label} · `) ? s.label : s.title || s.label;
+function record(s, rec) {
+  if (rec.skip) return;
+  const entry = entryOf(rec, agentName(s), s.color, rec.error instanceof Unmet ? null : rec.error, Date.now());       // (an expect that did not hold: the action was done)
+  trail.push(entry);
+  for (const p of readers) { try { p.postMessage({ add: entry }); } catch { readers.delete(p); } }
+  writing ??= setTimeout(writeTrail, LOG_WRITE_MS);
+}
+async function writeTrail() {
+  writing = null;
+  await trailRead;                  // (what was stored is in front of what came since)
+  trail = pruned(trail, Date.now());
+  chrome.storage.local.set({ [LOG_KEY]: trail }).catch(() => {});
+}
+async function clearTrail() {
+  await trailRead;
+  trail = [];
+  clearTimeout(writing);
+  writing = null;
+  chrome.storage.local.remove(LOG_KEY).catch(() => {});
+  for (const p of readers) { try { p.postMessage({ cleared: true }); } catch { readers.delete(p); } }
+}
+// Only the side panel (an extension page) reads it: a content script shares the extension's id, so the page's address is checked too.
+chrome.runtime.onConnect.addListener(p => {
+  if (p.name !== 'actionlog') return;
+  if (p.sender?.id !== chrome.runtime.id || !p.sender.url?.startsWith(`chrome-extension://${chrome.runtime.id}/`)) { p.disconnect(); return; }
+  readers.add(p);
+  p.onDisconnect.addListener(() => readers.delete(p));
+  p.onMessage.addListener(m => { if (m?.clear) clearTrail(); });
+  trailRead.then(() => { try { p.postMessage({ all: trail }); } catch { readers.delete(p); } });
+});
+
+// part: undefined for a call of an agent (it has a record of its own, made into an entry as it ends); the record of the call that this one is a part of (the click that download makes with
+// a ref); null for a read that is only part of a reply (the listing after an action), which is an entry only when the user did not allow the page it asked about.
+async function dispatch(s, name, args = {}, part) {
+  if (s.ended) throw new Error('this session has ended');          // a call that was running when it did goes on to its end; what it would start after (a batch's next action, the listing) does not
+  if (s.stopped && name !== 'tabs_context') throw new Error(`The user paused ${s.label} in the browser. Stop and tell the user; they resume it with the Resume button on the page or in the side panel, then tell you to go on.`);
+  const rec = part ?? startRecord(name, args);
   s.busy++;
   if (s.collapsed) expand(s);
-  if (name === 'navigate' || name === 'tabs_create') learn(s.said, { task: args.task, model: args.model });
+  if (name === 'navigate' || name === 'tabs_create') { args = { ...args, url: urlOf(args.url) }; learn(s.said, { task: args.task, model: args.model }); }
   retitle(s);
   pushStatus();
   const working = s.tabs.has(args.tabId ?? s.tabId) ? args.tabId ?? s.tabId : null;       // the tab this call is about, if the session has it
+  if (working != null && part !== null && !READ_ONLY.has(name)) s.flying.set(working, rec);   // (gate says on it that the user allowed the action: a read does not come to gate)
   try {
-    const r = await dispatchTool(s, name, args);
+    const own = args.expect != null && name !== 'browser_batch';                              // (a batch's own is its last action's)
+    const before = await holding(s, args, name, own ? args.expect : null, rec);
+    let r = await dispatchTool(s, name, args, rec);
+    if (own) r = await expected(s, args, r, before);
     s.error = null;
     return r;
   } catch (e) {
     const said = await closedUnder(e, working);
     s.error = said.message;
+    rec.error = said;
     throw said;
   } finally {
+    if (s.flying.get(working) === rec) s.flying.delete(working);
     s.busy--;
     s.actions++;
     s.activityAt = Date.now();
+    keepUp(s);                                      // (whatever the call was, and whether it worked)
     pushStatus();
+    if (part === undefined || (part === null && rec.error?.refusal)) try { record(s, rec); } catch { /* the log is not the call: whatever goes wrong in it, the agent's call is as it was */ }
   }
 }
 
@@ -350,28 +665,195 @@ const OFF_LIMITS = [
 ];
 const offLimits = url => OFF_LIMITS.find(([re]) => re.test(url))?.[1];
 
-async function dispatchTool(s, name, args) {
+// What an agent may open with navigate or tabs_create: a web page, or the blank page. javascript: would run a script in the page that the tab is on (checkSite sees no site in it), file:
+// would let get_page_text read the user's disk, and data: and blob: draw pages that no site stands behind. (The browser's own pages are told by offLimits.) An address that is not one is
+// left for the browser to say so.
+function webOnly(url) {
+  let u;
+  try { u = new URL(fullUrl(String(url))); } catch { return ''; }
+  if (/^https?:$/.test(u.protocol) || (u.protocol === 'about:' && u.pathname === 'blank')) return '';
+  return `${u.protocol} addresses are not opened: an agent opens web pages (http: or https:) and about:blank. (javascript: would run a script in the page the tab is on, file: would read the user's disk.)`;
+}
+
+// The reply of an action carries the page it ended on (its title and address; an expect, its words). A page that the user has not allowed yet (a link led to it, a redirect, a click to
+// a checkout) is not told here: what it shows is for read_page to give, after the user's answer. Only the actions whose replies say a page are looked at (the others make no call).
+const TELLS_PAGE = new Set(['left_click', 'double_click', 'triple_click', 'right_click', 'key']);
+const tellsPage = (name, args) => name === 'navigate' || name === 'form_input' || (name === 'computer' && TELLS_PAGE.has(actionOf(args)));
+async function vetted(s, tabId, was, r) {
+  const now = await chrome.tabs.get(tabId).then(t => t.url, () => null);
+  if (!now || now === was) return r;
+  const q = await sayso(s, now);
+  return q ? `Done. The page it ended on is on ${q.host}, which the user has not allowed yet, so what it shows is not given here: read_page asks them.` : r;
+}
+// The first reply that uses a tab says which tab it is, on its first line (a model cannot close or switch to "its tab" without the number, and spent 6.5% of its
+// calls on finding it out): once for each tab. The side panel's agent works on the user's own tab and is not told.
+function mention(s, tabId, r) {
+  if (s.id === 'panel' || s.tabsTold.has(tabId)) return r;
+  s.tabsTold.add(tabId);
+  const tag = ` (tabId=${tabId})`;
+  return typeof r === 'string' ? r.replace(/\n|$/, `${tag}$&`) : { ...r, text: r.text.replace(/\n|$/, `${tag}$&`) };
+}
+
+// tabs_close with no tabId: every tab this session opened is closed, grouped by Chrome or not, by the rules of tabs_close with a tabId (not those of the end of a session,
+// which keeps what it is in doubt about: here the agent asked). A tab the user is using is handed over, not closed, and a tab that waits for the user (request_user) is left
+// as it is. The reply says which went and which stayed, and why.
+async function closeOwn(s) {
+  if (!s.tabs.size) return 'No tabs to close: this session has none open.';
+  const closed = [], left = [];
+  for (const id of [...s.tabs]) {
+    const g = s.groupId ? await chrome.tabGroups.get(s.groupId).catch(() => null) : null;      // (read again for each tab: the user may be at work meanwhile)
+    const t = await chrome.tabs.get(id).catch(() => null);
+    if (!t) continue;
+    if (asks.has(id)) left.push(`Tab ${id} is not closed: it is waiting for the user (request_user).`);
+    else if (theirs(s, t, g)) { await leave(s, t, g); disown(s, id); left.push(`Kept tab ${id}: the user is using it. It is no longer yours.`); }
+    else if (!s.opened.has(id)) left.push(`Tab ${id} is not closed: this session did not open it.`);
+    else if (await chrome.tabs.remove(id).then(() => true, () => false)) closed.push(id);
+  }
+  for (const id of closed) { s.tabs.delete(id); if (s.tabId === id) s.tabId = [...s.tabs].pop() ?? null; }       // (as onRemoved does, a moment later)
+  persist();
+  pushStatus();
+  return [closed.length ? `Closed ${closed.map(id => `tabId=${id}`).join(', ')}. Current tab: ${s.tabId ?? 'none'}` : 'Closed no tabs.', ...left].join('\n');
+}
+
+// ---------- downloads ----------
+// download: a file that the browser fetches for an agent (the user's sign-ins and cookies apply) and the absolute path it is saved at, so that an agent that can read the disk can use it.
+// A session sees only the downloads it started, by id: with a url, by the click of a ref, or by an action of its own that started one (ownerOf). The user's other downloads are never listed
+// to an agent, and a file that Chrome flags as dangerous is left for the user to keep or not (downloadSays).
+const ACT_MS = 3000;           // a download that starts while a call acts on a tab, or this long after it did, is that call's
+const CATCH_MS = 5000;         // how long download with a ref waits for its click to start one
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const starting = new Set();    // { url } of each download that the tool is starting: the item that opens for it is its own, not an action's (its event comes before the answer)
+const attributing = new Set(); // downloads that are being traced to a session: a call that ends waits for them, so that its result has the note
+
+// The calls that act on a tab (all but the reads), and when the last one on it ended. The built-in agent has no download tool to ask about one.
+function acts(s, tabId, name) {
+  if (READ_ONLY.has(name) || s.id === 'panel') return () => {};
+  const a = s.acting.get(tabId) ?? s.acting.set(tabId, { n: 0, end: 0 }).get(tabId);
+  a.n++;
+  return () => { a.n--; a.end = Date.now(); };
+}
+
+// The session that started a download nobody asked for by name: the one with a call that acts, or acted a moment ago (ACT_MS), on a tab of the page it came from (or on any tab, when it
+// says nothing of its page). Of two such sessions, the one that is waiting for a download (download with a ref) has it; else, and when there is none: nobody's, and not told to anyone.
+async function ownerOf(item) {
+  const now = Date.now(), found = [];
+  for (const s of sessions.values()) {
+    if (s.id === 'panel') continue;
+    const tabs = new Set([...s.acting].filter(([, a]) => a.n > 0 || now - a.end < ACT_MS).map(([id]) => id));
+    if (s.catching?.tabId != null) tabs.add(s.catching.tabId);
+    for (const id of tabs) {
+      const t = await chrome.tabs.get(id).catch(() => null);
+      if (t && related(item, t.url)) { found.push({ s, tabId: id }); break; }
+    }
+  }
+  const waiting = found.filter(f => f.s.catching), pick = waiting.length ? waiting : found;
+  return pick.length === 1 ? pick[0] : null;
+}
+
+// Its name, for the note: a download has none for a moment (Chrome names it once it has the headers), so it is given a few tenths of a second.
+async function named(item) {
+  let now = item;
+  for (let i = 0; i < 6 && !now?.filename; i++) { await sleep(50); [now] = await chrome.downloads.search({ id: item.id }); }
+  return nameOf(now ?? item);
+}
+
+// A download has started: if an action of a session started it, the session has it (download with a ref is waiting for exactly this), else its next result says so.
+async function attribute(item) {
+  if ([...starting].some(m => m.url === item.url) || [...sessions.values()].some(x => x.downloads.has(item.id))) return;      // the tool's own
+  const owner = await ownerOf(item);
+  if (!owner) return;                                          // the user's or another program's
+  const { s, tabId } = owner;
+  s.downloads.add(item.id);
+  if (s.catching) { s.catching.res(item); return; }
+  note(tabId, `A download started: ${await named(item)} (id ${item.id}). Call download with id: ${item.id} to wait for it and get its path.`);
+}
+chrome.downloads.onCreated.addListener(item => {
+  const p = attribute(item).catch(() => {}).finally(() => attributing.delete(p));
+  attributing.add(p);
+});
+
+// download with a url: relative to the session's page, http(s) or data: only, and the site is allowed first, as for navigate. Chrome saves it in the Downloads folder (named by `filename`
+// there, when given, and never over a file: it adds a number).
+async function fetchDownload(s, args, rec) {
+  const no = offLimits(args.url);
+  if (no) throw new Error(no);
+  if (args.tabId != null && !s.tabs.has(args.tabId)) throw new Error(`tab ${args.tabId} is not in this session; call tabs_context`);
+  const tab = args.tabId ?? s.tabId;
+  const got = downloadUrl(args.url, tab != null && s.tabs.has(tab) ? (await chrome.tabs.get(tab).catch(() => null))?.url : undefined);
+  if (got.error) throw new Error(got.error);
+  rec.url = got.url;                                                   // (the address of the file)
+  await checkSite(s, got.url);
+  const mark = { url: got.url };
+  starting.add(mark);
+  try {
+    const id = await chrome.downloads.download({ url: got.url, saveAs: false, conflictAction: 'uniquify', ...(args.filename ? { filename: args.filename } : {}) });
+    s.downloads.add(id);
+    return id;
+  } catch (e) {
+    throw new Error(`Chrome would not start the download: ${e.message}`);
+  } finally { starting.delete(mark); }
+}
+
+// download with a ref: the click is the computer tool's own, and the download it starts is the one that attribute() hands over, within CATCH_MS of the click.
+async function clickDownload(s, args, rec) {
+  let found;
+  const caught = new Promise(res => { found = res; });
+  s.catching = { tabId: args.tabId ?? s.tabId, res: found };
+  try {
+    const said = await dispatch(s, 'computer', { action: 'left_click', ref: args.ref, tabId: args.tabId }, rec);
+    const item = await Promise.race([caught, sleep(CATCH_MS)]);
+    if (!item) throw new Error(`The click was done, but no download started within ${CATCH_MS / 1000} s of it. The click said: ${said}`);
+    return item.id;
+  } finally { s.catching = null; }
+}
+
+// Wait in chunks, as request_user does: some harnesses time a call out at 60 s, and the download goes on in Chrome between calls. The wait is counted from the start of the call,
+// which may have waited for the user to allow the site, or for a click.
+async function download(s, args, rec) {
+  const secs = Number(args.timeout_s ?? 50), ms = (Number.isFinite(secs) ? Math.min(Math.max(1, secs), 50) : 50) * 1000, start = Date.now();
+  let id;
+  if (args.id != null) {
+    id = Number(args.id);
+    if (!s.downloads.has(id)) throw new Error(`download ${id} is not a download of this session`);
+  } else id = args.url != null ? await fetchDownload(s, args, rec) : await clickDownload(s, args, rec);
+  s.activity = 'Waiting for a download';
+  s.activityAt = Date.now();
+  pushStatus();
+  for (;;) {
+    const item = (await chrome.downloads.search({ id }))[0], said = downloadSays(item);
+    if (item) rec.note = nameOf(item);                                 // (the file's name, for the action log: not what is in it)
+    if (said.end || Date.now() - start >= ms) return said.text;
+    await sleep(250);
+  }
+}
+
+async function dispatchTool(s, name, args, rec) {
+  if ((name === 'navigate' || name === 'tabs_create') && typeof args.url === 'string' && !/^(back|forward)$/.test(args.url)) rec.url = fullUrl(args.url);       // (the address it asks for: the log has it when it is refused too)
   const hint = usage(name, args);
   if (hint) throw new Error(hint);
   if (name === 'tabs_context') {
     if (args.caps) return `sc-caps ${JSON.stringify({ caps: CAPS })}`;
     const list = await Promise.all([...s.tabs].map(id => chrome.tabs.get(id).then(t =>
       `${t.id === s.tabId ? '* ' : '  '}tabId=${t.id} ${t.title || '(untitled)'} — ${t.url}`)));
+    for (const id of s.tabs) s.tabsTold.add(id);
     return list.length ? list.join('\n') : 'No tabs yet. Any tool call (or tabs_create) opens one.';
   }
   if (name === 'tabs_create') {
-    const no = offLimits(args.url || '');
+    const no = offLimits(args.url || '') || (args.url ? webOnly(args.url) : '');
     if (no) throw new Error(no);
     if (args.url) await checkSite(s, fullUrl(args.url));
-    const id = await newTab(s, args.url, args.foreground);
+    const id = await newTab(s, args.url && fullUrl(args.url), args.foreground);
+    s.tabsTold.add(id);
     return `Created tabId=${id}`;
   }
   if (name === 'tabs_close') {
+    if (args.tabId == null) { rec.note = 'all of the tabs this agent opened'; return closeOwn(s); }
     if (!s.tabs.has(args.tabId)) throw new Error(`tab ${args.tabId} is not in this session`);
     // The agents are told to close their tabs when they are done, so this is asked for often, and a tab the user is using is not the agent's to close: it is
     // handed over instead, as at the end of a session. Read straight before the close, as there.
     const g = s.groupId ? await chrome.tabGroups.get(s.groupId).catch(() => null) : null;
     const t = await chrome.tabs.get(args.tabId).catch(() => null);
+    rec.url = t?.url ?? '';
     if (t && theirs(s, t, g)) {
       dropAsk(t.id);
       await leave(s, t, g);
@@ -389,41 +871,64 @@ async function dispatchTool(s, name, args) {
       if (!actions[i]?.tool) { lines.push(`${i + 1}. FAILED an action needs a tool, e.g. {tool: "computer", args: {action: "left_click", ref: "ref_3"}}`); break; }
       // Accept {tool, args:{...}} and the flat {tool, action, ref, ...} that models often write, and a computer action as the tool:
       // {tool: "wait"} is {tool: "computer", action: "wait"}.
-      let { tool, args, ...flat } = actions[i];
-      let a = { ...flat, ...(args || {}) };
+      let { tool, args: own, ...flat } = actions[i];
+      let a = { ...flat, ...(own || {}) };
+      const last = i === actions.length - 1 && args.expect != null, both = last && a.expect != null;       // an expect of the batch itself is the last action's, checked after its own
+      if (last && !both) a.expect = args.expect;
       const act = actionOf({ action: tool });
       if (ACTIONS.includes(act)) { a = { action: act, ...a }; tool = 'computer'; }
+      // What a list of results (find's matches, each field of form_input) or an expect says reads as the item's own: under it.
+      const nest = t => tool === 'find' || (tool === 'form_input' && a.fields != null) || a.expect != null ? t.replace(/\n/g, '\n   ') : t;
       try {
-        const r = await dispatch(s, tool, a);
-        lines.push(`${i + 1}. ${tool}${a.action ? ' ' + a.action : ''}: ${typeof r === 'string' ? r : r.text}`);
+        const before = both ? await holding(s, a, tool, args.expect) : null;
+        let r = await dispatch(s, tool, tool === 'form_input' ? { ...a, inBatch: true } : a);       // (a field that is typed and not chosen is a failure here: more follows)
+        if (both) r = await expected(s, { ...a, expect: args.expect }, r, before);
+        lines.push(`${i + 1}. ${tool}${a.action ? ' ' + a.action : ''}: ${nest(typeof r === 'string' ? r : r.text)}`);
         if (dialogOf(a.tabId ?? s.tabId) && i + 1 < actions.length) { lines.push(`Stopped; ${actions.length - i - 1} later action(s) not run: the page is waiting on that dialog.`); break; }
       } catch (e) {
-        lines.push(`${i + 1}. ${tool}${a.action ? ' ' + a.action : ''}: FAILED ${e.message}`);
+        lines.push(`${i + 1}. ${tool}${a.action ? ' ' + a.action : ''}: ${nest(e instanceof Unmet ? e.message : `FAILED ${e.message}`)}`);
         if (i + 1 < actions.length) lines.push(`Stopped; ${actions.length - i - 1} later action(s) not run.`);
         break;
       }
     }
     return lines.join('\n');
   }
-  if (name === 'request_user') return requestUser(s, await resolveTab(s, args), args);
+  if (name === 'request_user') {
+    const tabId = await resolveTab(s, args);
+    if (asks.has(tabId) && !args.user_done) rec.skip = true;                 // (the agent calls again while the user has not come: one hand-over, not a line for each call that waits)
+    rec.note = args.user_done ? 'the user said they are done' : clean(args.reason, 100);
+    rec.url = (await chrome.tabs.get(tabId).catch(() => null))?.url ?? '';
+    return requestUser(s, tabId, args);
+  }
+  if (name === 'download') return download(s, args, rec);
   const fn = Object.hasOwn(tools, name) && tools[name];       // not a name every object has
   if (!fn) throw new Error(`unknown tool "${name}"`);
-  const no = name === 'navigate' && offLimits(args.url || '');
+  const to = name === 'navigate' && !/^(back|forward)$/.test(args.url);        // (an address to open, not a step in the history)
+  const no = name === 'navigate' && (offLimits(args.url || '') || (to ? webOnly(args.url) : ''));
   if (no) throw new Error(no);
+  if (to) args = { ...args, url: fullUrl(args.url) };                          // (the tab is told the address that was looked at, and checked, here)
   const tabId = await resolveTab(s, args);
+  if (!READ_ONLY.has(name) && !(name === 'computer' && args.action === 'screenshot') && !dialogOf(tabId)) await holds(tabId);       // (a screenshot is a read)
   const tab = await chrome.tabs.get(tabId);
+  rec.url ||= tab.url || '';                           // (the page the call was made on: for navigate, the address it asks for)
   if (offLimits(tab.url || '') && !(name === 'computer' && args.action === 'screenshot')) {
     throw new Error('extensions cannot read this page (a browser page, view-source: or the Web Store). Open another tab with tabs_create, or close this one with tabs_close.');
   }
   const asked = dialogOf(tabId);                       // a confirm or prompt the page is waiting on: nothing else gets through
   if (asked && (!asked.told || !answers(name, args, asked))) return dialogLine(asked);        // (a question the agent has not been shown is shown first)
   await foreign(s, tabId, args, s.linked);
-  await checkSite(s, name === 'navigate' && !/^(back|forward)$/.test(args.url) ? fullUrl(args.url) : tab.url);
-  if (asks.has(tabId) && !READ_ONLY.has(name)) throw new Error('The user is handling this tab (request_user is pending). Call request_user again to wait for them, or with user_done: true if they told you they are finished.');
+  await checkSite(s, to ? args.url : tab.url);
+  if (asks.has(tabId) && !READ_ONLY.has(name)) throw new Error(asks.get(tabId).result
+    ? 'The user has answered your request_user in the browser. Call request_user to get their answer and the page they ended on.'
+    : 'The user is handling this tab (request_user is pending). Call request_user again to wait for them, or with user_done: true if they told you they are finished.');
   const done = asked ? () => {} : await drawing(tabId, tab);       // (a page held by a dialog answers nothing but the dialog's answer, and the switch would wait for it)
+  const over = acts(s, tabId, name);
   let r;
-  try { r = await fn(tabId, args, s); } catch (e) { if (e instanceof DialogOpen) return dialogLine(e.dialog); throw e; } finally { done(); }       // the page opened a dialog meanwhile: that is the result
+  try { r = await fn(tabId, args, s, rec); } catch (e) { if (e instanceof DialogOpen) return dialogLine(e.dialog); throw e; } finally { done(); over(); }       // the page opened a dialog meanwhile: that is the result
+  if (typeof r === 'string' && tellsPage(name, args)) r = await vetted(s, tabId, tab.url, r);
+  await Promise.all(attributing);                      // a download that this call started is told in its result (attribute)
   if (mayOpenTab(name, args)) await new Promise(res => setTimeout(res, 50));   // let tabs.onCreated land for popups
+  r = mention(s, tabId, r);
   const extra = [...(notes.get(tabId) || []), ...(s.tabId !== tabId ? notes.get(s.tabId) || [] : [])];
   notes.delete(tabId);
   const raised = dialogOf(tabId);                       // one this call raised (or the next one, after an answer): its question ends the result
@@ -436,14 +941,39 @@ async function dispatchTool(s, name, args) {
 // so the model doesn't spend a whole turn on read_page. Not while the page is still busy with the action's input.
 const CHANGES_PAGE = new Set(['left_click', 'double_click', 'triple_click', 'key', 'scroll']);
 async function withPage(s, tool, args, r) {
-  const changes = tool === 'navigate' || tool === 'browser_batch' || (tool === 'computer' && CHANGES_PAGE.has(args.action));
   const tab = args.tabId ?? s.tabId;
+  // (type is one of them only when the page drew something while the text was typed: a suggestion list, a count; into a plain box it is one line, and no wait for the page.)
+  const changes = tool === 'navigate' || tool === 'browser_batch' || (tool === 'computer' && (CHANGES_PAGE.has(args.action) || (args.action === 'type' && reacted(tab))));
   if (!changes || typeof r !== 'string' || busy(tab) || dialogOf(tab)) return r;       // a dialog blocks the page: a read would wait for nothing
   // After navigate, everything near the viewport; after any other action, only what is new or changed since the agent last saw the page.
   // Going back or forward is such an action when the page is the same document (a single-page app's own history): a new one is listed whole by itself.
   const whole = tool === 'navigate' && !/^(back|forward)$/.test(args.url);
   // (A dialog that the page opens while it is listed, after a fetch or a timer, ends that listing with its question: see call().)
-  try { return `${r}\n\n${await dispatch(s, 'read_page', { tabId: args.tabId, filter: 'viewport', now: true, full: whole })}`; } catch (e) { return `${r}\n\n(The page could not be listed after that: ${e.message})`; }
+  try {
+    const listing = await dispatch(s, 'read_page', { tabId: args.tabId, filter: 'viewport', now: true, full: whole }, null);
+    return `${r}${unchanged(tool, args, tab, listing)}\n\n${listing}`;
+  } catch (e) {
+    // The action started a navigation (a link, a form): wait for the new page and list it whole, rather than leave the agent guessing (it would take a screenshot).
+    for (let i = 0; i < 20 && /did not respond/.test(e.message); i++) {
+      await new Promise(res => setTimeout(res, 250));
+      try { return `${r}\n\nA new page loaded:\n${await dispatch(s, 'read_page', { tabId: args.tabId, filter: 'viewport', now: true, full: true }, null)}`; } catch (e2) { e = e2; }
+    }
+    return `${r}\n\n(The page could not be listed after that: ${e.message})`;
+  }
+}
+
+// A key press after which nothing is new or changed in the listing, and the page did not scroll, move its focus or change what is in the field that has it (tools.js says
+// so): it did nothing that can be seen. Said as far as it was compared: the listing says what it compared (the controls and messages, the text of a small page), this says
+// the rest, and no more ("nothing changed" is for the page, and a key may change its text, or its answer may be on the way).
+// Models read "Pressed ctrl+r" as a reload; keys go to the page, so browser shortcuts do nothing: said of such a key whatever it did.
+const NOTHING_NEW = /^Page now: no new or changed /m;
+function unchanged(tool, args, tab, listing) {
+  if (tool !== 'computer' || args.action !== 'key') return '';
+  const stayed1 = stayed(tab), still = !!stayed1 && NOTHING_NEW.test(listing);
+  const shortcut = /(^|\s)(ctrl|control|cmd|meta|alt)\+/i.test(String(args.text ?? args.value ?? args.key ?? ''));
+  // (The focus in a frame of another site: its keys go there, and this page cannot tell what they did.)
+  const said = [still && (stayed1.frame ? 'The page did not scroll. The focus is in a frame of another site: keys go there, and this page cannot say what they did (read_page lists the frame\'s controls).' : 'The page did not scroll and its focus did not move.'), shortcut && 'Keys go to the page, not to the browser: reload, find, zoom and new tab do nothing here.'].filter(Boolean);
+  return said.length ? `\n${said.join(' ')}` : '';
 }
 
 const toContent = r => typeof r === 'string'
@@ -480,7 +1010,7 @@ const closable = (s, t, g) => s.opened.has(t.id) && !!s.groupId && t.groupId ===
 // A tab that stays with the user: the extension lets go of it (the debugger, and the glow, cursor and status line the agent left in it) and takes it out of
 // the agent's group, unless the user has made that group their own, which is left whole with the name they gave it.
 async function leave(s, t, g) {
-  ov(t.id, 'hide');
+  ov(t.id, 'hide', [true]);
   await release(t.id);
   const claimed = !!g && (g.title !== s.named || g.color !== s.groupColor);
   if (!claimed && s.groupId && t.groupId === s.groupId) await chrome.tabs.ungroup(t.id).catch(() => {});
@@ -496,17 +1026,20 @@ function disown(s, id) {
 // on (the Close tabs button): a tab where the agent waits for the user is left as it is, and what stays is no longer the agent's.
 async function tidy(s, live = false) {
   winding.set(s, (winding.get(s) ?? 0) + 1);
+  const closed = [], kept = [];                                     // (what was done, for tabs_close to say)
   try {
     for (const id of [...s.tabs]) {
       if (live && asks.has(id)) continue;
       const g = s.groupId ? await chrome.tabGroups.get(s.groupId).catch(() => null) : null;
       const t = await chrome.tabs.get(id).catch(() => null);
       if (!t) continue;
-      if (closable(s, t, g)) { await chrome.tabs.remove(id).catch(() => {}); continue; }
+      if (closable(s, t, g)) { await chrome.tabs.remove(id).then(() => closed.push(id), () => {}); continue; }
       await leave(s, t, g);
+      kept.push(id);
       if (live) disown(s, id);
     }
   } finally { const running = winding.get(s) - 1; if (running) winding.set(s, running); else winding.delete(s); }
+  return { closed, kept };
 }
 
 async function wrapUp(s) {
@@ -515,7 +1048,7 @@ async function wrapUp(s) {
   persist();
   pushStatus();
   for (const tabId of s.tabs) dropAsk(tabId);
-  for (const p of [...prompts.values()]) if (p.s === s && !p.choice) answer(p, 'deny');
+  for (const p of [...prompts.values()]) if (p.s === s) { if (!p.choice) answer(p, 'deny'); prompts.delete(p.id); }
   await tidy(s);
   pushStatus();
 }
@@ -615,7 +1148,7 @@ function connect() {
       const r = await dispatch(s, msg.tool, msg.args);
       port?.postMessage({ id: msg.id, content: toContent(await withPage(s, msg.tool, msg.args || {}, r)) });
     } catch (e) {
-      port?.postMessage({ id: msg.id, error: e.message });
+      port?.postMessage({ id: msg.id, error: e instanceof Unmet ? await withPage(s, msg.tool, msg.args || {}, e.message) : e.message });       // (an expect that failed: the action was done, and the page is listed as after any action)
     }
   });
   port.onDisconnect.addListener(() => {
@@ -639,7 +1172,7 @@ async function sessionInfo(s) {
   const tabs = (await Promise.all([...s.tabs].map(id => chrome.tabs.get(id).catch(() => null)))).filter(Boolean)
     .map(t => ({ id: t.id, windowId: t.windowId, title: t.title, url: t.url, icon: t.favIconUrl, current: t.id === s.tabId, loading: t.status === 'loading' }));
   const state = ask || perm ? 'waiting' : s.stopped ? 'paused' : s.busy ? 'working' : 'idle';
-  const activity = ask ? `Waiting for you: ${ask.why}` : perm ? `Waiting for you to allow ${perm.host}` : s.activity;
+  const activity = ask ? `Waiting for you: ${ask.why}` : perm ? `Waiting for you to allow ${perm.line}` : s.activity;
   return { id: s.id, label: s.label, title: s.title, task: known(s, 'task'), project: known(s, 'project'),
     model: s.id === 'panel' ? s.label : known(s, 'model'), via: s.who.via, color: s.color, panel: s.id === 'panel', state, activity, activityAt: s.activityAt,
     actions: s.actions, error: s.error, since: s.since, paused: s.stopped, tabs, waitTab: ask ? [...asks].find(([, a]) => a === ask)?.[0] ?? null : null, permWindow: perm?.windowId ?? null };
@@ -651,7 +1184,7 @@ async function statusSnapshot() {
 }
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   if (!['bridge', 'session-pause', 'session-close'].includes(msg?.sc) || sender.id !== chrome.runtime.id || !sender.url?.startsWith(`chrome-extension://${chrome.runtime.id}/`)) return;
-  if (msg.sc === 'session-pause') { const s = sessions.get(msg.id); if (s) { s.stopped = !!msg.pause; pushStatus(); } reply(true); return; }
+  if (msg.sc === 'session-pause') { const s = sessions.get(msg.id); if (s) setPaused(s, msg.pause); reply(true); return; }
   if (msg.sc === 'session-close') {
     const s = sessions.get(msg.id);
     if (!s || s.id === 'panel') { reply(false); return; }                  // the built-in agent works on the user's own tabs
@@ -713,6 +1246,10 @@ chrome.alarms.onAlarm.addListener(a => { if (a.name === 'bridge-heartbeat') { co
 chrome.runtime.onConnect.addListener(p => {
   if (p.name !== 'panel') return;
   p.onMessage.addListener(async msg => {
+    if (msg.ended) {                    // its run is over (answered, failed or stopped): the overlay goes at once, as a session's does when it ends (a pause stays: it is the user's)
+      if (sessions.get('panel')?.tabs.has(msg.tabId)) ov(msg.tabId, 'hide');
+      return;
+    }
     const s = session('panel', msg.label || 'Agent');
     s.label = msg.label || s.label;
     try {

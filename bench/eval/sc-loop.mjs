@@ -1,4 +1,4 @@
-// The same plain tool loop as fastbrowse's runners/playwright-mcp.ts (same prompt, same truncation),
+// The same plain tool loop as the eval harness's Playwright MCP runner (same prompt, same truncation),
 // over Superficial Control's MCP server instead of @playwright/mcp.
 import path from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
@@ -9,7 +9,7 @@ const { EVAL_URL: url, EVAL_INSTRUCTION: instruction, EVAL_BASE_URL: base, EVAL_
 const maxSteps = Number(EVAL_MAX_STEPS);
 const T0 = Date.now();
 const { ctx } = await startBrowser();
-const mcp = new Client({ name: 'fastbrowse-eval', version: '0.1.0' });
+const mcp = new Client({ name: 'sc-eval', version: '0.1.0' });
 await mcp.connect(new StdioClientTransport({ command: process.execPath, args: [path.join(ROOT, 'bridge/mcp.js')], env: { ...process.env, SC_BROWSER: 'main' } }));
 const tools = (await mcp.listTools()).tools.map(t => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.inputSchema } }));
 const text = r => (r.content ?? []).filter(c => c.type === 'text').map(c => c.text).join('\n');

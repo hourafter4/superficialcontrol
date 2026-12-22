@@ -1,10 +1,12 @@
-import { REPO, SETUP, HARNESSES, copyOnClick, setCommand, watchBridge } from './onboard.js';
+import { REPO, QUICK_SETUP, NPX_SETUP, SOURCE_SETUP, HARNESSES, copyOnClick, setCommand, watchBridge } from './onboard.js';
 
-setCommand(document.getElementById('cmd'), SETUP);
+for (const [id, cmd] of [['quickCmd', QUICK_SETUP], ['npxCmd', NPX_SETUP], ['sourceCmd', SOURCE_SETUP]]) setCommand(document.getElementById(id), cmd);
 document.getElementById('harnesses').textContent = HARNESSES;
 document.getElementById('repo').href = REPO;
 document.getElementById('privacy').href = `${REPO}/blob/main/PRIVACY.md`;
-copyOnClick(document.getElementById('copy'), SETUP);
+copyOnClick(document.getElementById('copyQuick'), QUICK_SETUP);
+copyOnClick(document.getElementById('copyNpx'), NPX_SETUP);
+copyOnClick(document.getElementById('copySource'), SOURCE_SETUP);
 // Connected, with nobody in it yet: the user's own Chrome is not where agents work by default, the agent browser is.
 const connected = (s, idle) => s.agents.length ? `Connected. In use by ${s.agents.join(', ')}.` : idle;
 const MAIN_IDLE = 'Connected. Agents use the agent browser; set SC_BROWSER=main to send them here.';

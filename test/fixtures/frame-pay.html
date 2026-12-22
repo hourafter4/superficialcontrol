@@ -1,0 +1,9 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Checkout</title>
+<style>body{font:16px system-ui;margin:20px}iframe{width:700px;height:420px;border:1px solid #888}</style></head>
+<body><h1>Checkout</h1><p>Your order: one desk.</p>
+<!-- A payment form in a frame of another site (localhost, not 127.0.0.1), big enough to be read for the page. -->
+<iframe id="payframe" title="Secure frame"></iframe>
+<script>
+payframe.src = `http://localhost:${location.port}/gate-pay.html`;
+addEventListener('message', e => { document.title = e.data; });
+</script></body></html>

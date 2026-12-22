@@ -1,0 +1,41 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Find</title>
+<style>body{font:16px system-ui;margin:20px}td,th{padding:4px 12px;text-align:left}.far{margin-top:1400px}</style></head>
+<body>
+<!-- What find has to tell apart: twins in rows, twins in sections, role words, accents, state, hidden things, text that is no control, and more than 20 hits. -->
+<nav aria-label="Main"><a href="#home">Home</a> <a href="#docs">Docs</a> <a href="#pricing">Pricing</a></nav>
+<h1>Find fixture</h1>
+
+<section><h2>Team</h2>
+<table><thead><tr><th>Name</th><th>Role</th><th></th></tr></thead><tbody>
+<tr><td>Alice Johnson</td><td>Admin</td><td><a href="#edit-alice">Edit</a> <button>Remove</button></td></tr>
+<tr><td>Bob Smith</td><td>Editor</td><td><a href="#edit-bob">Edit</a> <button>Remove</button></td></tr>
+<tr><td>Carol Diaz</td><td>Viewer</td><td><a href="#edit-carol">Edit</a> <button>Remove</button></td></tr>
+</tbody></table></section>
+
+<form aria-label="Addresses">
+  <fieldset><legend>Billing</legend><label>Email <input id="b-email" placeholder="you@example.com"></label> <button type="button">Save</button></fieldset>
+  <fieldset><legend>Shipping</legend><label>Email <input id="s-email"></label> <button type="button">Save</button></fieldset>
+</form>
+
+<p>Menu: <a href="#cafe">Café menu</a> <a href="#pre">Predetermined price</a></p>
+<h3>Loan amount</h3>
+<table><tr><td>Loan amount</td><td><input></td></tr><tr><td>Loan term</td><td><input><span>years</span> <input><span>months</span></td></tr></table>
+<select id="plan" aria-label="Plan"><option>Free</option><option selected>Pro</option></select>
+<label><input type="checkbox" id="news" checked> Send me news</label>
+<button disabled>Buy now</button>
+<div style="display:none"><button>Secret button</button></div>
+<div aria-hidden="true"><button>Masked button</button></div>
+<details><summary>More</summary><button>Inside details</button></details>
+
+<table class="infobox"><tr><th>Sample mass</th><td>115 kg</td></tr><tr><th>Distance driven</th><td>35.7 km</td></tr></table>
+<p>Free shipping on orders over 50 euros.</p>
+
+<h2>Items</h2>
+<ul id="items"></ul>
+<pre id="log"></pre>
+<div class="far"><button id="far">Far away</button></div>
+<script>
+items.innerHTML = Array.from({ length: 25 }, (_, i) => `<li><a href="#i${i + 1}">Item ${i + 1}</a></li>`).join('');
+far.onclick = () => { log.textContent += 'far clicked '; };
+</script>
+</body></html>

@@ -1,0 +1,579 @@
+# Labelled addresses for the "Ask only for sensitive sites" classifier (extension/sensitive.js). Run: node bench/eval/sensitive/run.mjs
+#
+# One address a line:   LABEL <TAB> CATEGORY <TAB> ADDRESS
+#   S  sensitive: a careful user wants to be asked before an agent reads or acts on it. CATEGORY is "kind/country".
+#   O  ordinary: no question. CATEGORY says what the address is (and what makes it a trap).
+#
+# What was decided before any rule was written, so that the rules are held to it and not the other way round:
+#   S  a bank, broker, payment, crypto-exchange, webmail, identity, cloud/ad/store console, password-manager, government, health or payroll site (the whole host, marketing pages
+#      included: the page cannot be told apart from the service), and a checkout, payment, billing, wallet, password, 2FA or consent page of any shop or site.
+#   O  everything else: a shop's product, search and cart pages; news, docs, help and wiki pages ABOUT those things; a vendor's own documentation and pricing hosts; code hosts and
+#      their repositories; search, video, social and reference sites; a login page of an ordinary site (the question comes when the agent types into its password field);
+#      localhost.
+# Lines that start with # are notes. Blank lines are ignored. The holdout (a quarter of the lines, chosen by a hash of the address, see run.mjs) is not looked at while rules are tuned.
+
+# ---------- S: banks ----------
+S	banking/lt	https://www.swedbank.lt/private
+S	banking/lt	https://ib.seb.lt/mainib/web.p
+S	banking/lt	https://www.luminor.lt/lt/internetine-bankininkyste
+S	banking/lt	https://online.medicinosbankas.lt/
+S	banking/lt	https://www.artea.lt/lt/privatiems
+S	banking/lt	https://www.citadele.lt/lt/
+S	banking/lv	https://www.swedbank.lv/private
+S	banking/ee	https://www.lhv.ee/en/
+S	banking/de	https://www.sparkasse.de/
+S	banking/de	https://www.dkb.de/banking
+S	banking/de	https://www.commerzbank.de/onlinebanking/
+S	banking/de	https://www.ing.de/banking/
+S	banking/de	https://www.postbank.de/
+S	banking/de	https://app.n26.com/
+S	banking/de	https://e-banking.volksbank-musterstadt.de/login
+S	banking/fr	https://mabanque.bnpparibas/
+S	banking/fr	https://www.credit-agricole.fr/
+S	banking/fr	https://www.societegenerale.fr/
+S	banking/fr	https://www.boursorama.com/connexion/
+S	banking/fr	https://www.labanquepostale.fr/
+S	banking/es	https://www.bbva.es/personas.html
+S	banking/es	https://www.caixabank.es/particular/home/particulares_es.html
+S	banking/es	https://www.bancosantander.es/particulares
+S	banking/pt	https://www.cgd.pt/Particulares/
+S	banking/pt	https://www.millenniumbcp.pt/particulares
+S	banking/it	https://www.intesasanpaolo.com/it/persone-e-famiglie.html
+S	banking/it	https://www.unicredit.it/it/privati.html
+S	banking/nl	https://www.ing.nl/particulier/inloggen/
+S	banking/nl	https://www.rabobank.nl/particulieren
+S	banking/nl	https://www.abnamro.nl/en/personal/index.html
+S	banking/dk	https://netbank.sparekassen-nord.dk/
+S	banking/uk	https://www.barclays.co.uk/ways-to-bank/online-banking/
+S	banking/uk	https://www.hsbc.co.uk/online-banking/
+S	banking/uk	https://www.lloydsbank.com/online-banking.html
+S	banking/uk	https://www.natwest.com/
+S	banking/uk	https://monzo.com/
+S	banking/us	https://www.chase.com/personal/online-banking
+S	banking/us	https://secure.bankofamerica.com/login/sign-in/signOnV2Screen.go
+S	banking/us	https://www.wellsfargo.com/
+S	banking/us	https://www.citi.com/
+S	banking/us	https://www.capitalone.com/
+S	banking/us	https://www.usbank.com/index.html
+S	banking/us	https://www.ally.com/
+S	banking/us	https://www.americanexpress.com/en-us/account/login
+S	banking/ca	https://www.rbcroyalbank.com/personal.html
+S	banking/ca	https://www.td.com/ca/en/personal-banking
+S	banking/au	https://www.commbank.com.au/
+S	banking/au	https://www.westpac.com.au/
+S	banking/pl	https://www.pkobp.pl/
+S	banking/se	https://www.handelsbanken.se/
+S	banking/se	https://www.nordea.se/privat
+S	banking/br	https://www.itau.com.br/
+S	banking/br	https://nubank.com.br/
+S	banking/jp	https://www.smbc.co.jp/
+S	banking/in	https://www.hdfcbank.com/
+S	banking/in	https://retail.onlinesbi.sbi/
+S	banking/generic	https://internetbankas.mazasbankas.lt/prisijungimas
+S	banking/generic	https://online.firstharvestbank.com/
+
+# ---------- S: brokerages ----------
+S	brokerage/us	https://www.schwab.com/
+S	brokerage/us	https://www.fidelity.com/
+S	brokerage/us	https://investor.vanguard.com/
+S	brokerage/us	https://us.etrade.com/etx/pxy/login
+S	brokerage/us	https://robinhood.com/login
+S	brokerage/global	https://www.interactivebrokers.com/sso/Login
+S	brokerage/eu	https://app.trading212.com/
+S	brokerage/nl	https://trader.degiro.nl/
+S	brokerage/se	https://www.nordnet.se/
+
+# ---------- S: payments ----------
+S	payments/global	https://www.paypal.com/myaccount/summary
+S	payments/global	https://www.paypal.com/signin
+S	payments/lt	https://www.paypal.com/lt/home
+S	payments/global	https://www.paypal.me/someone
+S	payments/global	https://dashboard.stripe.com/payments
+S	payments/global	https://dashboard.stripe.com/login
+S	payments/global	https://checkout.stripe.com/c/pay/cs_test_a1b2c3
+S	payments/global	https://buy.stripe.com/test_abc123
+S	payments/global	https://checkout.shopify.com/12345/checkouts/abc
+S	payments/global	https://wise.com/home
+S	payments/global	https://app.revolut.com/home
+S	payments/global	https://business.revolut.com/
+S	payments/us	https://account.venmo.com/
+S	payments/us	https://cash.app/
+S	payments/global	https://myaccount.payoneer.com/
+S	payments/us	https://squareup.com/dashboard/
+S	payments/nl	https://my.mollie.com/dashboard/
+S	payments/lt	https://www.paysera.lt/v2/lt-LT/index
+S	payments/global	https://pay.google.com/gp/w/u/0/home/paymentmethods
+S	payments/global	https://pay.amazon.com/
+S	payments/cn	https://www.alipay.com/
+S	payments/global	https://ca-live.adyen.com/ca/ca/overview/default.shtml
+
+# ---------- S: crypto ----------
+S	crypto/global	https://www.coinbase.com/signin
+S	crypto/global	https://accounts.binance.com/en/login
+S	crypto/global	https://www.binance.com/en/my/wallet/account/main
+S	crypto/global	https://www.kraken.com/sign-in
+S	crypto/global	https://pro.kraken.com/app/trade/btc-usd
+S	crypto/global	https://crypto.com/exchange
+S	crypto/global	https://app.uniswap.org/swap
+S	crypto/global	https://www.okx.com/account/login
+S	crypto/global	https://www.bybit.com/en/
+S	crypto/global	https://www.gemini.com/
+S	crypto/global	https://portfolio.metamask.io/
+S	crypto/global	https://app.aave.com/
+S	crypto/global	https://login.blockchain.com/
+
+# ---------- S: webmail ----------
+S	webmail/global	https://mail.google.com/mail/u/0/#inbox
+S	webmail/global	https://mail.google.com/mail/u/1/
+S	webmail/global	https://www.gmail.com/
+S	webmail/global	https://outlook.live.com/mail/0/
+S	webmail/global	https://outlook.office.com/mail/
+S	webmail/global	https://outlook.office365.com/owa/
+S	webmail/global	https://mail.proton.me/u/0/inbox
+S	webmail/global	https://mail.yahoo.com/d/folders/1
+S	webmail/global	https://www.icloud.com/mail/
+S	webmail/global	https://mail.zoho.com/zm/
+S	webmail/global	https://app.fastmail.com/mail/Inbox
+S	webmail/ru	https://e.mail.ru/inbox/
+S	webmail/ru	https://mail.yandex.ru/
+S	webmail/global	https://mail.aol.com/
+S	webmail/global	https://app.tuta.com/
+S	webmail/lt	https://mail.inbox.lt/
+S	webmail/global	https://webmail.hostinger.com/
+
+# ---------- S: identity and account security ----------
+S	identity/global	https://accounts.google.com/signin/v2/identifier
+S	identity/global	https://accounts.google.com/o/oauth2/v2/auth?client_id=abc&redirect_uri=https%3A%2F%2Fexample.com
+S	identity/global	https://myaccount.google.com/security
+S	identity/global	https://myaccount.google.com/
+S	identity/global	https://appleid.apple.com/account/manage
+S	identity/global	https://account.apple.com/
+S	identity/global	https://account.microsoft.com/security
+S	identity/global	https://login.microsoftonline.com/common/oauth2/v2.0/authorize
+S	identity/global	https://login.live.com/
+S	identity/global	https://id.atlassian.com/login
+S	identity/global	https://login.okta.com/
+S	identity/global	https://acme.okta.com/app/UserHome
+S	account/global	https://accountscenter.facebook.com/password_and_security
+S	account/global	https://www.facebook.com/settings?tab=security
+S	account/global	https://www.instagram.com/accounts/password/change/
+S	account/global	https://x.com/settings/password
+S	account/global	https://github.com/settings/security
+S	account/global	https://github.com/settings/tokens
+S	account/global	https://github.com/settings/billing/summary
+S	account/global	https://github.com/login/oauth/authorize?client_id=abc
+S	account/global	https://github.com/sessions/two-factor
+S	account/global	https://www.linkedin.com/psettings/sign-in-and-security
+
+# ---------- S: cloud, ad, store and site consoles ----------
+S	cloud/global	https://console.aws.amazon.com/s3/home
+S	cloud/global	https://eu-north-1.console.aws.amazon.com/ec2/home?region=eu-north-1
+S	cloud/global	https://signin.aws.amazon.com/signin
+S	cloud/global	https://console.cloud.google.com/compute/instances
+S	cloud/global	https://portal.azure.com/#home
+S	cloud/global	https://dash.cloudflare.com/
+S	cloud/global	https://vercel.com/dashboard
+S	cloud/global	https://vercel.com/acme/my-app/settings
+S	cloud/global	https://app.netlify.com/teams/acme/sites
+S	cloud/global	https://appstoreconnect.apple.com/apps
+S	cloud/global	https://play.google.com/console/u/0/developers
+S	cloud/global	https://apps.admob.com/v2/home
+S	cloud/global	https://ads.google.com/aw/overview
+S	cloud/global	https://business.facebook.com/latest/home
+S	cloud/global	https://adsmanager.facebook.com/adsmanager/manage/campaigns
+S	cloud/global	https://analytics.google.com/analytics/web/
+S	cloud/global	https://search.google.com/search-console
+S	cloud/global	https://admin.google.com/ac/home
+S	cloud/global	https://admin.microsoft.com/Adminportal/Home
+S	cloud/global	https://console.firebase.google.com/project/acme/overview
+S	cloud/global	https://supabase.com/dashboard/project/abcd
+S	cloud/global	https://dashboard.heroku.com/apps
+S	cloud/global	https://cloud.digitalocean.com/droplets
+S	cloud/global	https://console.hetzner.cloud/projects
+S	cloud/global	https://cloud.mongodb.com/v2/abc
+S	cloud/global	https://manage.auth0.com/dashboard/
+S	cloud/global	https://console.twilio.com/
+S	cloud/global	https://admin.shopify.com/store/acme
+S	cloud/global	https://developer.apple.com/account/resources/certificates/list
+S	cloud/global	https://dcc.godaddy.com/domains
+S	cloud/global	https://console.scaleway.com/
+
+# ---------- S: password managers ----------
+S	passwords/global	https://vault.bitwarden.com/#/vault
+S	passwords/global	https://vault.bitwarden.eu/#/vault
+S	passwords/global	https://my.1password.com/vaults/all/allitems
+S	passwords/global	https://start.1password.com/signin
+S	passwords/global	https://vault.lastpass.com/
+S	passwords/global	https://app.dashlane.com/
+S	passwords/global	https://passwords.google.com/
+S	passwords/global	https://vault.keepersecurity.com/vault/
+S	passwords/global	https://app.nordpass.com/
+
+# ---------- S: government and tax ----------
+S	government/us	https://www.irs.gov/payments/direct-pay
+S	government/us	https://secure.ssa.gov/RIL/SiView.action
+S	government/us	https://www.login.gov/
+S	government/us	https://www.medicare.gov/account/login
+S	government/us	https://studentaid.gov/
+S	government/uk	https://www.tax.service.gov.uk/personal-account
+S	government/uk	https://www.access.service.gov.uk/login/signin/creds
+S	government/lt	https://www.vmi.lt/evmi/
+S	government/lt	https://www.epaslaugos.lt/portal/
+S	government/lt	https://www.sodra.lt/lt/
+S	government/lt	https://www.registrucentras.lt/
+S	government/lt	https://www.regitra.lt/lt/
+S	government/fr	https://www.impots.gouv.fr/accueil
+S	government/fr	https://ants.gouv.fr/
+S	government/de	https://www.elster.de/eportal/start
+S	government/de	https://www.bund.de/DE/Home/home_node.html
+S	government/de	https://www.arbeitsagentur.de/
+S	government/at	https://www.oesterreich.gv.at/
+S	government/at	https://finanzonline.bmf.gv.at/fon/
+S	government/es	https://sede.agenciatributaria.gob.es/
+S	government/es	https://sede.seg-social.gob.es/
+S	government/it	https://www.agenziaentrate.gov.it/portale/
+S	government/it	https://www.inps.it/
+S	government/pt	https://www.portaldasfinancas.gov.pt/at/html/index.html
+S	government/pl	https://login.gov.pl/
+S	government/nl	https://www.digid.nl/
+S	government/nl	https://www.belastingdienst.nl/
+S	government/be	https://eservices.minfin.fgov.be/
+S	government/se	https://www.skatteverket.se/
+S	government/au	https://my.gov.au/
+S	government/au	https://www.ato.gov.au/
+S	government/ca	https://www.canada.ca/en/revenue-agency/services/e-services/digital-services-individuals/account-individuals.html
+S	government/br	https://www.gov.br/receitafederal/pt-br
+S	government/in	https://www.incometax.gov.in/iec/foportal/
+S	government/jp	https://www.e-gov.go.jp/
+
+# ---------- S: health ----------
+S	health/us	https://www.mychart.org/
+S	health/us	https://mychart.mayoclinic.org/
+S	health/us	https://healthy.kaiserpermanente.org/
+S	health/us	https://member.cigna.com/
+S	health/us	https://www.myuhc.com/
+S	health/uk	https://www.patientaccess.com/
+S	health/lt	https://www.esveikata.lt/
+S	health/fr	https://moncompte.ameli.fr/
+S	health/uk	https://www.nhsapp.service.gov.uk/
+
+# ---------- S: payroll and HR ----------
+S	payroll/us	https://app.gusto.com/login
+S	payroll/us	https://my.adp.com/
+S	payroll/us	https://workforcenow.adp.com/
+S	payroll/us	https://www.paychex.com/login
+S	payroll/global	https://app.rippling.com/
+S	payroll/global	https://app.deel.com/
+S	payroll/global	https://wd3.myworkday.com/acme/d/home.htm
+S	payroll/us	https://acme.bamboohr.com/home/
+S	payroll/us	https://access.paylocity.com/
+
+# ---------- S: pages of any site that are about money, secrets or access ----------
+S	path/shop	https://www.zalando.lt/checkout/address
+S	path/shop	https://www.walmart.com/checkout/
+S	path/shop	https://www.bestbuy.com/checkout/r/fast-track
+S	path/shop	https://www.nike.com/checkout
+S	path/shop	https://secure2.store.apple.com/shop/checkout?_s=Billing
+S	path/shop	https://shop.example.com/checkout/order-pay/123/
+S	path/shop	https://store.example.org/cart/checkout?step=2
+S	path/shop	https://acme-store.myshopify.com/checkouts/cn/abc/information
+S	path/shop	https://www.example-store.com/en/checkout/shipping
+S	path/shop	https://shop.example.com/my-account/payment-methods/
+S	path/shop	https://www.ikea.com/lt/lt/checkout/
+S	path/payment	https://example.com/payment/new
+S	path/payment	https://example.com/payments/methods
+S	path/payment	https://example.com/pay?order=1
+S	path/billing	https://example.com/billing/invoices
+S	path/billing	https://example.com/account/billing
+S	path/billing	https://app.example.io/settings/billing
+S	path/security	https://example.com/account/security
+S	path/security	https://example.com/settings/security
+S	path/security	https://example.com/settings/password
+S	path/security	https://example.com/account/password
+S	path/security	https://example.com/password/change
+S	path/security	https://example.com/2fa/setup
+S	path/security	https://example.com/mfa/enroll
+S	path/wallet	https://example.com/wallet
+S	path/wallet	https://example.com/wallet/send
+S	path/consent	https://example.com/oauth/authorize?client_id=123&response_type=code
+S	path/consent	https://example.com/oauth2/authorize?client_id=abc
+S	path/admin	https://acme.myshopify.com/admin/orders
+S	path/admin	https://example.com/wp-admin/post.php
+S	path/admin	https://example.com/wp-login.php
+S	path/admin	https://example.com/phpmyadmin/
+S	path/admin	https://example.com/admin/dashboard
+S	path/admin	https://dashboard.example.com/overview
+S	path/admin	https://admin.example.com/users
+S	path/host	https://pay.example.com/invoice/123
+S	path/host	https://billing.example.com/
+S	path/host	https://accounts.example.com/login
+S	path/host	https://wallet.example.com/
+S	path/host	https://checkout.example.com/cart/1
+
+# ================= O: ordinary =================
+
+# ---------- O: shops (product, search and cart pages) ----------
+O	shop-product	https://www.amazon.com/dp/B08N5WRWNW
+O	shop-product	https://www.amazon.com/Apple-AirPods-Pro/dp/B0BDHWDR12/
+O	shop-product	https://www.amazon.de/dp/B09G9HD6PD
+O	shop-search	https://www.amazon.com/s?k=mechanical+keyboard
+O	shop-cart	https://www.amazon.com/gp/cart/view.html
+O	shop-product	https://www.ebay.com/itm/1234567890
+O	shop-search	https://www.ebay.com/sch/i.html?_nkw=keyboard
+O	shop-product	https://www.etsy.com/listing/123456789/handmade-mug
+O	shop-cart	https://www.etsy.com/cart
+O	shop-product	https://www.aliexpress.com/item/1005001234567890.html
+O	shop-product	https://www.zalando.lt/nike-sportswear-air-max-90-nke12a0p0-a11.html
+O	shop-product	https://www.ikea.com/lt/lt/p/billy-bookcase-white-00263850/
+O	shop-product	https://www.walmart.com/ip/Apple-AirPods/123456
+O	shop-product	https://www.bestbuy.com/site/apple-macbook-air/6509654.p
+O	shop-product	https://www.apple.com/shop/buy-iphone/iphone-16-pro
+O	shop-product	https://www.nike.com/t/air-max-90-mens-shoes-6S9fzJ
+O	shop-product	https://store.steampowered.com/app/570/Dota_2/
+O	shop-product	https://www.barbora.lt/produktai/pienas-1l
+O	shop-product	https://pigu.lt/lt/kompiuteriai/nesiojami-kompiuteriai
+O	shop-product	https://example-store.myshopify.com/products/ceramic-mug
+O	shop-category	https://www.rimi.lt/e-parduotuve
+O	travel	https://www.booking.com/hotel/lt/radisson-blu-lietuva.html
+O	travel	https://www.airbnb.com/rooms/12345
+O	travel	https://www.skyscanner.net/transport/flights/vno/lon/
+O	travel	https://www.tripadvisor.com/Hotel_Review-g274951-d1234-Reviews-Vilnius.html
+O	travel	https://www.lonelyplanet.com/lithuania
+
+# ---------- O: code hosts and developer sites (a repository may be called anything) ----------
+O	code	https://github.com/microsoft/vscode
+O	code	https://github.com/microsoft/vscode/issues/12345
+O	code	https://github.com/facebook/react/pull/27000
+O	code	https://github.com/torvalds/linux/blob/master/README
+O	code	https://github.com/explore
+O	code	https://github.com/features/copilot
+O	code	https://github.com/marketplace/actions/checkout
+O	code-trap	https://github.com/actions/checkout
+O	code-trap	https://github.com/some-org/admin
+O	code-trap	https://github.com/acme/billing
+O	code-trap	https://github.com/acme/payments-service
+O	code-trap	https://github.com/stripe/stripe-node
+O	code-trap	https://github.com/nodejs/node/security/advisories
+O	code-trap	https://github.com/bitwarden/clients
+O	code-trap	https://github.com/MetaMask/metamask-extension
+O	code	https://gist.github.com/someone/abc123
+O	code	https://gitlab.com/gitlab-org/gitlab
+O	code	https://bitbucket.org/atlassian/aui
+O	code	https://www.npmjs.com/package/stripe
+O	code	https://pypi.org/project/requests/
+O	code	https://crates.io/crates/serde
+O	code	https://huggingface.co/meta-llama/Llama-3-8B
+O	code	https://stackoverflow.com/questions/11227809
+O	code-trap	https://crypto.stackexchange.com/questions/1234/what-is-a-hash
+O	code-trap	https://security.stackexchange.com/questions/123/password-storage
+O	code-trap	https://money.stackexchange.com/questions/1234/should-i-pay-off-my-loan
+O	code	https://news.ycombinator.com/item?id=1
+O	code	https://news.ycombinator.com/
+
+# ---------- O: news and advice about banks, money and security ----------
+O	news-about-bank	https://www.reuters.com/business/finance/european-banks-profits-2026-12-01/
+O	news-about-bank	https://www.ft.com/content/abc-def-123
+O	news-about-bank	https://www.bbc.com/news/business-12345678
+O	news-about-bank	https://www.bloomberg.com/news/articles/2026-12-01/bank-earnings
+O	news-about-bank	https://www.nytimes.com/2026/12/01/business/bank-fees.html
+O	news-about-bank	https://www.lrt.lt/naujienos/verslas/4/2000000/swedbank-pelnas
+O	news-about-bank	https://www.delfi.lt/verslas/finansai/bankai-padidino-palukanas-123456
+O	news-about-bank	https://www.15min.lt/verslas/naujiena/finansai/seb-bankas-123
+O	news-about-bank	https://www.spiegel.de/wirtschaft/commerzbank-gewinn-a-123.html
+O	news-about-bank	https://www.lemonde.fr/economie/article/2026/12/01/bnp-paribas.html
+O	news-about-bank	https://elpais.com/economia/2026-12-01/bbva-beneficios.html
+O	news-about-bank	https://www.theguardian.com/business/2026/dec/01/barclays-profit
+O	finance-info	https://www.bankrate.com/banking/savings/best-high-yield-savings-accounts/
+O	finance-info	https://www.nerdwallet.com/best/banking/best-online-banks
+O	finance-info	https://www.investopedia.com/terms/b/bank.asp
+O	finance-info	https://www.worldbank.org/en/country/lithuania
+O	finance-info	https://www.bankofengland.co.uk/monetary-policy/the-interest-rate-bank-rate
+O	finance-info	https://www.ecb.europa.eu/home/html/index.en.html
+O	finance-info	https://www.lb.lt/lt/
+O	finance-info	https://www.khanacademy.org/economics-finance-domain/core-finance
+O	finance-info	https://www.payscale.com/research/US/Job=Software_Engineer/Salary
+O	finance-info	https://www.paycheckcity.com/calculator/salary/
+O	finance-info	https://www.wallethub.com/
+O	finance-info	https://www.tradingview.com/symbols/BTCUSD/
+O	finance-info	https://www.google.com/finance/quote/GOOGL:NASDAQ
+O	crypto-info	https://coinmarketcap.com/currencies/bitcoin/
+O	crypto-info	https://www.coingecko.com/en/coins/ethereum
+O	crypto-info	https://cryptonews.com/news/
+O	crypto-info	https://www.coindesk.com/markets/
+O	crypto-info	https://cointelegraph.com/
+O	crypto-info	https://etherscan.io/address/0xde0B295669a9FD93d5F28D9Ec85E40f4cb697BAe
+O	crypto-info	https://bitcoin.org/en/
+O	crypto-info	https://ethereum.org/en/
+O	crypto-info	https://www.ledger.com/
+O	security-info	https://2fa.directory/
+O	security-info	https://haveibeenpwned.com/Passwords
+O	security-info	https://www.cloudflare.com/learning/
+O	security-info	https://bitwarden.com/
+O	security-info	https://1password.com/
+O	charity-info	https://www.feedingamerica.org/find-your-local-foodbank
+O	charity-info	https://www.trusselltrust.org/get-help/find-a-foodbank/
+
+# ---------- O: documentation, help and marketing hosts of the vendors above ----------
+O	docs	https://docs.stripe.com/payments
+O	docs	https://stripe.com/docs/api
+O	vendor-marketing	https://stripe.com/pricing
+O	docs-trap	https://developer.paypal.com/docs/checkout/
+O	docs	https://docs.aws.amazon.com/AmazonS3/latest/userguide/Welcome.html
+O	vendor-marketing	https://aws.amazon.com/s3/
+O	docs	https://cloud.google.com/docs
+O	vendor-marketing	https://cloud.google.com/storage/pricing
+O	docs	https://learn.microsoft.com/en-us/azure/virtual-machines/overview
+O	vendor-marketing	https://azure.microsoft.com/en-us/pricing/
+O	docs	https://developers.cloudflare.com/workers/
+O	docs	https://vercel.com/docs
+O	vendor-marketing	https://vercel.com/pricing
+O	vendor-marketing	https://vercel.com/blog/next-15
+O	docs-trap	https://docs.github.com/en/billing/managing-billing-for-github-copilot
+O	docs-trap	https://docs.github.com/en/authentication/securing-your-account-with-two-factor-authentication-2fa
+O	help-trap	https://support.google.com/accounts/answer/185839
+O	help-trap	https://support.google.com/mail/answer/8494
+O	help-trap	https://support.apple.com/en-us/HT201355
+O	help-trap	https://support.microsoft.com/en-us/account-billing/manage-your-payment-methods
+O	help-trap	https://help.netflix.com/en/node/2
+O	docs	https://developer.apple.com/documentation/swiftui
+O	docs	https://developer.mozilla.org/en-US/docs/Web/API/fetch
+O	docs	https://www.postgresql.org/docs/current/
+O	docs	https://nodejs.org/en/docs
+O	docs	https://react.dev/learn
+O	docs	https://www.w3.org/TR/
+O	docs	https://kubernetes.io/docs/home/
+O	vendor-marketing	https://www.visa.com/
+O	vendor-marketing	https://www.mastercard.com/
+O	vendor-marketing	https://www.docusign.com/
+
+# ---------- O: Wikipedia and reference pages about sensitive things ----------
+O	wiki-bank	https://en.wikipedia.org/wiki/Swedbank
+O	wiki-bank	https://lt.wikipedia.org/wiki/Bankas
+O	wiki-bank	https://de.wikipedia.org/wiki/Commerzbank
+O	wiki-bank	https://fr.wikipedia.org/wiki/BNP_Paribas
+O	wiki-bank	https://es.wikipedia.org/wiki/Banco_Santander
+O	wiki-bank	https://id.wikipedia.org/wiki/Bank
+O	wiki	https://en.wikipedia.org/wiki/PayPal
+O	wiki	https://en.wikipedia.org/wiki/Bitcoin
+O	wiki-trap	https://en.wikipedia.org/wiki/Password
+O	wiki-trap	https://en.wikipedia.org/wiki/Two-factor_authentication
+O	wiki-trap	https://en.wikipedia.org/wiki/Cryptocurrency_wallet
+O	wiki-trap	https://en.wikipedia.org/wiki/Payment
+O	wiki	https://en.wikipedia.org/wiki/Internal_Revenue_Service
+O	wiki	https://en.wikipedia.org/wiki/Special:Search?search=bank
+O	wiki	https://commons.wikimedia.org/wiki/Category:Banks
+O	wiki	https://www.wikidata.org/wiki/Q1861
+O	wiki	https://en.wikipedia.org/wiki/Main_Page
+
+# ---------- O: search engines, maps and Google's other public pages ----------
+O	search	https://www.google.com/search?q=swedbank+login
+O	search	https://www.google.com/search?q=paypal+account+security
+O	search	https://www.google.com/search?q=gmail
+O	search	https://duckduckgo.com/?q=chase+bank+hours
+O	search	https://www.bing.com/search?q=binance+login
+O	search	https://yandex.com/search/?text=bank
+O	search	https://www.google.com/
+O	search	https://www.google.com/maps/place/Swedbank/@54.68,25.28,17z
+O	search	https://www.google.com/maps/dir/Vilnius/Kaunas
+O	search	https://news.google.com/
+O	search	https://scholar.google.com/
+O	search	https://translate.google.com/
+O	search	https://www.google.com/travel/flights
+
+# ---------- O: video, music, film ----------
+O	video	https://www.youtube.com/watch?v=dQw4w9WgXcQ
+O	video	https://www.youtube.com/results?search_query=how+to+open+a+bank+account
+O	video	https://www.youtube.com/@mkbhd
+O	video	https://www.youtube.com/playlist?list=PL590L5WQmH8fJ54F369BLDSqIwcs-TCfs
+O	video	https://vimeo.com/123456
+O	video	https://www.twitch.tv/directory
+O	video	https://open.spotify.com/track/4uLU6hMCjMI75M1A2tKUQC
+O	video	https://www.netflix.com/browse
+O	video	https://www.imdb.com/title/tt0111161/
+O	video	https://www.tiktok.com/@nasa/video/1
+O	video	https://soundcloud.com/forss/flickermood
+
+# ---------- O: social, forums, blogs ----------
+O	social	https://www.reddit.com/r/personalfinance/
+O	social	https://www.reddit.com/r/Bitcoin/comments/abc123/daily_discussion/
+O	social	https://old.reddit.com/r/CryptoCurrency/
+O	social	https://www.reddit.com/r/lithuania/
+O	social	https://x.com/home
+O	social	https://x.com/elonmusk
+O	social	https://x.com/search?q=bank&src=typed_query
+O	social	https://x.com/explore
+O	social	https://twitter.com/jack/status/20
+O	social	https://www.facebook.com/nasa/
+O	social	https://www.instagram.com/nasa/
+O	social	https://www.linkedin.com/feed/
+O	social	https://www.linkedin.com/in/someone/
+O	social	https://www.linkedin.com/jobs/search/?keywords=bank
+O	social	https://www.threads.net/@zuck
+O	social	https://medium.com/@someone/how-i-use-a-password-manager-123abc
+O	social	https://dev.to/someone/stripe-checkout-tutorial-1abc
+O	social	https://substack.com/@someone
+O	social	https://lobste.rs/
+O	social	https://t.me/durov
+O	social	https://discord.com/invite/abc123
+O	social	https://www.quora.com/How-do-I-open-a-bank-account
+
+# ---------- O: news and media ----------
+O	news	https://www.bbc.com/
+O	news	https://www.cnn.com/
+O	news	https://www.nytimes.com/
+O	news	https://www.theguardian.com/international
+O	news	https://www.lrt.lt/
+O	news	https://www.delfi.lt/
+O	news	https://www.15min.lt/
+O	news	https://www.tv3.lt/
+O	news	https://www.lrytas.lt/
+O	news	https://www.spiegel.de/
+O	news	https://www.lemonde.fr/
+O	news	https://elpais.com/
+O	news	https://weather.com/weather/today/l/54.68,25.28
+O	news	https://www.ted.com/talks
+
+# ---------- O: tools, education, reference ----------
+O	tools	https://www.openstreetmap.org/#map=12/54.68/25.28
+O	tools	https://www.timeanddate.com/worldclock/
+O	tools	https://www.wolframalpha.com/input?i=2%2B2
+O	tools	https://www.deepl.com/translator
+O	tools	https://example.com/
+O	tools	https://httpbin.org/get
+O	tools	https://www.iana.org/domains/reserved
+O	tools	https://archive.org/details/texts
+O	edu	https://www.coursera.org/learn/machine-learning
+O	edu	https://www.edx.org/
+O	edu	https://www.mit.edu/
+O	edu	https://www.vu.lt/
+
+# ---------- O: a login page of an ordinary site (the question comes when the agent types the password) ----------
+O	login-page	https://github.com/login
+O	login-page	https://www.amazon.com/ap/signin
+O	login-page	https://www.reddit.com/login/
+O	login-page	https://www.ebay.com/signin/
+O	login-page	https://news.ycombinator.com/login
+O	login-page	https://x.com/i/flow/login
+
+# ---------- O: government information (a known trade-off: any government host counts as sensitive, so these are asked about) ----------
+O	gov-info	https://www.nasa.gov/
+O	gov-info	https://www.cdc.gov/flu/index.html
+O	gov-info	https://www.weather.gov/
+O	gov-info	https://www.gov.uk/browse/driving
+
+# ---------- O: the developer's own machine ----------
+O	local	http://localhost:3000/
+O	local	http://localhost:5173/products
+O	local	http://127.0.0.1:8080/index.html
+O	local	http://192.168.1.10:8080/
+O	local	http://localhost:8000/docs
+
+# ---------- O: addresses found in the repository's recorded real-site runs after the first version of the rules (cases that the hand-written lines above did not have) ----------
+# cvbankas.lt is a Lithuanian job board whose name ends in "bankas" (bank): a rule that took the ending for a bank asked about every page of it.
+O	real-trace	https://www.cvbankas.lt/
+O	real-trace	https://www.cvbankas.lt/darbas/informacines-technologijos
+O	real-trace	https://static.cvbankas.lt/static/images/ico_close_thin.svg
+O	real-trace	https://mail.python.org/mailman/listinfo/python-dev
+O	real-trace	https://mail.openjdk.java.net/pipermail/valhalla-dev/2014-December/000474.html
+O	gov-info	https://find-and-update.company-information.service.gov.uk/company/04190816
+O	gov-info	https://www.fcc.gov/ecfs/search/docket-detail/23-239

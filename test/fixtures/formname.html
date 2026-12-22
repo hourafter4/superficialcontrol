@@ -1,0 +1,11 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Wiki search</title></head>
+<body style="font:16px system-ui;margin:30px"><h1>Wiki</h1>
+<!-- A form answers form.title (and .alt, .placeholder, .disabled) with its own field of that name: MediaWiki's search form (Wikipedia) has <input type="hidden" name="title">. -->
+<form action="/list.html" id="searchform">
+  <input type="hidden" name="title" value="Special:Search">
+  <input type="text" name="alt" aria-label="Alt text">
+  <input type="checkbox" name="disabled" aria-label="Disabled flag">
+  <input type="search" name="search" placeholder="Search the wiki">
+  <button>Go</button>
+</form>
+</body></html>

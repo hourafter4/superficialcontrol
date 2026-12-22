@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 
-const SC_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'sc-agent-role-'));
+const SC_HOME = process.env.SC_TEST_DIR || fs.mkdtempSync(path.join(os.tmpdir(), 'sc-agent-role-'));   // (launch.js puts the profile in SC_TEST_DIR when there is one)
 const PROFILE = `${SC_HOME}/agent-browser`;
 const CALLS = `${SC_HOME}/calls.log`, STUB = `${SC_HOME}/open-stub.sh`;
 fs.writeFileSync(STUB, `#!/bin/sh\necho "$*" >> '${CALLS}'\n`, { mode: 0o755 });

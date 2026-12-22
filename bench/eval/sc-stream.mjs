@@ -1,11 +1,12 @@
 // The side-panel design: one-line commands, executed while the reply streams, one model call per batch.
-// Note: fastbrowse's eval proxy buffers each reply, so here the gain from executing mid-stream is NOT measured;
+// Note: the eval proxy buffers each reply, so here the gain from executing mid-stream is NOT measured;
 // only the batching (fewer model calls) is.
 import path from 'node:path';
 import { ROOT, startBrowser, result } from './common.mjs';
 
 const { EVAL_URL: url, EVAL_INSTRUCTION: instruction, EVAL_BASE_URL: base, EVAL_MODEL: model } = process.env;
 const { ctx } = await startBrowser();
+process.env.SC_BROWSER ||= 'main';
 const { BrowserClient } = await import(path.join(ROOT, 'bridge/client.js'));
 const { runAgent, observePage } = await import(path.join(ROOT, 'extension/agent.js'));
 const b = new BrowserClient('eval-stream', 'eval');

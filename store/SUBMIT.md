@@ -81,7 +81,7 @@ Still to settle before pressing Submit:
 
 - [ ] Trader declaration and the public contact email (and phone) that the store will show.
 - [ ] Reviewer test key and model for the **Test instructions** (low limit, revocable).
-- [ ] Confirm the screenshots in `images/` match the current UI (Agents dashboard, Ask view, permission prompt) and re-render if not.
-- [ ] Paste the store item ID into `STORE_ID` in `bridge/install.js`, then commit and push.
+- [x] Confirm the screenshots in `images/` match the current UI (Agents dashboard, Ask view, permission prompt) and re-render if not.
+- [x] Paste the store item ID into `STORE_ID` in `bridge/install.js`, then commit and push.
 - [ ] Push `PRIVACY.md` to `main` so the privacy policy link works.
 - [ ] Data usage ticks that are the owner's call in `review.md` (authentication information, personally identifiable information, personal communications).

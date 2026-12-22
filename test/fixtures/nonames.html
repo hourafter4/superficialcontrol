@@ -1,0 +1,52 @@
+<!doctype html><html><head><meta charset="utf-8"><title>No names</title>
+<style>body{font:16px system-ui;margin:20px}[role=group]{margin:8px 0}td,th{padding:4px 12px;text-align:left}</style></head>
+<body><h1>No names</h1>
+<!-- Fields with text near them that is not their name: a wrong name is worse than none, so the listing calls them nothing. Each field has a value of its own,
+     which is how the test finds its line. -->
+
+<!-- what describes a field is not its name, and what is not drawn (the message of a field that is valid now) is not on the screen -->
+<div role="group"><input value="hidden-msg" aria-describedby="m1"><span id="m1" style="display:none">Please enter a valid email address</span></div>
+<div role="group"><input value="hidden-attr" aria-describedby="m2"><div id="m2" hidden>Zip code must be 5 digits</div></div>
+<div role="group"><input value="hint" aria-describedby="m3"> <span id="m3">Gross monthly pay in euros</span></div>
+
+<!-- a price is not words; a message the page writes as it goes (an alert, a status) is about something else; a box to type in is not a caption; a label for a later field is that field's -->
+<div role="group"><span>&euro;12.99</span><input type="number" value="7001"></div>
+<div role="group"><input value="alert-before"><div role="alert">Please enter your email</div><input value="alert-after"></div>
+<div role="group"><div role="status">3 items</div><input value="after-status"></div>
+<div role="group"><div contenteditable="true">draft text here</div><input value="after-edit"></div>
+<div role="group"><label for="far">Email</label><input value="in-between"><input id="far" value="labelled"></div>
+
+<!-- a table: the cell before a field is not its name unless it is the header of the row, and a column header names a field only where the table is plain enough
+     to say which column it is -->
+<div role="group"><table>
+  <tr><td>Item 1</td><td>&euro;1.00</td><td><input value="cell-1"></td></tr>
+  <tr><td>Item 2</td><td>&euro;2.00</td><td><input value="cell-2"></td></tr>
+</table></div>
+<div role="group"><table>
+  <thead><tr><th>Part</th><th>Cost</th><th>Count</th><th>Sum</th></tr></thead>
+  <tbody>
+    <tr><td>Bolt</td><td>3</td><td><input value="plain-col"></td><td>9</td></tr>
+    <tr><td colspan="2">Coupon code</td><td><input value="span-row"></td><td></td></tr>
+  </tbody>
+</table></div>
+<div role="group"><table>
+  <thead><tr><th colspan="2">Dimensions</th><th>Amount</th></tr></thead>
+  <tbody><tr><td><input value="span-head-1"></td><td><input value="span-head-2"></td><td><input value="span-head-3"></td></tr></tbody>
+</table></div>
+<div role="group"><table>
+  <thead><tr><th>Thing</th><th>Price</th><th>Number</th></tr></thead>
+  <tbody>
+    <tr><td rowspan="2">Nut</td><td>1</td><td><input value="rowspan-1"></td></tr>
+    <tr><td>2</td><td><input value="rowspan-2"></td></tr>
+  </tbody>
+</table></div>
+
+<!-- the ones that are still named: the header of their row (a th, or a rowheader), though no header row says which column -->
+<div role="group"><table><tr><th>Net pay</th><td><input value="row-header"></td></tr></table></div>
+<div role="group"><div role="row"><div role="rowheader">Gadget</div><div role="gridcell"><input value="aria-header"></div></div></div>
+<div role="group"><div role="row"><div role="gridcell">&euro;5</div><div role="gridcell"><input value="aria-cell"></div></div></div>
+<!-- text between two fields is the unit of the first ("years" after the years box, calculator.net's Loan Term), not the name of the second -->
+<div role="group">Loan term <input value="years-box"> years <input value="months-box"> months</div>
+<div role="group"><input value="unit-1"> <span>per day</span> <input value="unit-2"></div>
+<button id="done">Done</button>
+</body></html>

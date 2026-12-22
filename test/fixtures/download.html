@@ -1,0 +1,20 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Reports</title>
+<h1>Reports</h1>
+<p><a href="/files/report.csv" download>Download the report</a></p>
+<p><a href="/files/invoice">Invoice (PDF)</a></p>
+<p><button id="blob">Export notes</button></p>
+<p><button id="nothing">Do nothing</button></p>
+<p><a href="/files/slow.bin">Slow file</a></p>
+<script>
+  // A download that the page makes itself: a Blob it builds, behind a link it clicks.
+  document.getElementById('blob').onclick = () => {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob(['notes from the page\n'], { type: 'text/plain' }));
+    a.download = 'notes.txt';
+    document.body.append(a);
+    a.click();
+    a.remove();
+  };
+</script>

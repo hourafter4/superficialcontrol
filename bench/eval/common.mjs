@@ -1,4 +1,4 @@
-// Shared by the Superficial Control runners for fastbrowse's eval harness (~/fastbrowse/evals/run.ts).
+// Shared by the Superficial Control runners for an external eval harness.
 // Each attempt: a fresh headless Chromium profile under the attempt's TMPDIR, with the extension loaded
 // from SC_EXT (a snapshot taken when the eval started) and a private bridge dir.
 import path from 'node:path';

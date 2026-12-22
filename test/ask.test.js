@@ -97,7 +97,7 @@ test('the acts-on row shows a data: favicon once the page has one', async () => 
 test('without a pinned tab the acts-on row follows the active tab', async () => {
   await freshForm();
   const panel = await openPanel(null);                  // no ?tab=: it picks the active tab, which is the panel page itself
-  await panel.locator('#actsTitle', { hasText: 'Superficial Control' }).waitFor({ timeout: 5000 });
+  await panel.locator('#actsTitle', { hasText: 'Superficial' }).waitFor({ timeout: 5000 });
   assert.equal(await panel.locator('#actsHost').innerText(), EXT_ID);
   await sw.evaluate(id => chrome.tabs.update(id, { active: true }), tabId);
   await panel.locator('#actsTitle', { hasText: 'Signup form' }).waitFor({ timeout: 5000 });
@@ -274,10 +274,12 @@ test('Run with no model opens settings with a hint that goes away once saved', a
   assert.equal(await panel.evaluate(() => document.getElementById('settings').firstElementChild.id), 'modelHint', 'at the top of settings');
   assert.equal(await panel.inputValue('#task'), 'Find the cheapest lathe', 'the task is kept');
 
+  await panel.click('#picks [data-provider=other]');
   await panel.fill('#baseUrl', llm.base);
   await panel.fill('#model', 'mock-agent');
-  await panel.click('#save');
-  await panel.locator('#modelHint').waitFor({ state: 'hidden' });
+  await panel.click('#connectModel');
+  await panel.locator('#modelHint').waitFor({ state: 'hidden' });   // the model answered the check and is saved
+  await panel.keyboard.press('Escape');
   await panel.locator('#settings').waitFor({ state: 'hidden' });
   await panel.click('#gear');
   assert.equal(await panel.locator('#settings').isVisible(), true);

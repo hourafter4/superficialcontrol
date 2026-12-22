@@ -1,0 +1,10 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Icons</title>
+<style>body{font:16px system-ui;margin:30px}button{padding:8px;margin:4px;cursor:pointer}svg{display:block}</style></head>
+<body><h1>Calendar</h1>
+<!-- Buttons that are a picture and nothing else (the arrows of a calendar, a close box): the point a click is made at is an element of the picture, an SVG one, not an HTML one. -->
+<button id="prev" aria-label="Previous Month"><svg width="16" height="16" viewBox="0 0 16 16"><path d="M11 2L5 8l6 6" fill="none" stroke="#000" stroke-width="2"/></svg></button>
+<button id="next" aria-label="Next Month"><svg width="16" height="16" viewBox="0 0 16 16"><path d="M5 2l6 6-6 6" fill="none" stroke="#000" stroke-width="2"/></svg></button>
+<button id="close" aria-label="Close"><svg width="16" height="16" viewBox="0 0 16 16"><g><circle cx="8" cy="8" r="7" fill="#c33"/></g></svg></button>
+<p id="log"></p>
+<script>for (const b of document.querySelectorAll('button')) b.onclick = () => { log.textContent += b.id + ' '; window.last = b.id; };</script>
+</body></html>

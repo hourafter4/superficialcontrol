@@ -10,7 +10,7 @@ process.env.SC_HOME = SC_HOME;
 const { launch, EXT_ID } = await import('./launch.js');
 const { serve } = await import('./server.js');
 const { mockLLM } = await import('./mockllm.js');
-const { SETUP } = await import('../extension/onboard.js');
+const { QUICK_SETUP: SETUP } = await import('../extension/onboard.js');
 const { browserCommand } = await import('../bridge/agent-browser.js');
 
 let ctx, sw, srv, base, llm;
@@ -29,7 +29,7 @@ test('panel agent fills and submits the form from a streamed command batch', asy
   const panel = await ctx.newPage();
   await panel.goto(`chrome-extension://${EXT_ID}/sidepanel.html?tab=${tabId}`);
   assert.equal(await panel.locator('#settings').isVisible(), false, 'first run shows setup help, not key fields');
-  assert.match(await panel.locator('#cmd').innerText(), /npm run setup/);
+  assert.equal(await panel.locator('#cmd').innerText(), 'curl -fsSL https://raw.githubusercontent.com/hourafter4/superficialcontrol/main/install.sh | sh');
   assert.equal(await panel.locator('#agents').isVisible(), true, 'the panel opens on the Agents view');
 
   // Connected, with no agent at work yet: the Agents view suggests what to ask, with the example the welcome page gives (one phrasing per intent), whole.
@@ -72,22 +72,28 @@ test('panel agent fills and submits the form from a streamed command batch', asy
   assert.deepEqual(wrap.brokeAfter.filter(ch => ch !== ' ' && ch !== '/'), [], 'a line breaks only after a space or a slash');
   await panel.click('#viewAsk');
   await panel.click('#addModel');
+  await panel.click('#picks [data-provider=other]');
   await panel.fill('#baseUrl', llm.base);
   await panel.fill('#model', 'mock-agent');
-  await panel.click('#save');
-  await panel.locator('#settings').waitFor({ state: 'hidden' });   // Save reads "Saved" for a second, then settings close
+  await panel.click('#connectModel');
+  await panel.locator('#current').waitFor();                       // Connect checked the model, saved it, and the section is now a row
+  await panel.keyboard.press('Escape');
+  await panel.locator('#settings').waitFor({ state: 'hidden' });
   await panel.fill('#task', 'Sign up as Ada on the Team plan with news');
   await panel.click('#go');
 
   await panel.locator('.answer').waitFor({ timeout: 30000 });
   assert.match(await panel.locator('.answer').innerText(), /Signed up as Ada/);
   assert.match(page.url(), /name=Ada\+Lovelace.*plan=team.*news=yes/);
-  assert.equal(llm.calls.length, 2, 'one model call for the whole form, one to confirm');
+  const checks = llm.calls.filter(c => c.messages.at(-1).content === 'Reply with OK');
+  assert.equal(checks.length, 1, 'Connect asked the model once before saving it');
+  assert.equal(llm.calls.length - checks.length, 2, 'one model call for the whole form, one to confirm');
   assert.equal(await panel.locator('.act.ok').count(), 5);
 
   // The log says what happened in words: no ref, no raw command. Those, the replies and the timings sit behind each step's Details.
   assert.deepEqual(await panel.locator('.act .say').allInnerTexts(),
     ['Typed “Ada Lovelace” into Name', 'Typed “ada@example.com” into Email', 'Chose “Team” in Plan', 'Checked “Send me news”', 'Clicked “Create account”']);
+  assert.equal(await panel.locator('.act .say').first().evaluate(e => getComputedStyle(e, '::before').content), 'none', 'a step has no error dot: that style is for the Connect line only');
   assert.equal(await panel.locator('.step details').first().evaluate(d => d.open), false, 'Details start closed');
   assert.equal(await panel.locator('.step > .act, .step > .think').evaluateAll(els => els.filter(e => /ref_\d|\btok\b/.test(e.innerText)).length), 0, 'no ref or token count on show');
   assert.equal(await panel.locator('.step').count(), 1, 'the reply that only gave the answer has no card of its own');

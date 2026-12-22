@@ -3,6 +3,8 @@
 //   sc navigate https://example.com
 //   sc read_page            sc get_page_text          sc tabs_context
 //   sc click ref_3          sc type ref_5 "hello"     sc key Enter
+//   sc find add to cart
+//   sc download https://example.com/report.pdf
 //   sc screenshot out.jpg
 //   sc <tool> '<json args>' (any tool, raw)
 //   sc browser              open the agent browser; the first time, it says how to set it up
@@ -28,6 +30,8 @@ if (tool === 'browser') {
 const shorthand = {
   navigate: ([url]) => ['navigate', { url }],
   read_page: ([filter]) => ['read_page', { filter, full: true }],      // each call is read on its own: never "unchanged"
+  find: q => ['find', { query: q.join(' ') }],
+  download: ([url]) => ['download', { url }],
   click: ([ref]) => ['computer', { action: 'left_click', ref }],
   type: ([ref, ...t]) => ['computer', { action: 'type', ref, text: t.join(' '), clear: true }],
   key: (k) => ['computer', { action: 'key', text: k.join(' ') }],

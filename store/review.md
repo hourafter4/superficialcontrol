@@ -1,6 +1,6 @@
 # Chrome Web Store review answers
 
-Paste these into the item's **Privacy practices** tab (and **Test instructions**). They match `extension/manifest.json` as of version 0.1.2 (permissions: alarms, notifications, debugger, tabs, tabGroups, scripting, sidePanel, nativeMessaging, storage; host permission <all_urls>). If a permission is added or removed, update this file before submitting.
+Paste these into the item's **Privacy practices** tab (and **Test instructions**). They match `extension/manifest.json` as of version 0.3.4 (permissions: alarms, notifications, debugger, tabs, tabGroups, scripting, sidePanel, nativeMessaging, storage, identity, downloads; host permission <all_urls>). If a permission is added or removed, update this file before submitting.
 
 ## Single purpose
 
@@ -19,7 +19,7 @@ Agents need to click, type, press keys, scroll and drag the way a person does. c
 ### nativeMessaging
 
 ```
-Agent programs on the user's computer (Claude Code, Codex, OpenCode, Cursor and others) connect to the extension through a local bridge that the user installs from the open-source repository. The extension reaches that bridge with chrome.runtime.connectNative("com.superficialcontrol.bridge"). The bridge only relays messages between the extension and agents on the same machine over a private Unix socket; it opens no network port and contacts no server.
+Agent programs on the user's computer (Claude Code, Codex, OpenCode, Cursor and others) connect to the extension through a local bridge that the user installs with one command from npm (the package superficial-control, which holds only the bridge's files from the open-source repository) or from the repository itself. The extension reaches that bridge with chrome.runtime.connectNative("com.superficialcontrol.bridge"). The bridge only relays messages between the extension and agents on the same machine over a private Unix socket; it opens no network port and contacts no server.
 ```
 
 ### scripting
@@ -43,13 +43,13 @@ Every agent gets its own coloured tab group, titled with the agent's name and ta
 ### sidePanel
 
 ```
-The side panel is an Agents dashboard and the built-in agent. It lists which agent controls which tab group and tabs, with live status and a Pause/Resume button per agent. Its Ask view is the built-in chat agent: the user types a task, picks a model in its settings, and watches each step. It also holds the settings, including the list of allowed sites. chrome.sidePanel.setPanelBehavior opens it from the toolbar icon.
+The side panel is an Agents dashboard and the built-in agent. It lists which agent controls which tab group and tabs, with live status and a Pause/Resume button per agent. Its Ask view is the built-in chat agent: the user types a task, picks a model in its settings, and watches each step. Its Log view lists what each agent did. It also holds the settings, including the list of allowed sites. chrome.sidePanel.setPanelBehavior opens it from the toolbar icon.
 ```
 
 ### storage
 
 ```
-chrome.storage.local keeps the user's side panel settings (model provider, endpoint address, API key, model name), the overlay animation setting, the site-access mode, and the list of sites the user has allowed agents on. It stays in this browser profile; nothing is synced or sent to the developer.
+chrome.storage.local keeps the user's side panel settings (model provider, endpoint address, API key, model name), the overlay animation setting, the site-access mode, and the list of sites the user has allowed agents on. It also keeps an action log that the user reads in the side panel: one line for each action an agent took (the time, the agent's name, what it did, the address of the page without its query string, the name of the control it acted on, and how it went), never what was typed, page text or screenshots; the last 2000 actions, none older than 7 days, and a Clear log button deletes it. It stays in this browser profile; nothing is synced or sent to the developer.
 ```
 
 ### alarms
@@ -62,6 +62,18 @@ Chrome suspends idle extension service workers, which drops the native-messaging
 
 ```
 When an agent reaches a sign-in, 2FA, a CAPTCHA or a decision it should not make, it hands the tab to the user and waits. A system notification ("<agent> needs you") tells the user, who may be in another window, and is cleared when they answer.
+```
+
+### identity
+
+```
+The side panel's built-in agent can use OpenRouter without the user pasting a key. "Sign in with OpenRouter" opens OpenRouter's own sign-in page in a small window (chrome.identity.launchWebAuthFlow), reads the one-time code from the address it comes back to (chrome.identity.getRedirectURL), and exchanges that code with OpenRouter for the user's own API key, which is stored like any other key the user enters. Nothing else uses this permission, and it does not read the user's browser or Google account.
+```
+
+### downloads
+
+```
+Agents download files for the user (a report, an invoice, an export) and need to know where the file was saved, so that an agent on the user's computer can read it. The extension starts the download in the user's own browser, so the user's sign-ins apply (chrome.downloads.download, http(s) and data: addresses only, after the site has been allowed), catches the download that an agent's own click starts (chrome.downloads.onCreated, only while that agent's action is on the page), and reads that download's progress and final path (chrome.downloads.search with its id). An agent is told about, and can ask about, only the downloads it started itself; the extension never reads or reports the user's other downloads, never opens a file, and does not accept a file that Chrome flags as dangerous.
 ```
 
 ### Host permission: <all_urls>
@@ -113,14 +125,11 @@ Privacy policy URL: `https://github.com/hourafter4/superficialcontrol/blob/main/
 Put this in the **Test instructions** tab. Replace `<TEST KEY>` and `<MODEL ID>` with a low-limit key you can revoke after review (an OpenRouter key with a small credit cap works) and a fast model it can use. Without a key the reviewer can't run the side panel.
 
 ```
-No account is needed. Agent programs (Claude Code, Codex...) need a separate local bridge from the GitHub repository. Without it the extension can be tested on its own through the side panel's Ask view and any API key:
+No account is needed. Agent programs (Claude Code, Codex...) need a separate local bridge (the npm package superficial-control, or the GitHub repository). Without it the extension can be tested on its own through the side panel's Ask view and any API key:
 
-1. Install the extension. A welcome page opens. It shows the one setup command for the local bridge and a "bridge connected" status. Without the bridge it will say not connected. That is expected; you do not need the bridge for this test.
+1. Install the extension. A welcome page opens. It shows the two ways to set up the local bridge (a one-line npx command, or from source) and a "bridge connected" status. Without the bridge it will say not connected. That is expected; you do not need the bridge for this test.
 2. Click the Superficial Control toolbar icon. The side panel opens on the Agents dashboard (it lists agents controlling tabs; it is empty until one acts). Open the Ask view.
-3. Click the gear. Choose a provider and enter a key:
-   - OpenAI-compatible: Base URL https://openrouter.ai/api/v1 , API key <TEST KEY>, Model <MODEL ID>
-   - or Anthropic: choose "Anthropic", enter an Anthropic key and a model ID
-   Press Save. Site access is set to ask before an agent uses a new site; leave it.
+3. Click the gear. Press "OpenRouter", then the link "or paste a key". Paste <TEST KEY> into "Paste the key". In "Pick a model" choose "Other…" and type <MODEL ID>. Press "Connect". The model is checked with one short test question, and the section turns into a row that names OpenRouter and the model. Nothing else needs saving. (For an Anthropic key press "Claude" instead; the steps are the same.) Site access is set to ask before an agent uses a new site; leave it.
 4. Open any page in the current tab, for example https://en.wikipedia.org/wiki/Web_browser .
 5. In Ask type: "Search Wikipedia for Ada Lovelace and tell me the year she was born." and press Run.
 6. A window asks whether to allow the agent on the site. Choose "Allow for this session". ("Always allow on this site" saves it; the settings list lets you remove it. "Don't allow" stops the agent.)

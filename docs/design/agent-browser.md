@@ -1,6 +1,10 @@
 # Agent browser: a Chrome of its own for agents
 
-Status: built 2026-12-15 on branch agent-browser; manual checks pending.
+Status: built 2026-12-15 on branch agent-browser; manual checks pending. Updated 2026-12-22 with main (0.3.4):
+
+- The Chrome Web Store listing exists, so approach C is in: from the npm copy of the bridge, `sc browser` opens the store page. In a clone it
+  still opens `chrome://extensions` for Load unpacked. Either build's ID counts as installed.
+- `SC_BROWSER` unset means the agent browser on macOS only; elsewhere it means `main`, as before this branch.
 
 ## Why
 

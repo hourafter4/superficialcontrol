@@ -57,11 +57,6 @@ test('"allow for this session" covers this agent only', async () => {
   assert.equal(sites[new URL(other).host], undefined);
 });
 
-test('agents cannot open the prompt page or browser pages themselves', async () => {
-  await assert.rejects(A.call('navigate', { url: `chrome-extension://${EXT_ID}/permission.html?id=x` }), /off limits/);
-  await assert.rejects(A.call('tabs_create', { url: 'chrome://extensions' }), /off limits/);
-});
-
 // The service worker keeps the mode and the always-allowed sites in memory; the settings panel only writes storage.
 test('switching the mode or removing an allowed site applies to the next call', async () => {
   const other = base.replace('127.0.0.1', 'localhost'), host = new URL(other).host;

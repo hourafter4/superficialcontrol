@@ -1,0 +1,12 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Wrapped</title>
+<style>body{font:16px/1.4 system-ui;margin:20px}p{margin:8px 0}</style></head><body>
+<!-- A link that starts late on one line and ends early on the next, in paragraphs of many widths: the middle of the box around it is on the text beside it, not on it. -->
+<div id="cols"></div><pre id="log"></pre>
+<script>
+for (let w = 200; w <= 420; w += 10) {
+  const p = document.createElement('p');
+  p.style.width = w + 'px';
+  p.innerHTML = 'Read the report about the economy and <a href="#" id="a' + w + '" onclick="log.textContent+=\'a' + w + ' \';return false">how prices changed over the last decade in europe</a> and then more words follow here.';
+  cols.append(p);
+}
+</script></body></html>

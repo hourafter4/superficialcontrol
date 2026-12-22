@@ -109,7 +109,7 @@ test('a missing or misnamed argument gets a one-line usage hint, never a JavaScr
   await fields();
   const cases = [
     ['navigate', {}], ['form_input', {}], ['form_input', { ref: 'ref_1' }], ['file_upload', {}], ['file_upload', { ref: 'ref_1' }],
-    ['tabs_close', {}], ['browser_batch', {}], ['browser_batch', { actions: [null] }], ['browser_batch', { actions: [{}] }],
+    ['browser_batch', {}], ['browser_batch', { actions: [null] }], ['browser_batch', { actions: [{}] }],
     ['computer', {}], ['computer', { action: 'nope' }],
     ...['left_click', 'double_click', 'triple_click', 'right_click', 'hover'].map(action => ['computer', { action }]),
     ['computer', { action: 'left_click', coordinate: [5] }], ['computer', { action: 'left_click', coordinate: 'a' }],
@@ -135,7 +135,7 @@ test('computer takes click, double-click and Right Click for the actions they me
 });
 
 test('tabs_context says what the extension can do when asked, for the bridge to know what it may send', async () => {
-  assert.equal(text(await A.call('tabs_context', { caps: true })), 'sc-caps {"caps":["to_text"]}');
+  assert.equal(text(await A.call('tabs_context', { caps: true })), 'sc-caps {"caps":["to_text","find","expect","fields","download","within"]}');
 });
 
 test('a click by coordinates says what it hit: the nearest listed element with its ref, else its tag and text', async () => {
@@ -181,6 +181,24 @@ test('browser_batch takes a computer action as the tool: {tool: "wait"}', async 
   ] }));
   assert.match(out, /^1\. computer wait: Waited\.\n2\. computer left_click: Clicked button "Plain"\.\n3\. computer scroll: Scrolled down\.\n4\. computer key: Pressed Tab\./);
   assert.match(await pageText(), /plain/);
+});
+
+// ---------- navigate ----------
+
+// Weak models write the url as JSON: {"url":"https://x"} or "https://x". The bridge unwraps it (compat.test.js); so does the extension, for a bridge that does not.
+test('a url wrapped in JSON is the address inside: navigate, back, tabs_create, and the browser\'s own pages are still refused', async () => {
+  assert.match(text(await A.call('navigate', { url: `{"url":"${base}/list.html"}` })), /^Navigated\. Catalogue — \S+\/list\.html/);
+  assert.match(text(await A.call('navigate', { url: JSON.stringify(`${base}/form.html`) })), /^Navigated\. Signup form — \S+\/form\.html/);
+  assert.match(text(await A.call('navigate', { url: JSON.stringify('back') })), /^Navigated\. Catalogue — \S+\/list\.html/);
+  const made = text(await A.call('tabs_create', { url: `{"url":"${base}/fields.html"}` }));
+  assert.match(made, /^Created tabId=\d+/);
+  // tabs_create returns before the new tab has committed its page: until it has, tabs_context lists it as "(untitled) — " with no address.
+  const onFields = new RegExp(`\\* tabId=${made.match(/\d+/)[0]} .* — \\S+/fields\\.html`);
+  let listed = '';
+  for (let i = 0; i < 100 && !onFields.test(listed = text(await A.call('tabs_context', {}))); i++) await new Promise(r => setTimeout(r, 100));
+  assert.match(listed, onFields, 'the new tab is on that page');
+  assert.match(await fails(A.call('navigate', { url: '{"url":"chrome://version"}' })), /off limits/);
+  assert.match(text(await A.call('navigate', { url: `${base}/list.html?q={"a":1}` })), /^Navigated\. Catalogue — \S+\/list\.html\?q=/, 'an address that has braces in it is not wrapped');
 });
 
 // ---------- pages an extension cannot use ----------

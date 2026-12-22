@@ -1,0 +1,35 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Ranges</title>
+<style>body{font:16px system-ui;margin:30px;max-width:620px}.block_header{cursor:pointer;font-weight:600;padding:6px 0}.range_input{width:300px}
+.timeline{margin-top:36px}#handle{display:inline-block;width:22px;height:22px;background:#26a;border-radius:50%;vertical-align:middle}</style></head>
+<body><h1>Narrow results</h1>
+<!-- As store.steampowered.com's price filter: a range input that says role=button, with no name, in a block whose header (also a button) opens and shuts it; the page writes what each value means
+     ("Free", "Under 10 €") in a box after it, and puts the price in a hidden field. -->
+<div class="block" id="price">
+  <div role="button" class="block_header" tabindex="0" onclick="content.hidden = !content.hidden"><div>Narrow by Price</div></div>
+  <div class="block_content" id="content">
+    <div class="range_container">
+      <div class="range_container_inner">
+        <input role="button" class="range_input" type="range" id="price_range" min="0" max="13" step="1" value="13">
+        <input id="maxprice_input" type="hidden" name="maxprice" value="">
+      </div>
+      <div class="range_display" id="price_range_display">&nbsp;</div>
+    </div>
+  </div>
+</div>
+<!-- As the year control of a chart: a handle made of a div, moved with the keys. -->
+<div class="timeline"><div id="handle" role="slider" tabindex="0" aria-label="Start time: 2023" aria-valuemin="1950" aria-valuemax="2023" aria-valuenow="2023"></div> <span id="year">2023</span></div>
+<p id="events"></p>
+<script>
+const stops = [{ price: 'free', label: 'Free' }, ...[5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60].map(p => ({ price: p, label: `Under ${p},--€` })), { price: '', label: 'Any Price' }];
+window.log = [];
+price_range.addEventListener('input', () => { maxprice_input.value = stops[price_range.value].price; price_range_display.textContent = stops[price_range.value].label; log.push('input ' + price_range.value); });
+price_range.addEventListener('change', () => { log.push('change ' + price_range.value); document.title = 'price ' + maxprice_input.value; });
+price_range.dispatchEvent(new Event('input'));
+const MIN = 1950, MAX = 2023;
+const move = to => { const v = Math.max(MIN, Math.min(MAX, to)); handle.setAttribute('aria-valuenow', v); year.textContent = v; document.title = 'time ' + v; };
+handle.addEventListener('keydown', e => {
+  const now = Number(handle.getAttribute('aria-valuenow'));
+  const to = { ArrowRight: now + 1, ArrowUp: now + 1, ArrowLeft: now - 1, ArrowDown: now - 1, Home: MIN, End: MAX }[e.key];
+  if (to != null) { e.preventDefault(); move(to); }
+});
+</script></body></html>

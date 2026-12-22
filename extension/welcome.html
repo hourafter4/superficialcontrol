@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Welcome to Superficial Control</title>
+<title>Welcome to Superficial</title>
 <link rel="stylesheet" href="sidepanel.css">
 <style>
   body { display: block; height: auto; min-height: 100%; }
@@ -16,6 +16,9 @@
   p { margin: 0; color: var(--text-secondary); line-height: 1.6; }
   .step { display: grid; gap: 12px; padding: 20px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-card); }
   .num { font-size: 12px; font-weight: 500; color: var(--text-muted); }
+  .part { display: grid; gap: 8px; padding-top: 16px; border-top: 1px solid var(--border); }
+  h3 { display: flex; align-items: center; gap: 8px; margin: 0; font: 600 13px/1.3 var(--sans); }
+  .pill { padding: 0 8px; border-radius: var(--r-pill); background: var(--raised); color: var(--text-secondary); font-size: 11px; font-weight: 500; line-height: 1.6; }
   .cmd { display: flex; gap: 8px; align-items: center; }
   .cmd code { flex: 1; display: block; padding: 12px 16px; background: var(--bg); border: 1px solid var(--border); border-radius: var(--r-ctl);
     font: 400 12px/1.6 var(--mono); color: var(--text); overflow-wrap: anywhere; user-select: all; }
@@ -29,6 +32,13 @@
   #browserCmd { overflow-wrap: anywhere; }
   .links { display: flex; gap: 20px; }
   small { color: var(--text-secondary); font-size: 12px; line-height: 1.6; }
+  .how { margin: 0; padding-left: 20px; display: grid; gap: 4px; color: var(--text-secondary); line-height: 1.6; }
+  .how b { color: var(--text); font-weight: 500; }
+  kbd { padding: 0 6px; border: 1px solid var(--border); border-radius: 4px; background: var(--bg); font: 500 11px/1.6 var(--sans); color: var(--text); }
+  details.part summary { cursor: pointer; color: var(--text-secondary); font-weight: 500; }
+  details.part[open] { gap: 16px; }
+  #npx, #source { display: grid; gap: 8px; }
+  #source { margin-top: 12px; }
 </style>
 </head>
 <body>
@@ -38,7 +48,7 @@
   <div class="top">
     <div class="brandline">
       <svg class="mark" viewBox="0 0 16 16" aria-hidden="true"><rect x="1" y="1" width="14" height="14" rx="3.1" fill="#18181b" stroke="#8958FE" stroke-width="2"/><path fill="#ffffff" stroke="#ffffff" stroke-width=".6" stroke-linejoin="round" d="M4.6 3.9 L7.5 11.9 L8.6 8.6 L11.9 7.5 Z"/></svg>
-      Superficial Control · by LYSIU
+      Superficial · by LYSIU
     </div>
     <h1>Let your coding agents use Chrome</h1>
     <p>Claude Code, Codex, Cursor and other agents can open pages, click, type and fill forms in a Chrome window of their own while you watch. One command connects them.</p>
@@ -46,31 +56,62 @@
 
   <section class="step">
     <span class="num">Step 1</span>
-    <h2>Run the setup in a terminal</h2>
-    <p>It installs the small local bridge and adds the browser tools to every agent it finds on this computer: <span id="harnesses"></span>. Run it from a folder the bridge can stay in. It needs <a href="https://nodejs.org" target="_blank" rel="noopener">Node.js</a> 22+ and git.</p>
-    <div class="cmd"><code id="cmd"></code><button id="copy" class="primary">Copy</button></div>
-    <div class="status" id="status"><span class="dot"></span><span id="statusText">Waiting for the bridge… this turns green when setup is done.</span></div>
-    <small>Undo any time with <code>npm run setup -- --remove</code>. Nothing leaves your computer: agents talk to the browser through a local socket.</small>
+    <h2>Connect your agents</h2>
+    <p>One command adds the browser tools to every agent it finds on this computer: <span id="harnesses"></span>.</p>
+
+    <div class="part" id="quick">
+      <h3>Quick setup <span class="pill">Recommended</span></h3>
+      <div class="cmd"><code id="quickCmd"></code><button id="copyQuick" class="primary">Copy</button></div>
+      <ol class="how">
+        <li>Click <b>Copy</b>.</li>
+        <li>Open Terminal: press <kbd>⌘</kbd> <kbd>Space</kbd>, type <b>Terminal</b> and press <kbd>Return</kbd>.</li>
+        <li>Paste with <kbd>⌘</kbd> <kbd>V</kbd> and press <kbd>Return</kbd>.</li>
+      </ol>
+      <small>Nothing else to install first: if this Mac has no Node.js, it downloads its own copy from nodejs.org into a folder of its own (no password, no Homebrew). The first run takes about a minute.</small>
+    </div>
+
+    <details class="part" id="other">
+      <summary>Other ways to set up</summary>
+      <div id="npx">
+        <p>Already have Node.js 22 or newer:</p>
+        <div class="cmd"><code id="npxCmd"></code><button id="copyNpx">Copy</button></div>
+      </div>
+      <div id="source">
+        <h3>From source</h3>
+        <p>For people who want the code. It downloads the project from GitHub and sets up from that folder, so run it somewhere the folder can stay. It needs Node.js 22+ and git.</p>
+        <div class="cmd"><code id="sourceCmd"></code><button id="copySource">Copy</button></div>
+      </div>
+    </details>
+
+    <div class="part">
+      <div class="status" id="status"><span class="dot"></span><span id="statusText">Waiting for the bridge… this turns green when setup is done.</span></div>
+      <small>No browser restart needed. To undo, run the same command with <code>-s -- --remove</code> after <code>sh</code>, or <code>npm run setup -- --remove</code> if you used From source. Nothing leaves your computer: agents talk to the browser through a local socket.</small>
+    </div>
   </section>
 
   <section class="step try">
     <span class="num">Step 2</span>
     <h2>Open the agent browser</h2>
-    <p>Setup ends by printing the command that opens it: <code id="browserCmd">sc browser</code>. Run it once and follow its three steps: turn on Developer mode, click Load unpacked, and choose the extension folder it names.</p>
+    <p>Setup ends by printing the command that opens it: <code id="browserCmd">sc browser</code>. Run it once and follow its steps: they add this extension there.</p>
     <p>Then sign in there to the sites your agents need. The logins stay in that browser.</p>
   </section>
 
   <section class="step try">
     <span class="num">Step 3</span>
-    <h2>Ask your agent</h2>
-    <p>Restart the agent so it picks up the new tools, then try: <code>Use the sc browser tools to open example.com and tell me the headline.</code></p>
-    <p>The first time an agent uses a site, a small window asks you to allow it. Its tabs get their own coloured group, and you see its cursor on the page.</p>
+    <h2>Restart your agent and ask</h2>
+    <ul class="how" id="restart">
+      <li><b>Claude app:</b> quit it fully (Claude menu → Quit Claude, or <kbd>⌘</kbd> <kbd>Q</kbd>) and open it again. The first time it uses a browser tool, choose to always allow it.</li>
+      <li><b>Claude Code:</b> start a new session. To stop it asking before each browser step, type <code>/permissions</code>, choose Allow and add <code>mcp__sc</code>.</li>
+      <li><b>Codex, Cursor and others:</b> quit and reopen, or start a new session.</li>
+    </ul>
+    <p>Then try: <code>Use the sc browser tools to open example.com and tell me the headline.</code> Setup also leaves a short note in your agent's memory file (CLAUDE.md, AGENTS.md) to use these tools for browser tasks.</p>
+    <p>The first time an agent uses a site, a small window asks you to allow it. To be asked less, click the Superficial icon in the toolbar, then the gear, and set <b>Site access</b> to <b>Ask only for sensitive sites</b>. Each agent's tabs get their own coloured group, and you see its cursor on the page.</p>
   </section>
 
   <section class="step">
     <span class="num">Optional</span>
     <h2>Or use the built-in agent</h2>
-    <p>Click the Superficial Control icon in the toolbar to open the side panel, then add a key for any OpenAI-compatible model (OpenRouter, Groq, Gemini, Ollama…) or Anthropic. No setup command needed for this.</p>
+    <p>Click the Superficial icon in the toolbar to open the side panel, then tap your provider (Claude, OpenAI, OpenRouter, OpenCode and more) and follow its steps. No setup command needed for this.</p>
   </section>
 </div>
 
@@ -78,7 +119,7 @@
   <div class="top">
     <div class="brandline">
       <svg class="mark" viewBox="0 0 16 16" aria-hidden="true"><rect x="1" y="1" width="14" height="14" rx="3.1" fill="#18181b" stroke="#8958FE" stroke-width="2"/><path fill="#ffffff" stroke="#ffffff" stroke-width=".6" stroke-linejoin="round" d="M4.6 3.9 L7.5 11.9 L8.6 8.6 L11.9 7.5 Z"/></svg>
-      Superficial Control · by LYSIU
+      Superficial · by LYSIU
     </div>
     <h1>This is the agent browser</h1>
     <p>A Chrome window of its own for your coding agents. They open pages, click, type and fill forms here while you watch, and your everyday Chrome stays yours.</p>

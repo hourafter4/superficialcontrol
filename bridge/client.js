@@ -1,13 +1,13 @@
 // Connects a harness shim to the running native host (one per browser that has the extension).
-// SC_BROWSER says which browser: unset or "agent" is the agent browser (started if it is not up), "main" the user's own Chrome,
-// a number that host's pid.
+// SC_BROWSER says which browser: "agent" (the default on a Mac) is the agent browser, started if it is not up, "main" (the default
+// elsewhere) the user's own Chrome, a number that host's pid.
 import net from 'node:net';
 import fs from 'node:fs';
-import { RUN_DIR, parseSock } from './paths.js';
+import { RUN_DIR, browserWanted, parseSock } from './paths.js';
 import { ensureAgentBrowser } from './agent-browser.js';
 
 // The sockets SC_BROWSER allows, newest first, as full paths. `entries` is what RUN_DIR holds, each with its age.
-export function chooseSockets(entries, want = process.env.SC_BROWSER) {
+export function chooseSockets(entries, want = browserWanted()) {
   const pid = /^\d+$/.test(want || '') ? Number(want) : null;
   if (want && want !== 'agent' && want !== 'main' && pid === null) throw new Error('SC_BROWSER must be "agent", "main" or a host pid');
   const role = want === 'main' ? 'main' : 'agent';
@@ -40,11 +40,11 @@ export class BrowserClient {
   }
 
   async openSocket() {
-    const want = process.env.SC_BROWSER;   // read per call, not when this file loads: tests and scripts set it after importing it
+    const want = browserWanted();          // read per call, not when this file loads: tests and scripts set it after importing it
     let sock = await openFirst(want);
     // Nothing to talk to. Starting the agent browser is ours to do (once, under a lock); the user's own Chrome we leave alone.
-    if (!sock && (!want || want === 'agent')) await ensureAgentBrowser({ ready: async () => !!(sock = await openFirst(want)) });
-    if (!sock) throw new Error(`${want === 'main' ? 'No main Chrome connected.' : `No browser with host pid ${want}.`} Open Chrome with the Superficial Control extension (and run \`npm run install-host\` once).`);
+    if (!sock && want === 'agent') await ensureAgentBrowser({ ready: async () => !!(sock = await openFirst(want)) });
+    if (!sock) throw new Error(`${want === 'main' ? 'No main Chrome connected.' : `No browser with host pid ${want}.`} Open Chrome with the Superficial extension installed. If you have not run the setup yet, run \`npx superficial-control setup\` once (in a clone: \`npm run setup\`) and restart Chrome.`);
     let buf = '';
     sock.on('data', d => {
       buf += d;

@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { roleOf, parentCommand, browserCommand } from '../bridge/agent-browser.js';
-import { RUN_DIR, sockPath, parseSock } from '../bridge/paths.js';
+import { HOME_DIR, RUN_DIR, sockPath, parseSock } from '../bridge/paths.js';
 
 const root = path.resolve(import.meta.dirname, '..');
 const hostJs = path.join(root, 'bridge/host.js');
@@ -65,6 +65,7 @@ test('parentCommand asks /bin/ps, asks once more when ps itself fails, and belie
 test('the command to start the agent browser names this repo\'s CLI by absolute path', () => {
   assert.equal(browserCommand(), browserCommand(path.join(root, 'bridge/cli.js')));
   assert.equal(browserCommand('/a/b/bridge/cli.js'), 'node /a/b/bridge/cli.js browser');
+  assert.equal(browserCommand('/a/cli.js', `${HOME_DIR}/node/bin/node`), `${HOME_DIR}/node/bin/node /a/cli.js browser`, 'the Node.js install.sh brought is not on PATH');
 });
 
 // It is typed into a shell, so a path with a space in it is quoted, the way JSON.stringify writes a string; one without is left as it is.

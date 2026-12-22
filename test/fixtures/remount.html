@@ -1,0 +1,21 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Remount</title>
+<style>body{font:16px system-ui;margin:20px}.trg{display:inline-block;border:1px solid #888;padding:6px 12px;min-width:200px;cursor:pointer}.menu{display:none;position:absolute;border:1px solid #888;background:#fff;padding:0;margin:0;list-style:none;width:260px}.menu.on{display:block}.menu li{padding:5px 10px}</style></head>
+<body><h1>Remount</h1><p id="out">nothing chosen</p>
+<div id="host"></div>
+<script>
+// A framework that draws the widget again when the value changes: a new element, the old ref is gone, the address does not change.
+// ?reject: it draws the old value again (the page did not take the choice). ?gone: it draws the value as plain text, and the widget is gone.
+const mode = location.search;
+function mount(value) {
+  host.replaceChildren();
+  const w = document.createElement('div');
+  if (mode.includes('gone') && value !== 'Free') { w.textContent = 'Plan: ' + value; host.append(w); return; }
+  w.innerHTML = '<span>Plan</span> <div class="trg" tabindex="0"></div><ul class="menu"><li data-value="a">Free</li><li data-value="b">Pro</li><li data-value="c">Team</li></ul>';
+  const t = w.querySelector('.trg'), m = w.querySelector('.menu');
+  t.textContent = value;
+  t.onclick = () => m.classList.toggle('on');
+  for (const li of m.children) li.onclick = () => { out.textContent = 'chose ' + li.textContent; mount(mode.includes('reject') ? value : li.textContent); };
+  host.append(w);
+}
+mount('Free');
+</script></body></html>

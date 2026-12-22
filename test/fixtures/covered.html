@@ -1,0 +1,19 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Covered</title>
+<style>*{box-sizing:border-box}body{font:16px system-ui;margin:20px}td{padding:4px 12px}
+.innormal{width:90px}.inuiyear{padding-right:50px}.inuiyearspan{margin-left:-45px;color:#888}.over{position:relative;display:inline-block}.over i{position:absolute;inset:0}</style></head>
+<body><h1>Covered</h1>
+<!-- As calculator.net draws its Loan Term: the unit ("years") is a span over the right half of the box, and the middle of the box is under it. -->
+<table><tr><td>Loan Term</td><td nowrap>
+<input id="years" value="10" class="innormal inuiyear"><span class="inuiyearspan">years</span>&nbsp;
+<input id="months" value="0" class="innormal inuiyear"><span class="inuipoundspan">months</span>
+</td></tr></table>
+<!-- all of it covered (not by its label: a click on a label goes to its field): no point of the box takes a click -->
+<p><span class="over"><input id="blocked" aria-label="Blocked" value="x"><i></i></span></p>
+<!-- takes the click and the text, and puts its own value back -->
+<p><label>Rejects <input id="rejects" value="old" oninput="this.value='old'"></label></p>
+<p><label>Secret <input id="secret" type="password" value="s3cret" oninput="this.value='s3cret'"></label></p>
+<p><span class="over"><input id="blockedpw" type="password" aria-label="Blocked secret" value="s3cret"><i></i></span></p>
+<p><label>Plain <input id="plain"></label></p>
+<pre id="log"></pre>
+<script>for (const id of ['years', 'months', 'plain']) document.getElementById(id).addEventListener('focus', () => { log.textContent += id + ' focused\n'; });</script>
+</body></html>

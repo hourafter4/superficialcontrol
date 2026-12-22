@@ -4,7 +4,7 @@
 //   node bench/hard/run.mjs --models deepseek-v4.1-flash,haiku --tasks all --repeat 1 --label ladder-before
 // Models: haiku/sonnet/claude-* run through `claude -p` (its own loop); scripted / scripted-wrong are Playwright
 // runs proving the checks (no LLM); anything else is an OpenCode Go model in a plain tool loop. The Go key is read
-// at runtime from OPENCODE_API_KEY in the env file named by EVAL_ENV_FILE (default ~/fastbrowse/.env).
+// at runtime from OPENCODE_API_KEY in the env file named by EVAL_ENV_FILE (default .env in the repo root, which git ignores).
 // Writes bench/results/hard-<label>.json and prints a markdown table. Transcripts stay in the run's temp dir.
 import os from 'node:os';
 import fs from 'node:fs';
@@ -138,7 +138,7 @@ const userPrompt = job => `${job.prompt}\n\nStart by navigating to ${job.url}. W
 // A plain OpenAI-style tool loop over SC's MCP server, calling OpenCode Go directly.
 async function loopAgent(job, deadline) {
   // Only the key is read (not loaded into process.env), so it never reaches the MCP server or the browser.
-  const envFile = process.env.EVAL_ENV_FILE || path.join(os.homedir(), 'fastbrowse/.env');
+  const envFile = process.env.EVAL_ENV_FILE || path.resolve('.env');
   const key = fs.existsSync(envFile) && parseEnv(fs.readFileSync(envFile, 'utf8')).OPENCODE_API_KEY;
   if (!key) return { error: `OPENCODE_API_KEY not found in ${envFile}`, infraError: true, transcript: [] };
   const { Client } = await import('@modelcontextprotocol/sdk/client/index.js');

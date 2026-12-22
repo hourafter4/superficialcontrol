@@ -4,12 +4,14 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { AGENT_PROFILE, RUN_DIR } from './paths.js';
+import { AGENT_PROFILE, HOME_DIR, RUN_DIR } from './paths.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
-export const EXT_ID = 'gpphbacnojlglabncfbmmcinlnhghbfb';   // pinned by "key" in extension/manifest.json: the same in every profile
+// The Chrome Web Store build, and the one loaded from a clone (pinned by "key" in extension/manifest.json): each the same in every profile.
+export const EXT_IDS = ['febdmenhgffmgafdjbnnlkpdcpikcmhh', 'gpphbacnojlglabncfbmmcinlnhghbfb'];
+export const STORE = `https://chromewebstore.google.com/detail/superficial-control/${EXT_IDS[0]}`;
 export const LOCK = `${RUN_DIR}/agent-launch.lock`;        // holds the pid of the client that is starting the agent browser
 const COULD_NOT_START = 'Could not start Google Chrome for the agent browser.';
 
@@ -28,14 +30,16 @@ export function parentCommand(ppid = process.ppid, run = execFileSync) {
   return '';
 }
 
-// What the user types to start the agent browser; `sc` is only on their PATH if they linked it. It goes into a shell, so a path with
-// whitespace in it is quoted (as JSON.stringify writes a string); any other is left as it is.
-export const browserCommand = (cli = path.join(here, 'cli.js')) => `node ${/\s/.test(cli) ? JSON.stringify(cli) : cli} browser`;
+// What the user types to start the agent browser; `sc` is only on their PATH if they linked it, and so is `node` if install.sh brought its
+// own (it is under HOME_DIR then). It goes into a shell, so a path with whitespace in it is quoted (as JSON.stringify writes a string); any
+// other is left as it is.
+export const browserCommand = (cli = path.join(here, 'cli.js'), node = process.execPath) =>
+  [node.startsWith(`${HOME_DIR}/`) ? node : 'node', cli].map(p => /\s/.test(p) ? JSON.stringify(p) : p).join(' ') + ' browser';
 
 // Is the extension loaded in the profile? Chrome records it under extensions.settings. Which of its two preference files holds
 // that has not been checked against a real Chrome, so either counts; a file that cannot be read or parsed says no.
 export const extensionInstalled = (profile = AGENT_PROFILE) => ['Secure Preferences', 'Preferences'].some(file => {
-  try { return EXT_ID in JSON.parse(fs.readFileSync(`${profile}/Default/${file}`, 'utf8')).extensions.settings; }
+  try { const { settings } = JSON.parse(fs.readFileSync(`${profile}/Default/${file}`, 'utf8')).extensions; return EXT_IDS.some(id => id in settings); }
   catch { return false; }
 });
 
@@ -141,20 +145,23 @@ export function bringToFront(pid) {
   return r.status === 0 && Number.parseInt(r.stdout, 10) > 0;
 }
 
-// `sc browser`: the user asks for the agent browser, so unlike an agent's call it may take focus, open chrome://extensions and
-// say what to do next. Every run registers the native host again (launchAgentBrowser does, and so does raising a running browser),
+// `sc browser`: the user asks for the agent browser, so unlike an agent's call it may take focus, open the page to add the extension from
+// and say what to do next. That page is the Chrome Web Store, or in a clone, which has the extension's folder, chrome://extensions. Every run registers the native host again (launchAgentBrowser does, and so does raising a running browser),
 // because the side panel sends the user here when the browser does not connect. Throws if that or starting Chrome fails.
 export async function openAgentBrowser({ print = console.log } = {}) {
-  const installed = extensionInstalled();
+  const installed = extensionInstalled(), unpacked = path.resolve(here, '../extension'), clone = fs.existsSync(unpacked);
+  const url = installed ? undefined : clone ? 'chrome://extensions' : STORE;
   const pid = agentChromePid();
   let started;
-  if (pid === null) started = launchAgentBrowser({ url: installed ? undefined : 'chrome://extensions' });
-  else if (!installed) started = launchAgentBrowser({ url: 'chrome://extensions' });   // Chrome hands the page to the one that is running
+  if (pid === null) started = launchAgentBrowser({ url });
+  else if (!installed) started = launchAgentBrowser({ url });   // Chrome hands the page to the one that is running
   else started = registerHost() && (bringToFront(pid) || launchAgentBrowser());        // no window to raise: starting it again opens one
   if (!started) throw new Error(`${COULD_NOT_START} Check that Google Chrome is installed and that ${AGENT_PROFILE} can be written to.`);
-  print(installed ? `Agent browser is open (profile ${AGENT_PROFILE}).` : `One-time setup, in the agent browser's chrome://extensions tab:
+  print(installed ? `Agent browser is open (profile ${AGENT_PROFILE}).` : `${clone ? `One-time setup, in the agent browser's chrome://extensions tab:
   1. Turn on Developer mode (top right).
   2. Click Load unpacked.
-  3. Choose this folder: ${path.resolve(here, '../extension')}
+  3. Choose this folder: ${unpacked}` : `One-time setup, in the agent browser's Chrome Web Store tab:
+  1. Click Add to Chrome.
+  2. Click Add extension.`}
 Then sign in to the sites your agents need. Logins stay in this browser.`);
 }

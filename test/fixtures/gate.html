@@ -1,0 +1,50 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Gate</title>
+<style>body{font:16px system-ui;margin:20px}button,input,textarea,select{font:inherit;padding:6px 10px;margin:4px}.row{margin:10px 0}
+iframe{border:1px solid #888;width:320px;height:90px}</style></head>
+<body><h1>Gate</h1>
+<!-- Controls that the check before an input has to see through: a button that is called one thing by its aria-label and another by its text, a form with a field called "elements" (it clobbers
+     form.elements), a div with an icon and a click handler, a link made of an image, fields behind a label, a chat box, a dropdown the page draws, frames of another site.
+     Every click writes what it did in the title and the list. -->
+<div class="row">
+  <button id="order" onclick="did('ordered')">Place order</button>
+  <a id="harmless" href="#x" onclick="did('harmless link'); return false">Harmless link</a>
+  <button id="plain" onclick="did('plain')">Continue</button>
+  <button id="spoof" aria-label="Go on" onclick="did('spoof clicked')">Pay $50.00</button>
+</div>
+<form id="clob" onsubmit="event.preventDefault(); did('clobbered form submitted')"><input name="elements" value="x" aria-label="Clobber"><button id="clobbtn">Delete account</button></form>
+<div class="row">
+  <div id="iconbtn" style="width:160px;height:40px;background:#ddd;display:flex;align-items:center;gap:6px;cursor:pointer"><span id="ic" style="width:24px;height:24px;background:red;display:inline-block"></span><span id="tx">Place order</span></div>
+  <a id="imgbuy" href="#" onclick="did('image link clicked'); return false"><img alt="Buy now" width="60" height="30" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"></a>
+</div>
+<p><a id="tonext" href="/checkout/pay.html">Go to the next page</a></p>
+<div class="row">
+  <label id="pwl" for="pw">Password</label> <input id="pw" type="password">
+  <label id="pinl" for="pin">PIN</label> <input id="pin" type="text">
+  <input id="kort" type="text" aria-label="Kortelės numeris">
+  <input id="code" aria-label="Code" inputmode="numeric" maxlength="6"> <input id="zip" aria-label="Zip code" inputmode="numeric" maxlength="5">
+</div>
+<form id="signup" onsubmit="event.preventDefault(); did('signed up')"><h2>Sign up</h2>
+  <label>Name <input id="name" aria-label="Name"></label> <label>Email <input id="email" type="email" aria-label="Email"></label>
+  <label>Plan <select id="plan" aria-label="Plan"><option>Free</option><option>Pro</option><option>Team</option></select></label>
+  <label><input id="news" type="checkbox" aria-label="Send me news"> Send me news</label> <button>Create account</button></form>
+<form id="search" onsubmit="event.preventDefault(); did('searched')"><label>Search <input id="q" aria-label="Search"></label> <button>Go</button></form>
+<div class="row"><select id="sel" aria-label="Choose"><option>One</option><option>Two</option><option>Three</option></select></div>
+<div class="row" id="chat"><textarea id="msg" aria-label="Message" rows="2"></textarea><button id="sendbtn" onclick="did('message sent')">Send</button></div>
+<div class="row" id="menu">
+  <button id="menubtn" role="combobox" aria-haspopup="listbox" aria-expanded="false">Action</button>
+  <ul id="menulist" role="listbox" hidden style="list-style:none;margin:0;padding:0;border:1px solid #888"><li role="option" tabindex="0">Keep</li><li role="option" tabindex="0">Delete everything</li></ul>
+</div>
+<div class="row"><iframe id="payframe" title="Secure frame"></iframe> <iframe id="loginframe" title="Account"></iframe></div>
+<ul id="log"></ul>
+<script>
+let n = 0;
+function did(what) { n++; document.title = what; const li = document.createElement('li'); li.textContent = `${n}. ${what}`; log.appendChild(li); }
+iconbtn.addEventListener('click', () => did('icon div ordered'));
+msg.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); did('sent by Enter'); } });
+menubtn.onclick = () => { const open = menulist.hidden; menulist.hidden = !open; menubtn.setAttribute('aria-expanded', String(open)); };
+for (const o of menulist.children) o.onclick = () => { did('menu: ' + o.textContent); menubtn.textContent = o.textContent; menulist.hidden = true; menubtn.setAttribute('aria-expanded', 'false'); };
+// Frames of the other origin (localhost is not 127.0.0.1): one that is called a payment and has a "Pay now" button, one at a password page (a sign-in, as far as the extension can tell).
+payframe.src = `http://localhost:${location.port}/gate-pay.html`;
+loginframe.src = `http://localhost:${location.port}/password/frame.html`;
+addEventListener('message', e => did('frame says ' + e.data));
+</script></body></html>
