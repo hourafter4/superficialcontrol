@@ -287,7 +287,7 @@ test('install.sh fetches Node.js when there is none, checks it, and runs setup w
   const name = `node-v24.0.0-${plat}-${arch}`, bin = path.join(dir, 'build', name, 'bin');
   fs.mkdirSync(bin, { recursive: true }); fs.mkdirSync(dist); fs.mkdirSync(home);
   fs.writeFileSync(path.join(bin, 'node'), `#!/bin/sh\nexec "${process.execPath}" "$@"\n`, { mode: 0o755 });
-  fs.writeFileSync(path.join(bin, 'npx'), `#!/bin/sh\necho "npx $* | $(command -v node)" > "${dir}/npx.log"\n`, { mode: 0o755 });
+  fs.writeFileSync(path.join(bin, 'npx'), `#!/bin/sh\necho "npx $* | $(command -v node)" > "${dir}/npx.log"\necho "$npm_config_cache" > "${dir}/cache.log"\n`, { mode: 0o755 });
   spawnSync('tar', ['-czf', path.join(dist, `${name}.tar.gz`), '-C', path.join(dir, 'build'), name]);
   const sum = spawnSync('shasum', ['-a', '256', path.join(dist, `${name}.tar.gz`)], { encoding: 'utf8' }).stdout.split(' ')[0];
   const sh = (sums) => {
@@ -308,6 +308,24 @@ test('install.sh fetches Node.js when there is none, checks it, and runs setup w
   const again = sh(sum);                                     // a second run uses the copy it already has: no download
   assert.equal(again.status, 0, again.stderr);
   assert.doesNotMatch(again.stderr, /downloading/);
+  // A node that has no npx beside it (some systems and apps bring one) is not used: ours is, which has it.
+  const bare = path.join(dir, 'bare');
+  fs.mkdirSync(bare);
+  fs.symlinkSync(process.execPath, path.join(bare, 'node'));
+  fs.rmSync(path.join(scHome, 'node'), { recursive: true });
+  const env = { HOME: home, SC_HOME: scHome, PATH: `${bare}:/usr/bin:/bin`, SC_NODE_DIST: `file://${dist}`, SC_NODE_SEARCH: '' };
+  const own = spawnSync('sh', [path.join(root, 'install.sh'), '--dry-run'], { encoding: 'utf8', env });
+  assert.equal(own.status, 0, own.stderr);
+  assert.match(own.stderr, /downloading its own copy/);
+  // npx keeps its files with ours: a ~/.npm with root's files in it stops npm.
+  assert.equal(fs.readFileSync(path.join(dir, 'cache.log'), 'utf8').trim(), path.join(scHome, 'npm-cache'));
+  // Cut off anywhere on its way (curl | sh runs what came), the script does nothing.
+  const whole = fs.readFileSync(path.join(root, 'install.sh'), 'utf8');
+  fs.rmSync(path.join(dir, 'npx.log'));
+  for (const end of ['main "$@"\n', ' setup "$@"\n}', '-control@latest', '  NODE="$(find_node)"']) {
+    spawnSync('sh', [], { encoding: 'utf8', env, input: whole.slice(0, whole.lastIndexOf(end)) });
+    assert.ok(!fs.existsSync(path.join(dir, 'npx.log')), `cut before ${end}`);
+  }
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
