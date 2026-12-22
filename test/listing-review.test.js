@@ -24,6 +24,7 @@ const PAGES = {
   native: `<button role="gridcell">Gridcell day</button><button role="none">None role</button><a href="#x" role="listitem">Item link</a><button role="tab">Tab one</button>`,
   picker: picker(22),
   whole: picker(1),
+  cut: `<a href="#1" title="Boar Island (Anna Pigeon #19)">Boar Island (Anna Pigeon ...</a><a href="#2" title="The Past Never Ends">The Past…</a><a href="#3" title="Read more about it">More...</a>`,
   titles: `<h2 title="Tooltip text">Orders</h2><a href="#a" title="Opens in a new window">Terms of service</a><button title="Click here">Delete account</button><button title="Close">×</button>
 <button title="More options"><span aria-hidden="true">more_vert</span></button><form><input aria-label=Reason><button title="Click here">Delete the project</button></form>`,
   folded: `<style>button{font:8px sans-serif;padding:0;white-space:nowrap}td{padding:0;font-size:8px}</style><table>${rows}</table>`,
@@ -78,6 +79,11 @@ test('the days of a calendar whose past days are disabled are listed by their da
   assert.deepEqual(names(nav), all.slice(21), nav);
   await A.call('computer', { action: 'left_click', ref: ref(nav, /button "25 December 2026"/) });
   assert.equal(await page.title(), 'day 25');
+});
+
+test('a text that the page cut short is said in full by its title', async () => {
+  const { nav } = await open('cut');
+  for (const n of ['Boar Island (Anna Pigeon #19)', 'The Past Never Ends', 'More...']) assert.ok(nav.includes(`link ${JSON.stringify(n)}`), `${n}\n${nav}`);
 });
 
 test('the text of a link, button or heading names it before its title; a glyph or a picture leaves the title', async () => {

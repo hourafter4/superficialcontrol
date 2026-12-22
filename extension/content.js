@@ -213,7 +213,11 @@
     if (own('placeholder')) return clip(el.placeholder);
     if (el.type === 'file') return 'Choose file' + (el.multiple ? 's' : '');
     if (own('alt')) return clip(el.alt);
-    if (own('title')) return clip((TEXT_FIRST.has(r) && words(el)) || el.title);
+    if (own('title')) {
+      // (A text that the page cut short, "Boar Island (Anna ...", is said in full by such a title: then the title it is.)
+      const said = TEXT_FIRST.has(r) ? words(el) : '', cut = said.replace(/\s*(?:\.{3}|…)$/, '');
+      return clip(said && !(cut && fold(el.title).startsWith(fold(cut))) ? said : el.title);
+    }
     if (['textbox', 'searchbox', 'combobox', 'listbox', 'spinbutton', 'slider'].includes(r)) return nearby(el) || (r === 'slider' ? headerOf(el) : '');
     // Unlabelled checkboxes/radios (custom-styled lists, e.g. a todo row): use the row's text.
     if (r === 'checkbox' || r === 'radio') {
