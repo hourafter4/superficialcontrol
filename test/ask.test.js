@@ -341,3 +341,78 @@ test('the task box grows from 2 rows to at most 6, and shrinks back after Run', 
   assert.equal(await rows(2), 2, 'back to 2 rows once the task is sent');
   await panel.locator('.answer').waitFor({ timeout: 30000 });         // let the run finish before the next test
 });
+
+test('two identical commands in one reply: the failure of the first is shown on the first', async () => {
+  // The whole reply arrives at once, so that both commands have a row before the first one fails.
+  const writer = await mockLLM({ chunk: 1000, script: messages => messages.length === 2 ? 'C ref_999\nC ref_999\n<<END>>' : 'A done\n<<END>>' });
+  try {
+    await useModel(writer.base);
+    await freshForm();
+    const panel = await openPanel();
+    await panel.fill('#task', 'Click it twice');
+    await panel.click('#go');
+    await panel.locator('.answer').waitFor({ timeout: 30000 });
+    const rows = await panel.locator('.step .act').evaluateAll(els => els.map(e => ({ bad: e.classList.contains('bad'), why: !!e.querySelector('.why') })));
+    assert.deepEqual(rows, [{ bad: true, why: true }, { bad: false, why: false }]);
+  } finally { writer.srv.close(); }
+});
+
+// Chrome stops a service worker now and then, and the panel's port goes with it. These two are last: `sw` is the worker that was stopped. Each acts on a
+// tab of its own, one that no worker has a debugger on yet (a new worker cannot attach to a tab the one before it left attached).
+async function panelOnNewTab(url) {
+  const target = await ctx.newPage();
+  opened.push(target);
+  await target.goto(url);
+  const panel = await openPanel(null);
+  const id = await panel.evaluate(async u => (await chrome.tabs.query({ url: u }))[0].id, url);
+  await panel.goto(`chrome-extension://${EXT_ID}/sidepanel.html?tab=${id}`);
+  await panel.waitForFunction(() => document.getElementById('modelTag').textContent);
+  return panel;
+}
+async function stopWorker(panel) {
+  const cdp = await ctx.newCDPSession(panel);
+  await cdp.send('ServiceWorker.enable');
+  await cdp.send('ServiceWorker.stopAllWorkers');
+  await cdp.detach();
+}
+
+test('after the service worker restarts, Run works again in a panel that stayed open', async () => {
+  await useModel(llm.base);
+  const panel = await panelOnNewTab(`${base}/form.html?restarted`);
+  await stopWorker(panel);
+  await new Promise(r => setTimeout(r, 1500));
+  await panel.fill('#task', TASK);
+  await panel.click('#go');
+  await panel.locator('.answer, .error').first().waitFor({ timeout: 30000 });
+  assert.deepEqual(await panel.locator('.error').allInnerTexts(), []);
+  assert.match(await panel.locator('.answer').innerText(), /Signed up as Ada/);
+});
+
+test('a tool call in flight when the service worker stops fails with a plain message, and the run goes on', async () => {
+  const asked = [];
+  const site = http.createServer((req, res) => {
+    asked.push(req.url);
+    setTimeout(() => { res.writeHead(200, { 'content-type': 'text/html' }); res.end('<title>Slow</title><p>slow</p>'); }, 3000);
+  });
+  await new Promise(r => site.listen(0, '127.0.0.1', r));
+  let told = '';
+  const writer = await mockLLM({ script: messages => {
+    if (messages.length === 2) return `N http://127.0.0.1:${site.address().port}/slow\n<<END>>`;
+    told = messages.at(-1).content;
+    return 'A done\n<<END>>';
+  } });
+  try {
+    const panel = await panelOnNewTab(`${base}/form.html?inflight`);
+    await panel.evaluate(u => chrome.storage.local.set({ provider: 'openai', baseUrl: u, model: 'mock-agent' }), writer.base);
+    await panel.locator('#modelTag', { hasText: 'mock-agent' }).waitFor();
+    await panel.fill('#task', 'Open the slow page');
+    await panel.click('#go');
+    for (let i = 0; i < 200 && !asked.includes('/slow'); i++) await new Promise(r => setTimeout(r, 50));
+    await stopWorker(panel);
+    await panel.locator('.answer, .error').first().waitFor({ timeout: 20000 });
+    assert.equal(await panel.locator('.act.bad .why').innerText(), 'The extension restarted while this was running.');
+    assert.match(told, /Current page:\n/);
+    assert.doesNotMatch(told, /disconnected port/, 'what was asked after it went over a new port');
+    await panel.locator('#go').waitFor({ timeout: 5000 });
+  } finally { site.closeAllConnections(); site.close(); writer.srv.close(); }
+});

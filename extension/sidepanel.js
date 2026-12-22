@@ -11,9 +11,14 @@ let running = null;
 let chatSession = newSession();       // OpenCode Go wants one id per chat; New chat makes another
 
 // ---------- settings ----------
+const SETTINGS = ['animate', 'permMode', 'confirmActions', 'askWait'];       // what Save writes
+const storedModel = s => ({ provider: s.provider || 'openai', baseUrl: s.baseUrl || '', apiKey: s.apiKey || '', model: s.model || '', preset: s.preset || '' });
+// Every field as settings show it, from what is stored.
+const storedFields = s => ({ ...modelFields(storedModel(s)), animate: s.animate === false ? 'off' : s.animate === 'smooth' ? 'smooth' : 'fast', permMode: ['act', 'sensitive'].includes(s.permMode) ? s.permMode : 'ask',
+  confirmActions: ['all', 'off'].includes(s.confirmActions) ? s.confirmActions : 'money', askWait: ['0', '2', '5', '10', '30'].includes(String(s.askWait)) ? String(s.askWait) : '10' });
 async function loadSettings() {
-  const s = await chrome.storage.local.get([...FIELDS, 'preset', 'animate', 'permMode', 'confirmActions', 'askWait', 'sites']);
-  cfg = { provider: s.provider || 'openai', baseUrl: s.baseUrl || '', apiKey: s.apiKey || '', model: s.model || '', preset: s.preset || '' };
+  const s = await chrome.storage.local.get([...FIELDS, 'preset', ...SETTINGS, 'sites']);
+  cfg = storedModel(s);
   // A model saved before the picker (or its address typed under Other) has no preset that names its provider, and agent.js decides
   // from the preset whether OpenCode Go's session header goes along. The address says which provider it is: write that back.
   const found = byAddress(cfg);
@@ -21,8 +26,7 @@ async function loadSettings() {
     cfg.preset = found;
     await chrome.storage.local.set({ preset: found });
   }
-  savedFields = { ...modelFields(cfg), animate: s.animate === false ? 'off' : s.animate === 'smooth' ? 'smooth' : 'fast', permMode: ['act', 'sensitive'].includes(s.permMode) ? s.permMode : 'ask',
-    confirmActions: ['all', 'off'].includes(s.confirmActions) ? s.confirmActions : 'money', askWait: ['0', '2', '5', '10', '30'].includes(String(s.askWait)) ? String(s.askWait) : '10' };
+  savedFields = storedFields(s);
   fillFields();
   renderSites(s.sites || {});
   applyModel();
@@ -30,11 +34,14 @@ async function loadSettings() {
 const modelFields = c => Object.fromEntries(FIELDS.map(f => [f, c[f]]));
 // A model is saved (at start-up, or by Connect): everything that shows or uses it follows.
 function applyModel() {
+  showModel();
+  renderPicker();
+}
+function showModel() {
   $('modelTag').textContent = cfg.model ? `${cfg.model}` : 'No model set';
   renderHere();
   $('modelHint').hidden = true;
   $('task').required = !needsModel();          // with no model, Run opens settings even on an empty box
-  renderPicker();
 }
 function needsModel() { return !cfg.model || (cfg.provider === 'openai' && !cfg.baseUrl); }
 function fillFields() {
@@ -378,7 +385,27 @@ function renderSites(sites) {
     li.append(b); ul.append(li);
   }
 }
-chrome.storage.onChanged.addListener(c => { if (c.sites) renderSites(c.sites.newValue || {}); });
+// Every window has a panel of its own: what another one saves (or disconnects) shows here too. A field edited here and not saved stays as it is.
+async function followSaved() {
+  const s = await chrome.storage.local.get([...FIELDS, 'preset', ...SETTINGS]);
+  const next = storedModel(s), fields = storedFields(s), was = savedFields, open = card;
+  const newModel = [...FIELDS, 'preset'].some(f => next[f] !== cfg[f]);
+  const from = needsModel() ? '' : presetOf(cfg);     // whose key and model an open card may be showing
+  cfg = next; savedFields = fields;
+  for (const [id, v] of Object.entries(fields)) {
+    if ($(id).value !== was[id] || (open && v && FIELDS.includes(id))) continue;     // an open card is emptied, never given another connection's key
+    $(id).value = v;
+  }
+  syncProvider();
+  if (!newModel) return;
+  showModel();
+  if (!open) renderPicker();
+  else if (!open.touched && open.p.id === from) openCard(open.p);
+}
+chrome.storage.onChanged.addListener(c => {
+  if (c.sites) renderSites(c.sites.newValue || {});
+  if ([...FIELDS, 'preset', ...SETTINGS].some(k => k in c)) followSaved();
+});
 function syncProvider() {
   $('baseUrl').placeholder = $('provider').value === 'anthropic' ? 'https://api.anthropic.com' : 'https://openrouter.ai/api/v1';
 }
@@ -387,9 +414,10 @@ $('gear').onclick = () => { $('settings').hidden = !$('settings').hidden; };
 // Save keeps the rest of settings (animation, site access, what an agent is asked about, how long an agent waits for the user). The model is saved by Connect, after its check; a card
 // that was filled in is connected first, so pressing Save never drops what was typed. If it does not connect, nothing says Saved and settings stay open on it.
 $('save').onclick = async () => {
-  const pace = $('animate').value, permMode = $('permMode').value, confirmActions = $('confirmActions').value, askWait = $('askWait').value;
-  await chrome.storage.local.set({ animate: pace === 'off' ? false : pace, permMode, confirmActions, askWait: +askWait });
-  Object.assign(savedFields, { animate: pace, permMode, confirmActions, askWait });
+  // Only what was changed here: a panel that has been open since before must not put another window's safety settings back.
+  const changed = Object.fromEntries(SETTINGS.filter(id => $(id).value !== savedFields[id]).map(id => [id, $(id).value]));
+  await chrome.storage.local.set({ ...changed, ...(changed.animate === 'off' && { animate: false }), ...(changed.askWait && { askWait: +changed.askWait }) });
+  Object.assign(savedFields, changed);
   if (card?.touched && !$('connectModel').hidden && !(await connect())) return;
   $('save').textContent = 'Saved';
   clearTimeout(saveTimer);                     // a second Save before the first one closes settings must not leave two timers
@@ -652,15 +680,24 @@ $('connectModel').onclick = () => connect();
 $('saveAnyway').onclick = () => connect({ anyway: true });
 
 // ---------- browser bridge (through the service worker) ----------
-const port = chrome.runtime.connect({ name: 'panel' });
 const waiting = new Map();
-let nextId = 0;
-port.onMessage.addListener(m => {
-  const w = waiting.get(m.id);
-  if (!w) return;
-  waiting.delete(m.id);
-  m.error ? w.reject(new Error(m.error)) : w.resolve(m.result);
-});
+let port, nextId = 0;
+function connectWorker() {
+  port = chrome.runtime.connect({ name: 'panel' });
+  port.onMessage.addListener(m => {
+    const w = waiting.get(m.id);
+    if (!w) return;
+    waiting.delete(m.id);
+    m.error ? w.reject(new Error(m.error)) : w.resolve(m.result);
+  });
+  port.onDisconnect.addListener(() => {     // the service worker stopped or restarted: what was asked on this port gets no answer, and the next call needs a new one
+    void chrome.runtime.lastError;
+    for (const w of waiting.values()) w.reject(new Error('The extension restarted while this was running.'));
+    waiting.clear();
+    connectWorker();
+  });
+}
+connectWorker();
 function tool(name, args, tabId) {
   const id = ++nextId;
   return new Promise((resolve, reject) => {
@@ -721,8 +758,8 @@ const add = (cls, html) => {
 function render(ev, state) {
   if (ev.type === 'step') {
     state.card = add('step');
-    state.acts = new Map();                        // command line -> its row
-    state.outs = new Map();                        // command line -> its reply, in Details
+    state.acts = new Map();                        // command's number in the reply -> its row
+    state.outs = new Map();                        // command's number -> its reply, in Details
     state.think = el('div', 'think');
     state.think.append(el('span', 'st'), el('span', null, 'Thinking…'));
     state.raw = el('div', 'raw');
@@ -739,15 +776,15 @@ function render(ev, state) {
     const raw = el('div');
     raw.append(el('code', null, ev.line), el('span'));
     state.raw.append(raw);
-    state.acts.set(ev.line, a);
-    state.outs.set(ev.line, raw.lastChild);
+    state.acts.set(ev.row, a);
+    state.outs.set(ev.row, raw.lastChild);
     log.scrollTop = log.scrollHeight;
   }
   if (ev.type === 'result') {
-    let a = state.acts?.get(ev.line);
-    if (!a) { render({ type: 'line', line: ev.line }, state); a = state.acts.get(ev.line); }
+    let a = state.acts?.get(ev.row);
+    if (!a) { render({ type: 'line', row: ev.row, line: ev.line }, state); a = state.acts.get(ev.row); }
     a.className = 'act ' + (ev.ok ? 'ok' : 'bad');
-    state.outs.get(ev.line).textContent = ev.text.length > 300 ? ev.text.slice(0, 299) + '…' : ev.text;
+    state.outs.get(ev.row).textContent = ev.text.length > 300 ? ev.text.slice(0, 299) + '…' : ev.text;
     if (!ev.ok) a.append(el('span', 'why', ev.text.length > 140 ? ev.text.slice(0, 139) + '…' : ev.text));   // a failure is said where it happened
   }
   if (ev.type === 'timing') {

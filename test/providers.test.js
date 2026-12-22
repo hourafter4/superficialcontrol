@@ -114,7 +114,7 @@ test('checkConnection, OpenAI-compatible: one small chat call, then ok', async (
   assert.equal(calls[0].url, 'https://api.example.test/v1/chat/completions', 'the trailing slash is not doubled');
   assert.equal(calls[0].init.method, 'POST');
   assert.deepEqual(calls[0].init.headers, { 'content-type': 'application/json', authorization: 'Bearer sk-test' });
-  assert.deepEqual(calls[0].body, { model: 'm-1', messages: [{ role: 'user', content: 'Reply with OK' }], max_tokens: 5, stream: false });
+  assert.deepEqual(calls[0].body, { model: 'm-1', messages: [{ role: 'user', content: 'Reply with OK' }], max_tokens: 5, stream: false, stop: ['<<END>>'], temperature: 0 });
   assert.ok(calls[0].init.signal instanceof AbortSignal, 'the call can be cut off');
 
   await checkConnection({ ...CHAT, apiKey: '' }, { fetch });
@@ -194,7 +194,7 @@ test('checkConnection, Anthropic: the native path and the headers the agent send
   assert.deepEqual(calls[0].init.headers, {
     'content-type': 'application/json', 'x-api-key': 'sk-ant-test', 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true',
   });
-  assert.deepEqual(calls[0].body, { model: 'claude-sonnet-5-5', max_tokens: 5, messages: [{ role: 'user', content: 'Reply with OK' }] });
+  assert.deepEqual(calls[0].body, { model: 'claude-sonnet-5-5', max_tokens: 5, messages: [{ role: 'user', content: 'Reply with OK' }], stop_sequences: ['<<END>>'] });
   await checkConnection({ ...cfg, baseUrl: 'http://127.0.0.1:1234' }, { fetch });
   assert.equal(calls[1].url, 'http://127.0.0.1:1234/v1/messages');
 });
@@ -249,6 +249,18 @@ test('the check sends the same Anthropic headers the agent does', async t => {
   const pick = h => ({ type: h['content-type'], key: h['x-api-key'], version: h['anthropic-version'], browser: h['anthropic-dangerous-direct-browser-access'] });
   assert.deepEqual(pick(cap.seen[1]), pick(cap.seen[0]));
   assert.equal(pick(cap.seen[1]).key, 'sk-ant-test');
+});
+
+test('the check sends the temperature and stop parameters that a run sends, so it does not pass where a run is refused', async t => {
+  let sent;
+  t.mock.method(globalThis, 'fetch', async (url, init) => { sent = JSON.parse(init.body); return new Response('data: [DONE]\n\n', { status: 200 }); });
+  const pick = body => Object.fromEntries(Object.entries(body).filter(([k]) => ['temperature', 'stop', 'stop_sequences'].includes(k)));
+  for (const cfg of [{ ...CHAT, provider: 'anthropic', preset: 'claude' }, { ...CHAT, preset: 'openai' }, CHAT]) {
+    await drain(streamText(cfg, 'sys', [{ role: 'user', content: 'hi' }], undefined, {}));
+    const run = pick(sent);
+    await checkConnection(cfg);
+    assert.deepEqual(pick(sent), run, `${cfg.provider}, ${cfg.preset}`);
+  }
 });
 
 // ---------- the picker, in the side panel ----------
@@ -415,7 +427,7 @@ test('Connect checks first, then saves the model and shows "<Name> over <model>"
   assert.equal(stub.length, 1, 'one check call');
   assert.equal(stub[0].path, '/llm/v1/chat/completions');
   assert.equal(stub[0].headers.authorization, 'Bearer good-key');
-  assert.deepEqual(stub[0].body, { model: 'stub-model', messages: [{ role: 'user', content: 'Reply with OK' }], max_tokens: 5, stream: false });
+  assert.deepEqual(stub[0].body, { model: 'stub-model', messages: [{ role: 'user', content: 'Reply with OK' }], max_tokens: 5, stream: false, stop: ['<<END>>'], temperature: 0 });
   assert.deepEqual(await saved(), { provider: 'openai', baseUrl: `${base}/llm/v1`, apiKey: 'good-key', model: 'stub-model', preset: 'other' });
   assert.equal(await page.innerText('#currentText'), 'Other\nstub-model');
   assert.equal(await page.locator('#card').isVisible(), false, 'the section collapsed to the row');
@@ -595,7 +607,7 @@ test('Claude is checked on the native path with the key in x-api-key', async t =
   await page.locator('#current').waitFor();
   assert.equal(calls[0].headers['x-api-key'], 'sk-ant-test');
   assert.equal(calls[0].headers['anthropic-dangerous-direct-browser-access'], 'true');
-  assert.deepEqual(calls[0].body, { model: 'claude-sonnet-5-5', max_tokens: 5, messages: [{ role: 'user', content: 'Reply with OK' }] });
+  assert.deepEqual(calls[0].body, { model: 'claude-sonnet-5-5', max_tokens: 5, messages: [{ role: 'user', content: 'Reply with OK' }], stop_sequences: ['<<END>>'] });
   assert.deepEqual(await saved(), { provider: 'anthropic', baseUrl: 'https://api.anthropic.com', apiKey: 'sk-ant-test', model: 'claude-sonnet-5-5', preset: 'claude' });
 });
 
@@ -1121,9 +1133,10 @@ test('every state fits 360 px, and the new controls are at least 44 px tall', as
 });
 
 test('what is pressed gives scale .97 on the panel\'s easing, and does not move under reduced motion', async t => {
-  const page = await openPanel(t);
+  const page = await openPanel(t, GO);                        // a panel follows what is saved, so both are on the connected provider: one of them is asked for the grid
   const connected = await openPanel(t, GO);
   await page.click('#gear');
+  await page.click('#change');
   await connected.click('#gear');
   const pressed = async (p, sel) => {                         // hold the button down, read how it looks, let go away from it so nothing is clicked
     await p.hover(sel);

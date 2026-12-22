@@ -440,3 +440,80 @@ test('prefers-reduced-motion: no rise, open, pulse or spin animation, no transfo
   await page.hover('#save');
   assert.equal(await page.evaluate(() => getComputedStyle(document.getElementById('save')).transform), 'none', 'no hover lift either');
 });
+
+// ---------- one panel per window ----------
+const all = () => sw.evaluate(() => chrome.storage.local.get(null));
+// A second panel on what is stored, as another window has.
+async function otherPanel(t) {
+  const page = await ctx.newPage();
+  t.after(() => page.close());
+  await page.goto(`chrome-extension://${EXT_ID}/sidepanel.html`);
+  await page.waitForFunction(() => document.getElementById('modelTag').textContent !== '');
+  return page;
+}
+const save = async page => {
+  await page.click('#save');
+  await page.waitForFunction(() => document.getElementById('save').textContent === 'Saved');
+  await page.locator('#settings').waitFor({ state: 'hidden' });
+};
+const settles = (page, id, value) => page.waitForFunction(([i, v]) => document.getElementById(i).value === v, [id, value], { timeout: 3000 });
+
+test('Save writes only the settings changed in this panel', async t => {
+  const page = await openPanel(t);
+  await page.click('#gear');
+  await page.selectOption('#animate', 'off');
+  await save(page);
+  const s = await all();
+  assert.deepEqual([s.animate, s.permMode, 'confirmActions' in s, 'askWait' in s], [false, 'ask', false, false], 'what was not touched is not written');
+});
+
+test('a panel follows what another window saves, but not over an edit of its own', async t => {
+  const a = await openPanel(t);
+  const b = await otherPanel(t);
+  await a.click('#gear');
+  await a.selectOption('#animate', 'off');                       // edited here, not saved
+  await b.click('#gear');
+  await b.selectOption('#animate', 'fast');
+  await b.selectOption('#permMode', 'sensitive');
+  await b.selectOption('#confirmActions', 'all');
+  await b.selectOption('#askWait', '30');
+  await save(b);
+  await settles(a, 'permMode', 'sensitive');
+  assert.deepEqual(await a.evaluate(() => ['animate', 'confirmActions', 'askWait'].map(id => document.getElementById(id).value)), ['off', 'all', '30']);
+  await save(a);
+  const s = await all();
+  assert.deepEqual([s.animate, s.permMode, s.confirmActions, s.askWait], [false, 'sensitive', 'all', 30]);
+  await b.click('#gear');
+  assert.equal(await b.inputValue('#animate'), 'off', 'and with its settings closed a panel follows too');
+});
+
+test('Disconnect in one panel takes the model and the key out of the others', async t => {
+  const a = await openPanel(t);
+  const b = await otherPanel(t);
+  const c = await otherPanel(t);
+  await c.click('#gear');
+  await openOther(c);                                            // the connected provider's card, key and model filled in
+  assert.equal(await c.inputValue('#apiKey'), 'sk-saved');
+  await b.click('#gear');
+  await b.click('#disconnect');
+  for (const page of [a, c]) {
+    await settles(page, 'apiKey', '');
+    assert.equal(await page.textContent('#modelTag'), 'No model set');
+    assert.notEqual(await page.inputValue('#model'), 'saved-model');
+  }
+  await a.click('#gear');
+  assert.equal(await a.locator('#current').isVisible(), false);
+  assert.equal(await a.locator('#picks').isVisible(), true);
+});
+
+test('a card being filled in keeps what was typed, and is never given the key of a model another window connects', async t => {
+  const a = await openPanel(t);
+  const b = await otherPanel(t);
+  await a.click('#gear');
+  await openOther(a);
+  await a.fill('#model', 'typed-model');
+  await b.evaluate(() => chrome.storage.local.set({ provider: 'anthropic', baseUrl: 'https://api.anthropic.com', apiKey: 'sk-ant-other', model: 'claude-other', preset: 'claude' }));
+  await a.waitForFunction(() => document.getElementById('modelTag').textContent === 'claude-other', null, { timeout: 3000 });
+  assert.deepEqual(await a.evaluate(() => ['provider', 'baseUrl', 'apiKey', 'model'].map(id => document.getElementById(id).value)), ['openai', SEED.baseUrl, 'sk-saved', 'typed-model']);
+  assert.equal(await a.locator('#card').isVisible(), true);
+});
