@@ -8,7 +8,7 @@ import { z } from 'zod';
 import { BrowserClient } from './client.js';
 import { mcpName, who } from './identity.js';
 import { log } from './paths.js';
-import { ACTIONS, actionOf, refOf, expectOf, fieldsOf, prepare } from './compat.js';
+import { ACTIONS, actionOf, refOf, tabOf, expectOf, fieldsOf, prepare } from './compat.js';
 
 const server = new McpServer({ name: 'superficial-control', version: '0.1.0' },
   { instructions: 'Use these tools for anything in the user\'s web browser: they drive the user\'s own Chrome, where the user is signed in. On your first navigate or tabs_create call, also pass task and model, so the user can tell their agents apart. When your task is done, close the tabs you opened (tabs_close). It needs no tabId: it closes them all (not a tab the user is using) and says which.' });
@@ -32,7 +32,8 @@ function withRules(content) {
   return i < 0 ? [...content, { type: 'text', text: RULES }] : content.map((c, j) => j === i ? { ...c, text: `${c.text}\n\n${RULES}` } : c);
 }
 
-const tabId = z.number().optional().describe('Tab (from tabs_context); default: the current tab.');
+const tab = z.preprocess(tabOf, z.number());          // "123" is taken for 123, like the ref below
+const tabId = tab.optional().describe('Tab (from tabs_context); default: the current tab.');
 const about = {
   task: z.string().optional().describe('First call: what you\'re doing in 2-4 words; names your tab group'),
   model: z.string().optional().describe('First call: your own model ID, only if you know it exactly; otherwise leave it out'),
@@ -77,7 +78,7 @@ const TOOLS = {
       scroll_direction: z.enum(['up', 'down', 'left', 'right']).optional(),
       scroll_amount: z.number().optional(),
       to_text: z.string().optional(),
-      duration: z.number().optional(),
+      duration: z.number().optional().describe('wait: seconds, at most 10 seconds in one call'),
       expect,
       tabId,
     },
@@ -106,7 +107,7 @@ const TOOLS = {
     },
   },
   request_user: {
-    description: 'Hand the tab to the user and wait: for signing in, 2FA, CAPTCHA, payment details, or a decision you should not make. The browser focuses the tab, notifies the user and shows a card with "Done, continue" / "I won\'t". Returns when they answer (with the page they ended on); after timeout_s (max 50) with "still waiting": call it again while it says so (the user was notified and may take minutes). If nobody comes to the tab for the wait the user set (10 min unless changed), it says so, and you stop and ask the user in your reply. When the user tells you they are finished, call with user_done: true. Never type passwords the user did not give you.',
+    description: 'Hand the tab to the user and wait: for signing in, 2FA, CAPTCHA, payment details, or a decision you should not make. The browser focuses the tab, notifies the user and shows a card with "Done" / "Decline". Returns when they answer (with the page they ended on); after timeout_s (max 50) with "still waiting": call it again while it says so (the user was notified and may take minutes). If nobody comes to the tab for the wait the user set (10 min unless changed), it says so, and you stop and ask the user in your reply. When the user tells you they are finished, call with user_done: true. Never type passwords the user did not give you.',
     inputSchema: { reason: z.string().optional().describe('What the user should do, e.g. "Sign in to GitHub"'), kind: z.enum(['login', 'captcha', 'confirm', 'other']).optional(), timeout_s: z.number().optional(), user_done: z.boolean().optional().describe('The user said they finished (e.g. in chat): close the request and continue'), tabId },
   },
   tabs_context: {
@@ -115,7 +116,7 @@ const TOOLS = {
   },
   tabs_close: {
     description: 'Close tabs this session opened when your task is done: with no tabId, all of them (the reply says which); with tabId, only that one. A tab the user is using is kept for them, not closed.',
-    inputSchema: { tabId: z.number().optional().describe('Tab to close; leave it out to close all the tabs you opened') },
+    inputSchema: { tabId: tab.optional().describe('Tab to close; leave it out to close all the tabs you opened') },
   },
   tabs_create: {
     description: 'Open a new tab in this session\'s tab group and make it current; the reply gives its tabId. It opens in the background unless foreground is true. Close it with tabs_close when your task is done.',
