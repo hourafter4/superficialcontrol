@@ -38,10 +38,13 @@ export const browserCommand = (cli = path.join(here, 'cli.js'), node = stableNod
 
 // Is the extension loaded in the profile? Chrome records it under extensions.settings. Which of its two preference files holds
 // that is (Secure Preferences for Chrome 159 on a Mac) is not promised, so either counts; a file that cannot be read or parsed says no.
-export const extensionInstalled = (profile = AGENT_PROFILE) => ['Secure Preferences', 'Preferences'].some(file => {
-  try { const { settings } = JSON.parse(fs.readFileSync(`${profile}/Default/${file}`, 'utf8')).extensions; return EXT_IDS.some(id => id in settings); }
-  catch { return false; }
+const installed = profile => ['Secure Preferences', 'Preferences'].flatMap(file => {
+  try { const { settings } = JSON.parse(fs.readFileSync(`${profile}/Default/${file}`, 'utf8')).extensions; return EXT_IDS.filter(id => id in settings).map(id => settings[id]?.path ?? ''); }
+  catch { return []; }
 });
+export const extensionInstalled = (profile = AGENT_PROFILE) => installed(profile).length > 0;
+// The store build is in <id>/<version>_<n>. One from before 0.4.0 fails to open a tab where there is no window ("No current window").
+const needsWindow = () => installed(AGENT_PROFILE).some(dir => /^[a-p]{32}\/0\.[0-3]\./.test(dir));
 
 const processList = () => {
   try { return execFileSync('/bin/ps', ['-axo', 'pid=,command='], { encoding: 'utf8', maxBuffer: 1 << 26, stdio: ['ignore', 'pipe', 'ignore'] }); }
@@ -77,7 +80,7 @@ function registerHost() {
 export function launchAgentBrowser({ background = false, url } = {}) {
   if (!registerHost()) return false;
   const open = spawnSync(process.env.SC_OPEN || '/usr/bin/open', [...(background ? ['-g'] : []), '-na', 'Google Chrome', '--args',
-    `--user-data-dir=${AGENT_PROFILE}`, '--no-first-run', '--no-default-browser-check', ...(background ? ['--no-startup-window'] : []), ...(url ? [url] : [])], { stdio: 'ignore' });
+    `--user-data-dir=${AGENT_PROFILE}`, '--no-first-run', '--no-default-browser-check', ...(background && !needsWindow() ? ['--no-startup-window'] : []), ...(url ? [url] : [])], { stdio: 'ignore' });
   return open.status === 0;
 }
 
@@ -157,15 +160,15 @@ export function bringToFront(pid) {
 // (launchAgentBrowser does, and so does raising a running browser), because the side panel sends the user here when the browser does
 // not connect. Throws if that or starting Chrome fails.
 export async function openAgentBrowser({ print = console.log } = {}) {
-  const installed = extensionInstalled(), unpacked = path.resolve(here, '../extension'), clone = fs.existsSync(unpacked);
-  const url = installed || clone ? undefined : STORE;
+  const ready = extensionInstalled(), unpacked = path.resolve(here, '../extension'), clone = fs.existsSync(unpacked);
+  const url = ready || clone ? undefined : STORE;
   const pid = agentChromePid();
   let started;
   if (pid === null) started = launchAgentBrowser({ url });
-  else if (!installed) started = launchAgentBrowser({ url });   // Chrome hands the page to the one that is running, or opens it a window
+  else if (!ready) started = launchAgentBrowser({ url });   // Chrome hands the page to the one that is running, or opens it a window
   else started = registerHost() && (bringToFront(pid) || launchAgentBrowser());        // no window to raise: starting it again opens one
   if (!started) throw new Error(`${COULD_NOT_START} Check that Google Chrome is installed and that ${AGENT_PROFILE} can be written to, or set SC_BROWSER=main to have your agents use your own browser.`);
-  print(installed ? `Agent browser is open (profile ${AGENT_PROFILE}).` : `${clone ? `One-time setup, in the agent browser:
+  print(ready ? `Agent browser is open (profile ${AGENT_PROFILE}).` : `${clone ? `One-time setup, in the agent browser:
   1. Type chrome://extensions in the address bar and press Return.
   2. Turn on Developer mode (top right).
   3. Click Load unpacked.

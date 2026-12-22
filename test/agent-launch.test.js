@@ -450,6 +450,18 @@ test('a lock older than a minute is taken over even if its pid is alive', async 
   } finally { other.kill(); }
 });
 
+test('an extension older than 0.4.0 gets a window at the start: it cannot make one for the first tab', async () => {
+  const start = path => {
+    reset();
+    fs.mkdirSync(`${AGENT_PROFILE}/Default`, { recursive: true });
+    fs.writeFileSync(`${AGENT_PROFILE}/Default/Secure Preferences`, JSON.stringify({ extensions: { settings: { [STORE_ID]: { path } } } }));
+    launchAgentBrowser({ background: true });
+    return calls()[0].includes('--no-startup-window');
+  };
+  assert.equal(start(`${STORE_ID}/0.3.4_1`), false);
+  for (const path of [`${STORE_ID}/0.4.0_0`, `${STORE_ID}/0.10.0_0`, `${STORE_ID}/1.0.0_0`, '/Users/x/0.3.4/extension']) assert.equal(start(path), true, path);
+});
+
 // ---- `sc browser`: what the user asks for may take focus, open the extension's store page and print what to do next ----------
 
 const osa = () => (fs.existsSync(OSA_CALLS) ? fs.readFileSync(OSA_CALLS, 'utf8').trim().split('\n') : []);   // one argument a line

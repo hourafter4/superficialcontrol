@@ -59,7 +59,7 @@ Expect a long review. The `debugger` permission and access to all sites (`<all_u
 
 ## Publishing updates
 
-**0.4.0: the store first, then npm and `main`.** Its bridge starts the agent browser with no window, and an extension older than 0.4.0 cannot open a tab there ("No current window"). So publish the npm package, and merge to `main`, only when the store serves 0.4.0.
+**0.4.0: the store first, then npm.** With an older extension the bridge still works, but starts the agent browser with a window, which takes the focus for a second or two, and the welcome page there is the everyday one.
 
 1. Bump `version` in `extension/manifest.json` (the store rejects a package whose version is not higher than the last one). Keep `package.json` in step.
 2. `npm run package`.
