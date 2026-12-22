@@ -16,7 +16,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { AGENT_PROFILE, HOME_DIR, stableNode } from './paths.js';
+import { AGENT_PROFILE, HOME_DIR, defaultBrowser, stableNode } from './paths.js';
 import { EXT_IDS, STORE, browserCommand, extensionInstalled } from './agent-browser.js';
 import { stage } from './stage.js';
 
@@ -26,7 +26,7 @@ const NODE = stableNode();                     // absolute: GUI apps start serve
 const H = process.env.HOME || os.homedir();
 const APPS = process.env.SC_APPS_DIR ?? '/Applications';     // where a Mac app is before its first start made its folders (tests: their own)
 
-const mac = process.platform === 'darwin';     // where the agent browser runs, for now
+const agentBrowser = defaultBrowser() === 'agent';   // what agents use here unless SC_BROWSER says otherwise: a Mac with Google Chrome
 const args = process.argv.slice(2);
 const dry = args.includes('--dry-run');
 const remove = args.includes('--remove');
@@ -52,11 +52,18 @@ const has = bin => !!which(bin);
 const run = (bin, argv) => {
   if (dry) return { ok: true, note: `would run: ${bin} ${argv.join(' ')}` };
   const r = spawnSync(which(bin) || bin, argv, { encoding: 'utf8', env: process.env });
-  return { ok: r.status === 0, note: (r.stderr || r.stdout || '').trim().split('\n').pop(), out: `${r.stdout}${r.stderr}` };
+  return { ok: r.status === 0, note: (r.stderr || r.stdout || '').trim().split('\n').pop(), out: `${r.stdout}${r.stderr}`, stdout: r.stdout };
 };
 // What --remove reports for an agent's own `mcp remove`: its failure, or that there was no server to take out (each words it its own way,
 // and only Claude Code fails on it).
 const removed = r => /no (user-scoped )?mcp server (named|found)|server "sc" not found/i.test(r.out) ? { ok: true, note: 'not configured' } : r.ok ? { ok: true } : r;
+
+// `mcp remove` takes our whole entry, so the env on it (README: SC_BROWSER=main) is read first and given back to `mcp add` with that agent's
+// own env option. `read` gives the env; no entry, or nothing that can be read, gives none.
+function keptEnv(flag, read) {
+  try { return Object.entries(read() ?? {}).flatMap(([k, v]) => [flag, `${k}=${v}`]); } catch { return []; }
+}
+const envInFile = file => () => JSON.parse(fs.readFileSync(file, 'utf8')).mcpServers[NAME].env;
 
 // Merge (or remove) our server in a JSON config file whose servers live under `key`.
 function jsonConfig(file, key, entry) {
@@ -71,7 +78,8 @@ function jsonConfig(file, key, entry) {
     if (!servers[NAME]) return { ok: true, note: 'not configured' };
     delete servers[NAME];
   } else {
-    servers[NAME] = entry;
+    const env = servers[NAME]?.env;                       // the user's own (SC_BROWSER=main): kept over an update
+    servers[NAME] = env ? { ...entry, env } : entry;
   }
   if (dry) return { ok: true, note: `would ${remove ? 'remove from' : 'write'} ${file}` };
   fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -86,12 +94,19 @@ const HARNESSES = [
   { id: 'claude', name: 'Claude Code', found: () => has('claude') || fs.existsSync(`${H}/.claude.json`),
     apply: () => {
       if (!has('claude')) return jsonConfig(`${H}/.claude.json`, 'mcpServers', { type: 'stdio', ...stdio });
-      const r = run('claude', ['mcp', 'remove', '-s', 'user', NAME]); return remove ? removed(r) : run('claude', ['mcp', 'add', '-s', 'user', NAME, '--', NODE, MCP]);
+      const env = keptEnv('-e', envInFile(`${H}/.claude.json`));
+      const r = run('claude', ['mcp', 'remove', '-s', 'user', NAME]); return remove ? removed(r) : run('claude', ['mcp', 'add', '-s', 'user', NAME, ...env, '--', NODE, MCP]);
     } },
   { id: 'codex', name: 'Codex (CLI, app)', found: () => has('codex'),
-    apply: () => { const r = run('codex', ['mcp', 'remove', NAME]); return remove ? removed(r) : run('codex', ['mcp', 'add', NAME, '--', NODE, MCP]); } },
+    apply: () => {
+      const env = keptEnv('--env', () => JSON.parse(run('codex', ['mcp', 'get', NAME, '--json']).stdout).transport.env);
+      const r = run('codex', ['mcp', 'remove', NAME]); return remove ? removed(r) : run('codex', ['mcp', 'add', NAME, ...env, '--', NODE, MCP]);
+    } },
   { id: 'gemini', name: 'Gemini CLI', found: () => has('gemini'),
-    apply: () => { const r = run('gemini', ['mcp', 'remove', '-s', 'user', NAME]); return remove ? removed(r) : run('gemini', ['mcp', 'add', '-s', 'user', NAME, NODE, MCP]); } },
+    apply: () => {
+      const env = keptEnv('-e', envInFile(`${H}/.gemini/settings.json`));
+      const r = run('gemini', ['mcp', 'remove', '-s', 'user', NAME]); return remove ? removed(r) : run('gemini', ['mcp', 'add', '-s', 'user', ...env, NAME, NODE, MCP]);
+    } },
   // OpenCode's global config is JSONC (comments), so it is changed only through its own command.
   { id: 'opencode', name: 'OpenCode', found: () => has('opencode'),
     apply: () => remove ? { ok: true, manual: `has no remove command: delete "${NAME}" from ~/.config/opencode/opencode.json(c) by hand` }
@@ -128,8 +143,8 @@ if (!remove) {
     browsers = out.split('\n').filter(l => l.startsWith('installed ')).map(l => path.dirname(path.dirname(l.slice(10))));
     console.log(`  browser bridge   registered with ${browsers.length} browser(s)`);
   }
-  if (mac && dry) console.log(`  agent browser    would register the native host in ${AGENT_PROFILE}`);
-  else if (mac) {
+  if (agentBrowser && dry) console.log(`  agent browser    would register the native host in ${AGENT_PROFILE}`);
+  else if (agentBrowser) {
     fs.mkdirSync(AGENT_PROFILE, { recursive: true, mode: 0o700 });
     execFileSync(NODE, [path.join(BRIDGE, 'install.js'), '--profile', AGENT_PROFILE], { encoding: 'utf8', env: { ...process.env, SC_NODE: NODE } });
     console.log(`  agent browser    registered in ${AGENT_PROFILE}`);
@@ -185,7 +200,7 @@ const hasExtension = browsers.some(dir => { try {
 if (!remove && !dry) {
   const step = (() => { let n = 0; return t => console.log(`  ${++n}. ${t}`); })();
   console.log('\nNext:');
-  if (mac) step(extensionInstalled() ? 'Agent browser: nothing to do. It starts by itself when an agent needs it.'
+  if (agentBrowser) step(extensionInstalled() ? 'Agent browser: nothing to do. It starts by itself when an agent needs it.'
     : `Agent browser: run this and follow the steps it prints. Your agents work in this Chrome of their own, not in your everyday one.\n       ${browserCommand(path.join(BRIDGE, 'cli.js'))}`);
   else if (hasExtension) step('Chrome: nothing to do, no restart needed. The Superficial welcome page turns green now.');
   else if (fs.existsSync(unpacked)) step(`Chrome: load the extension (chrome://extensions → Developer mode → Load unpacked → ${unpacked}).`);

@@ -7,13 +7,16 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { roleOf, parentCommand, browserCommand } from '../bridge/agent-browser.js';
-import { HOME_DIR, RUN_DIR, sockPath, parseSock } from '../bridge/paths.js';
+import { HOME_DIR, RUN_DIR, sockPath, parseSock, stableNode } from '../bridge/paths.js';
 
 const root = path.resolve(import.meta.dirname, '..');
 const hostJs = path.join(root, 'bridge/host.js');
 const clean = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('SC_')));
 const homes = [];
 after(() => { for (const d of homes) fs.rmSync(d, { recursive: true, force: true }); });
+const tmpHome = () => { const d = fs.mkdtempSync(path.join(os.tmpdir(), 'sc-roles-')); homes.push(d); return d; };
+const apps = tmpHome();                                 // where the hosts look for Google Chrome: here it is
+fs.mkdirSync(`${apps}/Google Chrome.app`);
 
 test('roleOf says agent only for the whole --user-data-dir=<profile> argument', () => {
   const p = '/h/agent-browser';
@@ -62,28 +65,29 @@ test('parentCommand asks /bin/ps, asks once more when ps itself fails, and belie
   assert.deepEqual(t.calls, [ask]);
 });
 
-test('the command to start the agent browser names this repo\'s CLI by absolute path', () => {
+test('the command to start the agent browser names node and this repo\'s CLI by absolute path', () => {
   assert.equal(browserCommand(), browserCommand(path.join(root, 'bridge/cli.js')));
-  assert.equal(browserCommand('/a/b/bridge/cli.js'), 'node /a/b/bridge/cli.js browser');
+  assert.equal(browserCommand('/a/b/bridge/cli.js'), `${stableNode()} /a/b/bridge/cli.js browser`, 'node may not be on PATH (Homebrew, Volta, nvm), or be an old one there');
   assert.equal(browserCommand('/a/cli.js', `${HOME_DIR}/node/bin/node`), `${HOME_DIR}/node/bin/node /a/cli.js browser`, 'the Node.js install.sh brought is not on PATH');
 });
 
 // It is typed into a shell, so a path with a space in it is quoted, the way JSON.stringify writes a string; one without is left as it is.
-test('the command to start the agent browser quotes the path only when it has whitespace', () => {
-  assert.equal(browserCommand('/Users/ann lee/sc/bridge/cli.js'), 'node "/Users/ann lee/sc/bridge/cli.js" browser');
-  assert.equal(browserCommand('/tmp/a\tb/bridge/cli.js'), `node ${JSON.stringify('/tmp/a\tb/bridge/cli.js')} browser`);
-  assert.equal(browserCommand('/My "Code"/bridge/cli.js'), 'node "/My \\"Code\\"/bridge/cli.js" browser');
-  assert.equal(browserCommand('/Users/ann/sc-1.0/bridge/cli.js'), 'node /Users/ann/sc-1.0/bridge/cli.js browser');
+test('the command to start the agent browser quotes a path only when it has whitespace', () => {
+  const node = stableNode();
+  assert.equal(browserCommand('/Users/ann lee/sc/bridge/cli.js'), `${node} "/Users/ann lee/sc/bridge/cli.js" browser`);
+  assert.equal(browserCommand('/tmp/a\tb/bridge/cli.js'), `${node} ${JSON.stringify('/tmp/a\tb/bridge/cli.js')} browser`);
+  assert.equal(browserCommand('/My "Code"/bridge/cli.js'), `${node} "/My \\"Code\\"/bridge/cli.js" browser`);
+  assert.equal(browserCommand('/Users/ann/sc-1.0/bridge/cli.js'), `${node} /Users/ann/sc-1.0/bridge/cli.js browser`);
+  assert.equal(browserCommand('/a/cli.js', '/Users/ann lee/node'), '"/Users/ann lee/node" /a/cli.js browser');
 });
 
 // ---- real hosts, with this test in Chrome's place ----
-const tmpHome = () => { const d = fs.mkdtempSync(path.join(os.tmpdir(), 'sc-roles-')); homes.push(d); return d; };
 const socks = home => fs.readdirSync(`${home}/run`).filter(f => f.endsWith('.sock'));
 
 // With `parentFlag`, a shell carrying that argument is the host's parent (the `; :` keeps it alive, so ps shows the
 // flag in its command line). Without, this test is the parent. `hello` is the host's first native frame.
-function startHost(home, parentFlag) {
-  const opts = { env: { ...clean, SC_HOME: home }, stdio: ['pipe', 'pipe', 'inherit'] };
+function startHost(home, parentFlag, env) {
+  const opts = { env: { ...clean, SC_HOME: home, SC_APPS_DIR: apps, ...env }, stdio: ['pipe', 'pipe', 'inherit'] };
   const proc = parentFlag
     ? spawn('/bin/sh', ['-c', `"${process.execPath}" "${hostJs}"; :`, 'sh', parentFlag], opts)
     : spawn(process.execPath, [hostJs], opts);
@@ -121,6 +125,15 @@ test('a host started by anything else says main', async () => {
     assert.deepEqual(socks(home), [`${host.pid}.sock`]);
   } finally { await host.stop(); }
   assert.deepEqual(socks(home), []);
+});
+
+// The welcome page goes by `cmd`: a host sends it only where agents use the agent browser by default.
+test('a host says no command where agents do not use the agent browser by default (no Google Chrome here)', async () => {
+  const home = tmpHome(), none = tmpHome();                // `none`: no apps here, and no ~/Applications
+  const host = startHost(home, undefined, { HOME: none, SC_APPS_DIR: none });
+  try {
+    assert.deepEqual(await host.hello, { type: 'hello', role: 'main' });
+  } finally { await host.stop(); }
 });
 
 test('the sweep clears dead sockets of both roles and leaves live ones and the launch lock', async () => {

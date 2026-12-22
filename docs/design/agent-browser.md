@@ -3,8 +3,10 @@
 Status: built 2026-12-15 on branch agent-browser; manual checks pending. Updated 2026-12-22 with main (0.3.4):
 
 - The Chrome Web Store listing exists, so approach C is in: from the npm copy of the bridge, `sc browser` opens the store page. In a clone it
-  still opens `chrome://extensions` for Load unpacked. Either build's ID counts as installed.
-- `SC_BROWSER` unset means the agent browser on macOS only; elsewhere it means `main`, as before this branch.
+  prints the Load unpacked steps, the first being to type `chrome://extensions`: Chrome drops a chrome:// address given on its command line.
+  Either build's ID counts as installed.
+- `SC_BROWSER` unset means the agent browser only on a Mac with Google Chrome (`/Applications` or `~/Applications`); elsewhere, and on a Mac
+  with only another browser, it means `main`, as before this branch.
 
 ## Why
 
@@ -80,8 +82,8 @@ with this extension inside. Fastbrowse stays as it is (frozen); nothing in it ch
   - For: no manual step at all.
   - Against: an extra process that must never die before Chrome, an "unsafe" debugging flag on the profile that signs in
     to Google, and the welcome tab opening on every start (`onInstalled` fires each load).
-- **B. A one-time Load unpacked, then plain Chrome (chosen).** The first `sc browser` opens the profile on
-  `chrome://extensions` with short steps: turn on Developer mode, Load unpacked, choose the `extension/` folder. After
+- **B. A one-time Load unpacked, then plain Chrome (chosen).** The first `sc browser` opens the profile and prints
+  short steps: type `chrome://extensions`, turn on Developer mode, Load unpacked, choose the `extension/` folder. After
   that, every launch is plain `open -na "Google Chrome" --args --user-data-dir=<profile> --no-first-run
   --no-default-browser-check`.
   - For: no flags, no extra process, and the browser looks to sites like any Chrome. Nothing about the browser is
@@ -100,8 +102,8 @@ be a problem in practice.
 - Before launching, run `install.js --profile <profile>` so the native host is registered there.
 - **Launching:** `open -na "Google Chrome" --args --user-data-dir=<absolute profile> --no-first-run
   --no-default-browser-check`. Absolute path, no `~`.
-- **First launch:** if the extension isn't installed in that profile yet, open the profile on `chrome://extensions` and
-  print the three steps. How to tell it isn't installed is the builder's call. One way is to read
+- **First launch:** if the extension isn't installed in that profile yet, open the profile (from the npm copy, on the
+  store page) and print the steps. How to tell it isn't installed is the builder's call. One way is to read
   `<profile>/Default/Preferences` `extensions.settings` for the pinned ID, or `Secure Preferences` if that is where
   Chrome keeps it; verify which.
 - **Already running:** if a Chrome process exists with that `--user-data-dir`, don't launch again; bring that process to
@@ -111,36 +113,40 @@ be a problem in practice.
 **Starts an agent causes vs starts the user asks for.** The user has complained about windows taking keyboard focus.
 - Only an explicit `sc browser` does any of the following:
   - brings the browser to the front;
-  - opens `chrome://extensions`;
+  - opens the extension's store page;
   - makes sure a window exists. Chrome stays running with no window after the last one closes.
 - An automatic start from an agent call uses `open -g`, in the background, and never raises a browser that is already
   running.
 - If the extension isn't installed in the profile, an agent call fails at once and launches nothing. The error carries
   the command to run.
-- Every message names the command as `node <absolute repo path>/bridge/cli.js browser`, because `sc` is not on the
-  PATH unless the user has linked it. `sc browser` works when it is.
+- Every message names the command as `<node's full path> <absolute repo path>/bridge/cli.js browser`, because neither
+  `sc` nor `node` may be on the PATH (`sc browser` works once the user has linked it).
 
 **Which browser a host serves** (`host.js`).
 - At start, the host reads its parent's command line (`ps -o command= -p <ppid>`). If it contains
   `--user-data-dir=<agent profile>`, its role is `agent`; otherwise `main`.
 - The host also sends its role to the extension in its `hello`. The welcome page and the side panel's connect card
   then show agent-browser text, not "git clone and npm run setup", and the status snapshot carries it.
+- Its `hello` carries `cmd`, what starts the agent browser, only where agents use that browser by default. The welcome
+  page in the user's own Chrome goes by it: without it, no agent-browser step and no line about it.
 - The host publishes its role next to its socket. Whether that is a name such as `agent-<pid>.sock` or a sidecar file
   is the builder's call. The stale-socket sweep and the client's lookup must both understand it.
 
 **Choosing a browser** (`client.js`).
-- `SC_BROWSER` unset or `agent`: use only agent sockets. If there are none, start the agent browser (as above) and wait
-  for an agent socket. The wait is up to 30 s, polling every 250 ms. On timeout, say plainly what to do:
+- `SC_BROWSER` `agent`, or unset on a Mac with Google Chrome: use only agent sockets. If there are none, start the agent
+  browser (as above) and wait for an agent socket. The wait is up to 30 s, polling every 250 ms. On timeout, say plainly what to do:
   - if the extension isn't installed, run `sc browser` and follow the steps;
   - otherwise the browser didn't connect.
 - `SC_BROWSER=main`: only main sockets (today's behaviour, newest first).
 - `SC_BROWSER=<pid>`: that host, as today.
 - **Concurrent auto-starts:** guard them with an exclusive lock file in `RUN_DIR`, such as `agent-launch.lock` created
-  with `O_EXCL` and holding the launcher's pid, removed after the wait and treated as stale if that pid is dead. Only the
-  lock holder launches; the others just wait for the socket.
+  with `O_EXCL` and holding the launcher's pid, removed after the wait and treated as stale if that pid is dead or the
+  file is over a minute old. Only the lock holder launches, and only while no Chrome is on the profile (one that is may
+  be quitting, so it looks again); the others just wait for the socket.
 
 **Setup and docs.**
-- `npm run setup` also registers the host in the agent profile and tells the user to run `sc browser` once.
+- `npm run setup` also registers the host in the agent profile and tells the user to run `sc browser` once, on a Mac with
+  Google Chrome.
 - Update the MCP server's instructions to say it drives a separate agent browser.
 - Update the README:
   - what the agent browser is, and the one-time step;

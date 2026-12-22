@@ -5,8 +5,13 @@ export const HOME_DIR = process.env.SC_HOME || `${os.homedir()}/.superficialcont
 export const RUN_DIR = `${HOME_DIR}/run`;
 export const AGENT_PROFILE = `${HOME_DIR}/agent-browser`;   // the Chrome profile agents drive
 
-// Which browser a client is to use: "agent", "main" or a host's pid. The agent browser is macOS only for now.
-export const browserWanted = () => process.env.SC_BROWSER || (process.platform === 'darwin' ? 'agent' : 'main');
+// Google Chrome, which the agent browser is: in /Applications (SC_APPS_DIR: the tests' own, as in setup.js) or in ~/Applications.
+const hasChrome = () => [process.env.SC_APPS_DIR ?? '/Applications', `${os.homedir()}/Applications`].some(dir => fs.existsSync(`${dir}/Google Chrome.app`));
+// What agents drive when SC_BROWSER does not say: the agent browser, on a Mac (the only place it runs, for now) that has Google Chrome.
+export const defaultBrowser = () => process.platform === 'darwin' && hasChrome() ? 'agent' : 'main';
+
+// Which browser a client is to use: "agent", "main" or a host's pid.
+export const browserWanted = () => process.env.SC_BROWSER || defaultBrowser();
 
 // The role is in the socket's name: <pid>.sock serves the user's own Chrome, <pid>.agent.sock the agent browser.
 export const sockPath = (role, pid = process.pid) => `${RUN_DIR}/${pid}${role === 'agent' ? '.agent' : ''}.sock`;

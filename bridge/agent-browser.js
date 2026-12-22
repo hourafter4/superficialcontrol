@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { AGENT_PROFILE, HOME_DIR, RUN_DIR } from './paths.js';
+import { AGENT_PROFILE, RUN_DIR, stableNode } from './paths.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -30,11 +30,11 @@ export function parentCommand(ppid = process.ppid, run = execFileSync) {
   return '';
 }
 
-// What the user types to start the agent browser; `sc` is only on their PATH if they linked it, and so is `node` if install.sh brought its
-// own (it is under HOME_DIR then). It goes into a shell, so a path with whitespace in it is quoted (as JSON.stringify writes a string); any
-// other is left as it is.
-export const browserCommand = (cli = path.join(here, 'cli.js'), node = process.execPath) =>
-  [node.startsWith(`${HOME_DIR}/`) ? node : 'node', cli].map(p => /\s/.test(p) ? JSON.stringify(p) : p).join(' ') + ' browser';
+// What the user types to start the agent browser; `sc` is only on their PATH if they linked it. `node` may not be there either (Homebrew,
+// Volta, nvm, or the Node.js install.sh brought), or be an old one there, so it is named by its full path. It goes into a shell, so a path
+// with whitespace in it is quoted (as JSON.stringify writes a string); any other is left as it is.
+export const browserCommand = (cli = path.join(here, 'cli.js'), node = stableNode()) =>
+  [node, cli].map(p => /\s/.test(p) ? JSON.stringify(p) : p).join(' ') + ' browser';
 
 // Is the extension loaded in the profile? Chrome records it under extensions.settings. Which of its two preference files holds
 // that has not been checked against a real Chrome, so either counts; a file that cannot be read or parsed says no.
@@ -65,7 +65,9 @@ function registerHost() {
     fs.mkdirSync(AGENT_PROFILE, { recursive: true, mode: 0o700 });
     fs.chmodSync(AGENT_PROFILE, 0o700);
   } catch { return false; }
-  return spawnSync(process.execPath, [path.join(here, 'install.js'), '--profile', AGENT_PROFILE], { stdio: 'ignore' }).status === 0;
+  // SC_NODE: the node install.js writes into host.sh, which the user's own Chrome runs too: the one running this, by its stable path.
+  return spawnSync(process.execPath, [path.join(here, 'install.js'), '--profile', AGENT_PROFILE],
+    { stdio: 'ignore', env: { ...process.env, SC_NODE: stableNode() } }).status === 0;
 }
 
 // Opens Chrome on the agent profile; false if it could not be started (no host registered, or `open` failed). An agent's call asks
@@ -81,7 +83,9 @@ const alive = pid => { try { process.kill(pid, 0); return true; } catch { return
 const lockPid = () => {
   try { const pid = Number.parseInt(fs.readFileSync(LOCK, 'utf8'), 10); return pid > 0 ? pid : 0; } catch { return 0; }
 };
-const lockLive = () => { const pid = lockPid(); return pid > 0 && alive(pid); };   // a launcher is there; none is if the file is gone, holds no pid, or names a dead one
+// A wait is 30 s at most: a lock older than a minute was left behind, whatever its pid names now (pids are given out again).
+const lockOld = () => { try { return Date.now() - fs.statSync(LOCK).mtimeMs > 60000; } catch { return false; } };
+const lockLive = () => { const pid = lockPid(); return pid > 0 && alive(pid) && !lockOld(); };   // a launcher is there; none is if the file is gone, old, holds no pid, or names a dead one
 
 // Create the lock exclusively (wx), with our pid in it; false if it is there already.
 function createLock() {
@@ -89,26 +93,26 @@ function createLock() {
   catch (e) { if (e.code !== 'EEXIST') throw e; return false; }
 }
 
-// Take the lock. One whose launcher is alive is theirs, and we get false. One whose launcher is gone, or that holds no pid, is removed and
-// created once more. Other clients may judge the same lock stale, and each removes it before making its own, so a new lock can be removed
+// Take the lock. One whose launcher is alive is theirs, and we get false. One whose launcher is gone, that holds no pid or is old, is removed
+// and created once more. Other clients may judge the same lock stale, and each removes it before making its own, so a new lock can be removed
 // from under its maker: a takeover is ours only if our pid is still in the file a moment later (the last to make it keeps it).
 async function takeLock() {
   if (createLock()) return true;
   let pid = lockPid();
   if (!pid) { await sleep(50); pid = lockPid(); }          // its holder may be between creating the file and writing its pid
-  if (pid && alive(pid)) return false;
+  if (pid && alive(pid) && !lockOld()) return false;
   fs.rmSync(LOCK, { force: true });
   if (!createLock()) return false;
   await sleep(100);
   return lockPid() === process.pid;
 }
 
-// Waits until ready() says a host of the agent browser answers. Whoever holds the lock starts the browser, once, unless a
-// Chrome is already on the profile (its extension is off, or not connected yet: starting another would only add a window);
-// the others wait, and the first of them to find that the launcher is gone (it died, or ended with no browser up) takes the lock and starts
-// it instead, if ready() is still false and no Chrome is on the profile. A start that fails ends the wait at once. `ready` is asked first,
-// and again each interval. The errors are read by an agent. `sc browser` opens a Chrome in front of the user, so they ask the user to run
-// it, not the agent.
+// Waits until ready() says a host of the agent browser answers. Whoever holds the lock starts the browser, once, and only while no
+// Chrome is on the profile (one there may have the extension off or not yet connected, and another would only add a window; or it
+// may be quitting, so the holder looks again each interval); the others wait, and the first of them to find that the launcher is
+// gone (it died, or ended with no browser up) takes the lock and starts it instead, if ready() is still false and no Chrome is on
+// the profile. A start that fails ends the wait at once. `ready` is asked first, and again each interval. The errors are read by an
+// agent. `sc browser` opens a Chrome in front of the user, so they ask the user to run it, not the agent.
 export async function ensureAgentBrowser({ ready, timeoutMs = 30000, intervalMs = 250 }) {
   if (!extensionInstalled()) throw new Error(`The agent browser is not set up yet. Ask the user to run \`${browserCommand()}\` and follow the steps it prints.`);
   fs.mkdirSync(RUN_DIR, { recursive: true, mode: 0o700 });
@@ -122,9 +126,9 @@ export async function ensureAgentBrowser({ ready, timeoutMs = 30000, intervalMs 
       if (holder && !launched) {
         const running = agentChromePid() !== null;
         if (lockPid() !== process.pid) holder = false;       // the lock was taken from us meanwhile: its new holder starts the browser
-        else {
+        else if (!running) {                                // one that is there may be quitting: we look again next time round
           launched = true;
-          if (!running && !launchAgentBrowser({ background: true })) throw new Error(`${COULD_NOT_START} Ask the user to run \`${browserCommand()}\` to see why.`);
+          if (!launchAgentBrowser({ background: true })) throw new Error(`${COULD_NOT_START} Ask the user to run \`${browserCommand()}\` to see why, or to set SC_BROWSER=main to use their own browser.`);
         }
       }
       if (Date.now() >= deadline) throw new Error(`The agent browser did not connect within 30 s. Ask the user to check that the Superficial Control extension is on in its chrome://extensions, or to run \`${browserCommand()}\`.`);
@@ -146,21 +150,24 @@ export function bringToFront(pid) {
 }
 
 // `sc browser`: the user asks for the agent browser, so unlike an agent's call it may take focus, open the page to add the extension from
-// and say what to do next. That page is the Chrome Web Store, or in a clone, which has the extension's folder, chrome://extensions. Every run registers the native host again (launchAgentBrowser does, and so does raising a running browser),
-// because the side panel sends the user here when the browser does not connect. Throws if that or starting Chrome fails.
+// and say what to do next. That page is the Chrome Web Store; in a clone, which has the extension's folder, it is chrome://extensions,
+// which Chrome drops from its command line, so the first step there is to type it. Every run registers the native host again
+// (launchAgentBrowser does, and so does raising a running browser), because the side panel sends the user here when the browser does
+// not connect. Throws if that or starting Chrome fails.
 export async function openAgentBrowser({ print = console.log } = {}) {
   const installed = extensionInstalled(), unpacked = path.resolve(here, '../extension'), clone = fs.existsSync(unpacked);
-  const url = installed ? undefined : clone ? 'chrome://extensions' : STORE;
+  const url = installed || clone ? undefined : STORE;
   const pid = agentChromePid();
   let started;
   if (pid === null) started = launchAgentBrowser({ url });
-  else if (!installed) started = launchAgentBrowser({ url });   // Chrome hands the page to the one that is running
+  else if (!installed) started = launchAgentBrowser({ url });   // Chrome hands the page to the one that is running, or opens it a window
   else started = registerHost() && (bringToFront(pid) || launchAgentBrowser());        // no window to raise: starting it again opens one
-  if (!started) throw new Error(`${COULD_NOT_START} Check that Google Chrome is installed and that ${AGENT_PROFILE} can be written to.`);
-  print(installed ? `Agent browser is open (profile ${AGENT_PROFILE}).` : `${clone ? `One-time setup, in the agent browser's chrome://extensions tab:
-  1. Turn on Developer mode (top right).
-  2. Click Load unpacked.
-  3. Choose this folder: ${unpacked}` : `One-time setup, in the agent browser's Chrome Web Store tab:
+  if (!started) throw new Error(`${COULD_NOT_START} Check that Google Chrome is installed and that ${AGENT_PROFILE} can be written to, or set SC_BROWSER=main to have your agents use your own browser.`);
+  print(installed ? `Agent browser is open (profile ${AGENT_PROFILE}).` : `${clone ? `One-time setup, in the agent browser:
+  1. Type chrome://extensions in the address bar and press Return.
+  2. Turn on Developer mode (top right).
+  3. Click Load unpacked.
+  4. Choose this folder: ${unpacked}` : `One-time setup, in the agent browser's Chrome Web Store tab:
   1. Click Add to Chrome.
   2. Click Add extension.`}
 Then sign in to the sites your agents need. Logins stay in this browser.`);

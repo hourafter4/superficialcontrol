@@ -7,6 +7,8 @@ import fs from 'node:fs';
 const SC_HOME = `${os.tmpdir()}/sc-panel`;
 fs.rmSync(SC_HOME, { recursive: true, force: true });
 process.env.SC_HOME = SC_HOME;
+process.env.SC_APPS_DIR = `${SC_HOME}/Applications`;   // a Google Chrome there, so agents use the agent browser by default and the host says how to open it
+fs.mkdirSync(`${SC_HOME}/Applications/Google Chrome.app`, { recursive: true });
 const { launch, EXT_ID } = await import('./launch.js');
 const { serve } = await import('./server.js');
 const { mockLLM } = await import('./mockllm.js');

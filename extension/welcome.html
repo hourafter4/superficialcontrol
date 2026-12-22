@@ -51,7 +51,7 @@
       Superficial · by LYSIU
     </div>
     <h1>Let your coding agents use Chrome</h1>
-    <p>Claude Code, Codex, Cursor and other agents can open pages, click, type and fill forms in a Chrome window of their own while you watch. One command connects them.</p>
+    <p>Claude Code, Codex, Cursor and other agents can open pages, click, type and fill forms<span id="ownWindow"> in a Chrome window of their own</span> while you watch. One command connects them.</p>
   </div>
 
   <section class="step">
@@ -89,7 +89,7 @@
     </div>
   </section>
 
-  <section class="step try">
+  <section class="step try" id="browserStep">
     <span class="num">Step 2</span>
     <h2>Open the agent browser</h2>
     <p>Setup ends by printing the command that opens it: <code id="browserCmd">sc browser</code>. Run it once and follow its steps: they add this extension there.</p>
@@ -97,7 +97,7 @@
   </section>
 
   <section class="step try">
-    <span class="num">Step 3</span>
+    <span class="num" id="askNum">Step 3</span>
     <h2>Restart your agent and ask</h2>
     <ul class="how" id="restart">
       <li><b>Claude app:</b> quit it fully (Claude menu → Quit Claude, or <kbd>⌘</kbd> <kbd>Q</kbd>) and open it again. The first time it uses a browser tool, choose to always allow it.</li>

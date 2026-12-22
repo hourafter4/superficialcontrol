@@ -1,6 +1,6 @@
 // Connects a harness shim to the running native host (one per browser that has the extension).
-// SC_BROWSER says which browser: "agent" (the default on a Mac) is the agent browser, started if it is not up, "main" (the default
-// elsewhere) the user's own Chrome, a number that host's pid.
+// SC_BROWSER says which browser: "agent" (the default on a Mac with Google Chrome) is the agent browser, started if it is not up, "main"
+// (the default elsewhere) the user's own browser, a number that host's pid.
 import net from 'node:net';
 import fs from 'node:fs';
 import { RUN_DIR, browserWanted, parseSock } from './paths.js';

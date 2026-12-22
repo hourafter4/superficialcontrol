@@ -31,6 +31,7 @@ function sandbox() {
   fs.mkdirSync(path.join(home, '.cursor'));
   fs.writeFileSync(path.join(home, '.cursor/mcp.json'), JSON.stringify({ mcpServers: { other: { command: 'x' } } }));
   fs.mkdirSync(path.join(home, '.omp'));
+  fs.mkdirSync(path.join(home, 'Applications/Google Chrome.app'), { recursive: true });     // the agent browser is made from it
   const run = (...a) => spawnSync(process.execPath, [path.join(repo, 'bridge/setup.js'), ...a],
     { encoding: 'utf8', env: { ...outerEnv, HOME: home, PATH: `${bin}:/usr/bin:/bin`, SC_BIN_DIRS: '', SC_APPS_DIR: path.join(home, 'Applications') } });
   return { home, run, calls: () => fs.existsSync(`${home}/calls.log`) ? fs.readFileSync(`${home}/calls.log`, 'utf8') : '' };
@@ -109,7 +110,7 @@ test('registers the host in the agent profile, and says to run sc browser', mac,
   const lines = r.stdout.split('\n');
   assert.ok(lines.includes(`  agent browser    registered in ${profile}`), r.stdout);
   assert.match(r.stdout, /Next:\n  1\. Agent browser: run this and follow the steps it prints\./);
-  assert.ok(lines.includes(`       node ${path.join(repo, 'bridge/cli.js')} browser`), r.stdout);
+  assert.ok(lines.includes(`       ${stableNode()} ${path.join(repo, 'bridge/cli.js')} browser`), r.stdout);
   fs.mkdirSync(`${profile}/Default`);
   fs.writeFileSync(`${profile}/Default/Secure Preferences`, JSON.stringify({ extensions: { settings: { febdmenhgffmgafdjbnnlkpdcpikcmhh: {} } } }));
   assert.match(s.run().stdout, /1\. Agent browser: nothing to do\./, 'once the extension is there');
@@ -132,6 +133,16 @@ test('--dry-run creates no agent profile; --remove leaves it as it is', mac, () 
   assert.deepEqual(tree(), files);
   assert.equal(fs.readFileSync(host, 'utf8'), text);
   assert.equal(fs.statSync(host).mtimeMs, stat.mtimeMs);          // not even written again
+});
+
+test('a Mac with no Google Chrome gets no agent browser: no profile, and the steps are for the browser it has', mac, () => {
+  const s = sandbox();
+  fs.rmSync(path.join(s.home, 'Applications/Google Chrome.app'), { recursive: true });
+  const r = s.run();
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.ok(!fs.existsSync(`${s.home}/.superficialcontrol/agent-browser`));
+  assert.doesNotMatch(r.stdout, /agent browser/i);
+  assert.match(r.stdout, /1\. Chrome: add the extension from the Chrome Web Store/);
 });
 
 // The browser tests register the host themselves (launch.js: the wrapper install.js writes is one file that every call rewrites), so this is where install.js is run.
@@ -185,7 +196,7 @@ test('npx superficial-control setup copies the bridge to a folder that stays, an
   // So does the agent browser, and the command that opens it is the copy's.
   if (process.platform === 'darwin') {
     assert.equal(JSON.parse(fs.readFileSync(path.join(s.scHome, 'agent-browser/NativeMessagingHosts/com.superficialcontrol.bridge.json'), 'utf8')).path, manifest.path);
-    assert.ok(r.stdout.includes(`node ${path.join(s.stable, 'cli.js')} browser`), r.stdout);
+    assert.ok(r.stdout.includes(`${stableNode()} ${path.join(s.stable, 'cli.js')} browser`), r.stdout);
   }
   // So does every agent.
   const mcp = path.join(s.stable, 'mcp.js');
@@ -423,6 +434,28 @@ test('--remove says FAILED when the agent\'s own remove fails, and "not configur
   const add = s.run('--only', 'codex');
   assert.equal(add.status, 0, add.stdout + add.stderr);
   assert.match(add.stdout, /Codex \(CLI, app\) +added/);
+});
+
+// The README has the user put SC_BROWSER=main in the env of the agent's `sc` server: an update must not lose it.
+test('the env on an agent\'s sc entry is kept when setup writes it again', () => {
+  const s = sandbox();
+  const env = { SC_BROWSER: 'main', SC_NAME: 'Ann' };
+  const old = JSON.stringify({ mcpServers: { sc: { command: 'node', args: ['/old/mcp.js'], env } } });
+  fs.writeFileSync(`${s.home}/.cursor/mcp.json`, old);
+  // The agents with their own `mcp add` command: it is `mcp remove` first, so the env is read from their config before that.
+  fs.writeFileSync(`${s.home}/.claude.json`, old);
+  fs.mkdirSync(`${s.home}/.gemini`);
+  fs.writeFileSync(`${s.home}/.gemini/settings.json`, old);
+  const codex = JSON.stringify({ name: 'sc', transport: { type: 'stdio', env } });
+  fs.writeFileSync(path.join(s.home, 'bin/codex'),
+    `#!/bin/sh\necho "codex $*" >> "${s.home}/calls.log"\nif [ "$2" = get ]; then echo 'a warning' >&2; echo '${codex}'; fi\n`, { mode: 0o755 });
+  const r = s.run();
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  const node = stableNode(), mcp = path.join(repo, 'bridge/mcp.js');
+  for (const line of [`claude mcp add -s user sc -e SC_BROWSER=main -e SC_NAME=Ann -- ${node} ${mcp}`,
+    `codex mcp add sc --env SC_BROWSER=main --env SC_NAME=Ann -- ${node} ${mcp}`,
+    `gemini mcp add -s user -e SC_BROWSER=main -e SC_NAME=Ann sc ${node} ${mcp}`]) assert.ok(s.calls().split('\n').includes(line), `${line}\n${s.calls()}`);
+  assert.deepEqual(JSON.parse(fs.readFileSync(`${s.home}/.cursor/mcp.json`, 'utf8')).mcpServers.sc, { command: node, args: [mcp], env });
 });
 
 test('--only without a list is a usage error, and nothing is touched', () => {

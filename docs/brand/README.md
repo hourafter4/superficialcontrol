@@ -81,7 +81,7 @@ Text on an agent colour (the name pill) uses its **ink**: the colour darkened to
 - Radius: 8 for buttons, inputs and selects; 12 for cards, panels, the ask card and the captures in store images; 999 for pills and badges; 50% for dots. 0 where an edge is flush. Nothing else.
 - Spacing: a 4 px base (gaps and padding in multiples of 4; `gap`, not stacked margins).
 - Elevation: one shadow, only for things that float (the ask card, the status pill, and the frames of store images): `0 1px 2px rgba(0,0,0,.12), 0 8px 24px rgba(0,0,0,.16)`. No coloured shadows, no glow.
-- Motion: transitions are 150 to 200 ms with `cubic-bezier(.23, 1, .32, 1)`; a pressed button scales to .97 in 120 ms. Nothing in the overlay loops: the ring does not breathe. Under `prefers-reduced-motion` the cursor jumps, the ripple is dropped and the panel's entrances, pulses and spinner stop.
+- Motion: transitions are 150 to 200 ms with `cubic-bezier(.23, 1, .32, 1)`; a pressed button scales to .98 (some, such as the model picker's and the overlay's, to .97) in 120 ms. Nothing in the overlay loops: the ring does not breathe. Under `prefers-reduced-motion` the cursor jumps, the ripple is dropped and the panel's entrances, pulses and spinner stop.
 
 ### On-page overlay
 

@@ -17,6 +17,8 @@ const CALLS = `${SC_HOME}/calls.log`, STUB = `${SC_HOME}/open-stub.sh`;
 fs.writeFileSync(STUB, `#!/bin/sh\necho "$*" >> '${CALLS}'\n`, { mode: 0o755 });
 process.env.SC_HOME = SC_HOME;
 process.env.SC_OPEN = STUB;
+process.env.SC_APPS_DIR = `${SC_HOME}/Applications`;   // a Google Chrome there: agents get the agent browser by default, and a host says how to open it
+fs.mkdirSync(`${SC_HOME}/Applications/Google Chrome.app`, { recursive: true });
 const { launch, EXT_ID } = await import('./launch.js');
 delete process.env.SC_BROWSER;                         // launch.js pins "main" for the other tests
 const { serve } = await import('./server.js');
@@ -155,8 +157,9 @@ test('the welcome page shows the agent intro without ever showing the setup one'
 // A first load has no role to go by until the host's hello comes: nothing is kept yet, and no host has spoken. For up to a second the page then holds
 // both intros back, so the one that is not for this browser is never drawn first; after that, no word means the user's own Chrome. The status port
 // and the kept role are stand-ins here (this page is made to look like a first load), so the test says when a snapshot comes.
-async function firstLoad() {
+async function firstLoad(platform) {
   const p = await ctx.newPage();
+  if (platform) await p.addInitScript(v => Object.defineProperty(navigator, 'platform', { get: () => v }), platform);
   await p.addInitScript(() => {
     window.__intros = [];                              // [intro, hidden, ms since the page began] for every change of an intro's `hidden`
     new MutationObserver(ms => { for (const m of ms) window.__intros.push([m.target.id, m.target.hidden, performance.now()]); })
@@ -210,6 +213,35 @@ test('a role that arrives within that second is shown at once, and the other int
       assert.equal(await p.locator(`#${role === 'agent' ? 'main' : 'agent'}Intro`).isVisible(), false);
     } finally { await p.close(); }
   }
+});
+
+// Where agents use this browser by default, the host says no command (no Google Chrome on a Mac, another system, or a host from before roles,
+// as 0.3.4 has): the page then has no step for an agent browser and no word about one.
+test('the welcome page speaks of the agent browser only where agents use it by default: connected with its command, or a Mac before it is', async () => {
+  const seen = p => async () => ({
+    steps: await p.locator('#mainIntro .num:visible').allInnerTexts(),
+    status: await p.locator('#statusText').innerText(),
+    ownWindow: /window of their own/.test(await p.locator('#mainIntro .top p').innerText()),
+  });
+  const agentWay = { steps: ['Step 1', 'Step 2', 'Step 3', 'Optional'], ownWindow: true }, here = { steps: ['Step 1', 'Step 2', 'Optional'], ownWindow: false };
+  const waiting = 'Waiting for the bridge… this turns green when setup is done.';
+  let p = await firstLoad();
+  try {
+    const shown = seen(p);
+    await p.evaluate(() => window.__push({ connected: false, role: null, cmd: null }));
+    await p.locator('#mainIntro').waitFor({ state: 'visible', timeout: 3000 });
+    assert.deepEqual(await shown(), { ...agentWay, status: waiting });       // a Mac may get the agent browser
+    await p.evaluate(() => window.__push({ connected: true, role: 'main', cmd: null }));
+    assert.deepEqual(await shown(), { ...here, status: 'Connected. Your agents can use this browser now.' });
+    await p.evaluate(() => window.__push({ connected: true, role: 'main', cmd: 'node /x/bridge/cli.js browser' }));
+    assert.deepEqual(await shown(), { ...agentWay, status: 'Connected. By default, agents use the agent browser; set SC_BROWSER=main to send them here.' });
+  } finally { await p.close(); }
+  p = await firstLoad('Linux x86_64');                                       // no agent browser on another system, before or after it connects
+  try {
+    await p.evaluate(() => window.__push({ connected: false, role: null, cmd: null }));
+    await p.locator('#mainIntro').waitFor({ state: 'visible', timeout: 3000 });
+    assert.deepEqual(await seen(p)(), { ...here, status: waiting });
+  } finally { await p.close(); }
 });
 
 // The worker reads the role it kept (bridgeRole, bridgeCmd) before it answers any status. A read that fails must leave the role unknown, not make every

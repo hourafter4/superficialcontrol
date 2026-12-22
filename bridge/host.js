@@ -4,7 +4,7 @@
 // Harness shims (mcp.js, cli.js) reach us over a unix socket in a 0700 directory; no TCP port is opened.
 import net from 'node:net';
 import fs from 'node:fs';
-import { RUN_DIR, log, sockPath, parseSock } from './paths.js';
+import { RUN_DIR, log, sockPath, parseSock, defaultBrowser } from './paths.js';
 import { roleOf, parentCommand, browserCommand } from './agent-browser.js';
 
 fs.mkdirSync(RUN_DIR, { recursive: true, mode: 0o700 });
@@ -85,7 +85,9 @@ const server = net.createServer(sock => {
 });
 server.listen(SOCK, () => {
   log(`host ${process.pid} (${ROLE}) listening on ${SOCK}`);
-  toChrome({ type: 'hello', role: ROLE, cmd: browserCommand() });   // "bridge connected", plus which browser this is and what starts it
+  // "bridge connected", plus which browser this is. `cmd`, which starts the agent browser, in that browser itself, and where agents use
+  // it by default: the welcome page goes by it.
+  toChrome({ type: 'hello', role: ROLE, ...((ROLE === 'agent' || defaultBrowser() === 'agent') && { cmd: browserCommand() }) });
 });
 
 function shutdown() {

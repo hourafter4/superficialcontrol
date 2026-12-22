@@ -25,7 +25,11 @@ process.env.SC_HOME = HOME;
 process.env.SC_OPEN = STUB;
 process.env.SC_OSASCRIPT = OSA;
 delete process.env.SC_BROWSER;
-const { HOME_DIR, RUN_DIR, AGENT_PROFILE, sockPath } = await import('../bridge/paths.js');
+// Where Mac apps are, for the default browser: a Google Chrome there, so agents get the agent browser whatever this machine has.
+const APPS = `${HOME}/Applications`;
+fs.mkdirSync(`${APPS}/Google Chrome.app`, { recursive: true });
+process.env.SC_APPS_DIR = APPS;
+const { HOME_DIR, RUN_DIR, AGENT_PROFILE, sockPath, browserWanted, stableNode } = await import('../bridge/paths.js');
 assert.equal(HOME_DIR, HOME);                          // with the user's real home here, a test could start the real agent browser
 const { EXT_IDS, STORE, LOCK, extensionInstalled, agentChromePid, launchAgentBrowser, ensureAgentBrowser, browserCommand, bringToFront, openAgentBrowser } = await import('../bridge/agent-browser.js');
 const { BrowserClient, chooseSockets } = await import('../bridge/client.js');
@@ -52,7 +56,8 @@ const calls = () => (fs.existsSync(CALLS) ? fs.readFileSync(CALLS, 'utf8').trim(
 const use = want => { if (want === undefined) delete process.env.SC_BROWSER; else process.env.SC_BROWSER = want; };
 // What an agent reads. `sc browser` takes the user's focus, so the agent is told to ask the user for it, never to run it.
 const NOT_SET_UP = () => `The agent browser is not set up yet. Ask the user to run \`${browserCommand()}\` and follow the steps it prints.`;
-const COULD_NOT_START = () => `Could not start Google Chrome for the agent browser. Ask the user to run \`${browserCommand()}\` to see why.`;
+const COULD_NOT_START = () => `Could not start Google Chrome for the agent browser. Ask the user to run \`${browserCommand()}\` to see why, or to set SC_BROWSER=main to use their own browser.`;
+const CLI_COULD_NOT_START = () => `Could not start Google Chrome for the agent browser. Check that Google Chrome is installed and that ${AGENT_PROFILE} can be written to, or set SC_BROWSER=main to have your agents use your own browser.`;
 const DID_NOT_CONNECT = () => `The agent browser did not connect within 30 s. Ask the user to check that the Superficial Control extension is on in its chrome://extensions, or to run \`${browserCommand()}\`.`;
 
 // A stand-in for a host: answers every call line with `reply`, as a connected browser would.
@@ -89,7 +94,7 @@ const clean = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.
 const fixture = path.join(import.meta.dirname, 'fixtures/launch-client.mjs');
 const cliJs = path.join(import.meta.dirname, '../bridge/cli.js');
 function child(extra, ...argv) {
-  const env = { ...clean, ...extra, SC_HOME: HOME, SC_OPEN: STUB, SC_OSASCRIPT: OSA };
+  const env = { ...clean, ...extra, SC_HOME: HOME, SC_OPEN: STUB, SC_OSASCRIPT: OSA, SC_APPS_DIR: APPS };
   assert.ok(env.SC_HOME.startsWith(os.tmpdir()) && env.SC_OPEN === STUB && env.SC_OSASCRIPT === OSA);
   const p = spawn(process.execPath, argv, { env, stdio: ['ignore', 'pipe', 'pipe'] });
   let out = '', err = '';
@@ -226,6 +231,21 @@ test('with both browsers connected: an agent client gets the agent browser, SC_B
     assert.deepEqual([await call('main'), await call('4002')], ['main', 'main']);
   } finally { for (const h of hosts) h.stop(); }
   assert.deepEqual(calls(), []);                                   // nothing was started
+});
+
+test('with no SC_BROWSER, agents get the agent browser only on a Mac with Google Chrome (/Applications or ~/Applications), else the user\'s own', async () => {
+  reset();
+  const none = fs.mkdtempSync(`${HOME}/none-`);                     // no apps here, and no ~/Applications
+  const home = process.env.HOME;
+  Object.assign(process.env, { HOME: none, SC_APPS_DIR: none });
+  try {
+    assert.equal(browserWanted(), 'main');
+    const host = await fakeHost(sockPath('main', 4002), 'main');
+    try { assert.equal(await call(undefined), 'main'); } finally { host.stop(); }
+    assert.deepEqual(calls(), []);
+    fs.mkdirSync(`${none}/Applications/Google Chrome.app`, { recursive: true });
+    assert.equal(browserWanted(), 'agent');
+  } finally { Object.assign(process.env, { HOME: home, SC_APPS_DIR: APPS }); }
 });
 
 test('not installed: fails at once and launches nothing', async () => {
@@ -400,17 +420,48 @@ test('a Chrome already running on the profile is not started again', async () =>
   } finally { await stopChrome(chrome); }
 });
 
-// ---- `sc browser`: what the user asks for may take focus, open chrome://extensions and print what to do next ----------------
+test('a Chrome on the profile that is quitting is started again once it is gone', async () => {
+  reset();
+  install();
+  const chrome = await standInChrome();
+  try {
+    const started = ensureAgentBrowser({ ready: async () => fs.existsSync(CALLS), timeoutMs: 3000, intervalMs: 50 });
+    await sleep(300);
+    assert.equal(fs.existsSync(CALLS), false);                     // it is still there: no second one
+    await stopChrome(chrome);
+    await started;
+    assert.equal(calls().length, 1);
+    assert.equal(fs.existsSync(LOCK), false);
+  } finally { chrome.kill(); }
+});
+
+// The pid in a lock can be another process's by now (the launcher died and its pid was given out again), and every call would wait 30 s.
+test('a lock older than a minute is taken over even if its pid is alive', async () => {
+  reset();
+  install();
+  const other = spawn('sleep', ['60'], { stdio: 'ignore' });          // a live process that is no launcher
+  try {
+    fs.writeFileSync(LOCK, String(other.pid));
+    const old = Date.now() / 1000 - 61;
+    fs.utimesSync(LOCK, old, old);
+    await ensureAgentBrowser({ ready: async () => fs.existsSync(CALLS), timeoutMs: 3000, intervalMs: 50 });
+    assert.equal(calls().length, 1);
+    assert.equal(fs.existsSync(LOCK), false);
+  } finally { other.kill(); }
+});
+
+// ---- `sc browser`: what the user asks for may take focus, open the extension's store page and print what to do next ----------
 
 const osa = () => (fs.existsSync(OSA_CALLS) ? fs.readFileSync(OSA_CALLS, 'utf8').trim().split('\n') : []);   // one argument a line
 const raise = pid => ['-e', `tell application "System Events" to tell (first process whose unix id is ${pid}) to set frontmost to true`,
   '-e', `tell application "System Events" to count windows of (first process whose unix id is ${pid})`];
 const OPEN_LINE = () => `-na Google Chrome --args --user-data-dir=${AGENT_PROFILE} --no-first-run --no-default-browser-check`;   // no -g: the user asked
 const IS_OPEN = () => `Agent browser is open (profile ${AGENT_PROFILE}).`;
-const STEPS = () => `One-time setup, in the agent browser's chrome://extensions tab:
-  1. Turn on Developer mode (top right).
-  2. Click Load unpacked.
-  3. Choose this folder: ${path.resolve(import.meta.dirname, '../extension')}
+const STEPS = () => `One-time setup, in the agent browser:
+  1. Type chrome://extensions in the address bar and press Return.
+  2. Turn on Developer mode (top right).
+  3. Click Load unpacked.
+  4. Choose this folder: ${path.resolve(import.meta.dirname, '../extension')}
 Then sign in to the sites your agents need. Logins stay in this browser.`;
 const printed = async () => { const lines = []; await openAgentBrowser({ print: l => lines.push(l) }); return lines.join('\n'); };
 
@@ -432,14 +483,15 @@ test('bringToFront asks System Events for the process by its unix id: true only 
   try { assert.equal(bringToFront(4321), false); } finally { process.env.SC_OSASCRIPT = OSA; }
 });
 
-test('sc browser on a fresh profile opens chrome://extensions and prints the steps', async () => {
+// Chrome drops a chrome:// address given on its command line: a window opens on the New Tab page, and the user types it.
+test('sc browser on a fresh profile opens a window with no address and prints the steps', async () => {
   reset();
   const r = await cli('browser');
   assert.deepEqual([r.code, r.err], [0, ''], JSON.stringify(r));
   assert.match(r.out, /Load unpacked/);
   assert.match(r.out, /\/extension$/m);
   assert.equal(r.out, STEPS());
-  assert.deepEqual(calls(), [`${OPEN_LINE()} chrome://extensions`]);
+  assert.deepEqual(calls(), [OPEN_LINE()]);
   assert.equal(fs.statSync(AGENT_PROFILE).mode & 0o777, 0o700);
   assert.ok(fs.existsSync(`${AGENT_PROFILE}/NativeMessagingHosts/com.superficialcontrol.bridge.json`));
   assert.deepEqual(osa(), []);                                     // no browser to raise
@@ -460,6 +512,18 @@ test('sc browser from the npm copy of the bridge opens the Chrome Web Store page
 Then sign in to the sites your agents need. Logins stay in this browser.`);
   assert.deepEqual(calls(), [`${OPEN_LINE()} ${STORE}`]);
   fs.rmSync(dir, { recursive: true, force: true });
+});
+
+// install.js writes SC_NODE, if set, into host.sh, which the user's own Chrome runs too: registering here always names the node that runs this.
+test('the host is registered with the node that runs sc browser, not one SC_NODE holds', () => {
+  reset();
+  const dir = fs.mkdtempSync(`${HOME}/copy-`);                     // install.js writes host.sh next to itself: not this clone's
+  fs.cpSync(path.join(import.meta.dirname, '../bridge'), `${dir}/bridge`, { recursive: true });
+  fs.writeFileSync(`${dir}/package.json`, '{"type":"module"}');
+  const r = spawnSync(process.execPath, [`${dir}/bridge/cli.js`, 'browser'], { encoding: 'utf8', env: { ...process.env, SC_NODE: '/old/node' } });
+  assert.equal(r.status, 0, r.stderr);
+  const wrapper = fs.readFileSync(`${dir}/bridge/host.sh`, 'utf8');
+  assert.ok(wrapper.includes(`exec "${stableNode()}" `), wrapper);
 });
 
 test('sc browser when installed and not running: starts Chrome on the profile, not in the background, with no page', async () => {
@@ -485,17 +549,17 @@ test('sc browser says plainly when the profile folder cannot be made, and exits 
   fs.writeFileSync(AGENT_PROFILE, 'a file where the profile folder belongs');
   const r = await cli('browser');
   assert.equal(r.code, 1, JSON.stringify(r));
-  assert.equal(r.err, `error: Could not start Google Chrome for the agent browser. Check that Google Chrome is installed and that ${AGENT_PROFILE} can be written to.`);
+  assert.equal(r.err, `error: ${CLI_COULD_NOT_START()}`);
   assert.equal(r.out, '');
   assert.equal(fs.existsSync(CALLS), false);
 });
 
-test('sc browser with the agent browser running and no extension in it: asks that Chrome for chrome://extensions and prints the steps', async () => {
+test('sc browser with the agent browser running and no extension in it: asks that Chrome for a window and prints the steps', async () => {
   reset();
   const chrome = await standInChrome();
   try {
     assert.equal(await printed(), STEPS());
-    assert.deepEqual(calls(), [`${OPEN_LINE()} chrome://extensions`]);
+    assert.deepEqual(calls(), [OPEN_LINE()]);
     assert.deepEqual(osa(), []);                                   // nothing to raise before the extension is in
   } finally { await stopChrome(chrome); }
 });
@@ -538,7 +602,7 @@ test('sc browser with the agent browser running and the extension in it, but the
   fs.writeFileSync(OSA_COUNT, '1\n');
   const chrome = await standInChrome();
   try {
-    await assert.rejects(printed(), { message: `Could not start Google Chrome for the agent browser. Check that Google Chrome is installed and that ${AGENT_PROFILE} can be written to.` });
+    await assert.rejects(printed(), { message: CLI_COULD_NOT_START() });
     assert.deepEqual(osa(), []);
     assert.equal(fs.existsSync(CALLS), false);
   } finally { await stopChrome(chrome); }

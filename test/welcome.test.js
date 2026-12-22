@@ -71,7 +71,7 @@ test('the manifest keeps the formal name and adds the short one; the pages say S
   assert.ok(manifest.short_name.length <= 12, 'Chrome shows a short name in no more than 12 characters');
   assert.equal(manifest.action.default_title, 'Superficial');
   assert.equal(await page.title(), 'Welcome to Superficial');
-  assert.match(await page.locator('.brandline').innerText(), /^Superficial · by LYSIU$/);
+  assert.match(await page.locator('#mainIntro .brandline').innerText(), /^Superficial · by LYSIU$/);
   const panel = await ctx.newPage();
   await panel.goto(`chrome-extension://${EXT_ID}/sidepanel.html`);
   assert.equal(await panel.title(), 'Superficial');
