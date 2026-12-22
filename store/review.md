@@ -1,6 +1,6 @@
 # Chrome Web Store review answers
 
-Paste these into the item's **Privacy practices** tab (and **Test instructions**). They match `extension/manifest.json` as of version 0.3.4 (permissions: alarms, notifications, debugger, tabs, tabGroups, scripting, sidePanel, nativeMessaging, storage, identity, downloads; host permission <all_urls>). If a permission is added or removed, update this file before submitting.
+Paste these into the item's **Privacy practices** tab (and **Test instructions**). They match `extension/manifest.json` as of version 0.4.0 (permissions: alarms, notifications, debugger, tabs, tabGroups, scripting, sidePanel, nativeMessaging, storage, identity, downloads; host permission <all_urls>). If a permission is added or removed, update this file before submitting.
 
 ## Single purpose
 

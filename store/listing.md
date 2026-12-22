@@ -19,11 +19,20 @@ From the manifest's `description` field, at most 132 characters (this is 96):
 No lists of brand names (providers, models, agent apps): the store rejected 0.3.1 on 2026-12-16 for "excessive keywords" (Yellow Argon). Say "most major AI providers" and "coding agents that support MCP" instead.
 
 ```
-Superficial lets AI agents work in the Chrome you already use, and shows you every action as it happens.
+Superficial lets AI agents work in real Chrome, and shows you every action as it happens.
 
 Coding agents that support MCP, and plain scripts, can drive it through a free local bridge. The built-in side panel does the same with a model you bring.
 
-WHAT'S NEW IN 0.3.4
+WHAT'S NEW IN 0.4.0
+• A browser of their own for your agents (macOS, with Google Chrome): coding agents now work in a separate Chrome window by default, so they no longer share the one you are using. It keeps its own sign-ins, starts by itself in the background when an agent needs it, and comes with this extension already added: you confirm it once. You can still send agents to your everyday Chrome with one setting.
+• Safer permissions: when you allow a site, that answer counts for that site only, even if the page moves to another one while you decide. Buttons such as "Delete API key" now ask first, and taking a site off your list applies to every agent at once.
+• Passwords stay hidden from agents also after a page's own "show password" button is pressed.
+• The card that asks for your help works on top of sign-in pop-ups, and a page cannot hide it or press it for you.
+• Clicks inside embedded frames, drags and file uploads land where they should, or the agent is told why not.
+• The side panel works again with the newest models of the major providers, and shows the provider's own message when something fails.
+• When a permission question comes while you are in another app, it waits in the background with a notification, and does not take your keyboard.
+
+IN 0.3.4
 • Easier setup: one command to paste into Terminal, and nothing to install first. If your Mac has no Node.js, setup brings its own copy from nodejs.org, checked against its published checksums. No browser restart needed.
 • The welcome page walks you through it step by step: how to open Terminal, how to restart each agent, and how to stop the per-site questions.
 • Setup tells your agents to use these tools for browser tasks, and finds them even when they are installed somewhere unusual.
@@ -72,7 +81,7 @@ BRING YOUR OWN MODEL TO THE SIDE PANEL
 The Ask view is a built-in chat agent. Click the toolbar icon, open the settings and press your provider. Most major AI providers are supported, as well as a model running on your own computer and any compatible address. Each one shows the few steps it needs: paste a key, or sign in. Your key stays in this browser profile and is sent only to the provider you chose; Disconnect removes it.
 
 CONNECT A CODING AGENT
-Coding agents that support MCP reach the extension through a free local bridge. On install, a welcome page opens with the setup command and turns green when it works. One command to paste into Terminal (macOS), with nothing to install first:
+Coding agents that support MCP reach the extension through a free local bridge. On install, a welcome page opens with the setup command and turns green when it works. One command to paste into Terminal (macOS), with nothing to install first; it ends with a second command that opens the agents' own browser:
   curl -fsSL https://raw.githubusercontent.com/hourafter4/superficialcontrol/main/install.sh | sh
 Or, with Node.js 22 or later: npx -y superficial-control setup. Or set it up from the source code on GitHub (link below). Setup registers the bridge with Chrome and adds the browser tools to the agents it finds on your computer. The bridge talks to the extension over Chrome native messaging and a private local socket. It opens no network port.
 
