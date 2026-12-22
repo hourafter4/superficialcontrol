@@ -11,11 +11,12 @@ let running = null;
 let chatSession = newSession();       // OpenCode Go wants one id per chat; New chat makes another
 
 // ---------- settings ----------
-const SETTINGS = ['animate', 'permMode', 'confirmActions', 'askWait'];       // what Save writes
+const SETTINGS = ['animate', 'permMode', 'confirmActions', 'askWait', 'doneTabs'];       // what Save writes
 const storedModel = s => ({ provider: s.provider || 'openai', baseUrl: s.baseUrl || '', apiKey: s.apiKey || '', model: s.model || '', preset: s.preset || '' });
 // Every field as settings show it, from what is stored.
 const storedFields = s => ({ ...modelFields(storedModel(s)), animate: s.animate === false ? 'off' : s.animate === 'smooth' ? 'smooth' : 'fast', permMode: ['act', 'sensitive'].includes(s.permMode) ? s.permMode : 'ask',
-  confirmActions: ['all', 'off'].includes(s.confirmActions) ? s.confirmActions : 'money', askWait: ['0', '2', '5', '10', '30'].includes(String(s.askWait)) ? String(s.askWait) : '10' });
+  confirmActions: ['all', 'off'].includes(s.confirmActions) ? s.confirmActions : 'money', askWait: ['0', '2', '5', '10', '30'].includes(String(s.askWait)) ? String(s.askWait) : '10',
+  doneTabs: s.doneTabs === 'leave' ? 'leave' : 'close' });
 async function loadSettings() {
   const s = await chrome.storage.local.get([...FIELDS, 'preset', ...SETTINGS, 'sites']);
   cfg = storedModel(s);
@@ -46,7 +47,21 @@ function showModel() {
 function needsModel() { return !cfg.model || (cfg.provider === 'openai' && !cfg.baseUrl); }
 function fillFields() {
   for (const [id, v] of Object.entries(savedFields)) $(id).value = v;
+  $('where').value = savedWhere;
   syncProvider();
+}
+// "Where agents work", shown where a separate browser can run: the choice for every agent, which the tick in the question sets too. It is the host's, not a setting of this browser: the
+// status says it, and Save tells the worker, which tells the host. A choice made elsewhere shows, but not over an edit of one's own; with no host to tell, the control is off and shows
+// what is chosen.
+let savedWhere = '';
+function syncWhere(s) {
+  patchHidden($('whereRow'), !s.canChoose);
+  patchHidden($('doneTabsRow'), s.role !== 'agent');   // (what becomes of the tabs of an agent in the agent browser: in the everyday Chrome, the ones looked at stay)
+  const now = s.choice || '';                         // (none: each agent is asked)
+  if (!s.connected || $('where').value === savedWhere) $('where').value = now;
+  savedWhere = now;
+  $('where').disabled = !s.connected;
+  patchHidden($('whereWhy'), !!s.connected);
 }
 
 // ---------- views: Agents (who controls which tabs), Ask (the agent here) and Log (what each agent did) ----------
@@ -200,13 +215,14 @@ function newCard(id) {
     id, rows: new Map(), refocus: false, count: document.createTextNode(''),
     el: el('article'), head: el('div', 'head'), dot: el('span', 'dot'), name: el('span', 'name'), badge: el('span', 'badge'),
     task: el('span', 'task'), who: el('span', 'who'), model: el('span', 'model'), from: el('span', 'from'),
-    activity: el('p', 'activity'), err: el('p', 'err'), row: el('div', 'row'), meta: el('span', 'meta'), ago: el('span'), btns: el('div', 'btns'),
-    go: el('button', 'primary'), pause: el('button', 'pause'), close: el('button', 'close'), tabs: el('ul', 'tabs'), more: el('button', 'link more'),
+    activity: el('p', 'activity'), moving: el('p', 'moving'), err: el('p', 'err'), row: el('div', 'row'), meta: el('span', 'meta'), ago: el('span'), btns: el('div', 'btns'),
+    go: el('button', 'primary'), pause: el('button', 'pause'), move: el('button', 'move'), close: el('button', 'close'), tabs: el('ul', 'tabs'), more: el('button', 'link more'),
   };
   c.go.onclick = () => c.s.waitTab != null
     ? chrome.tabs.get(c.s.waitTab).then(t => focusTab(t.id, t.windowId))
     : chrome.windows.update(c.s.permWindow, { focused: true });
   c.pause.onclick = () => togglePause(c);
+  c.move.onclick = async () => { await chrome.runtime.sendMessage({ sc: 'session-move', id }); renderAgents(await bridgeStatus()); };
   c.close.onclick = () => closeTabs(c);
   c.more.onclick = () => { if (!allTabsOpen.delete(id)) allTabsOpen.add(id); patchTabs(c, c.s); };
   return c;
@@ -234,12 +250,17 @@ function patchCard(c, s) {
   placeNodes(c.meta, [s.activityAt && c.ago, c.count]);
   patchText(c.go, s.waitTab != null ? 'Go to tab' : 'Answer the prompt');
   patchPause(c, s);
+  // "Move to ..." sends the agent to the other browser with its next call; until then the card says so, and the button takes it back.
+  const apart = s.moveTo === 'agent';
+  patchText(c.move, s.going ? 'Stay here' : apart ? 'Move to separate browser' : 'Move to everyday Chrome');
+  patchText(c.moving, s.going ? `Goes to ${apart ? 'a separate browser' : 'your everyday Chrome'} with its next call.` : '');
   patchText(c.close, 'Close tabs');
-  patchAttr(c.close, 'title', 'Close the tabs this agent opened. Any you have been to stay, out of its group.');
-  placeNodes(c.btns, [(s.waitTab != null || s.permWindow != null) && c.go, c.pause, !s.panel && s.tabs.length > 0 && c.close]);
+  patchAttr(c.close, 'title', s.closesLooked ? 'Close the tabs this agent opened. Any you pinned or took out of its group stay.'
+    : 'Close the tabs this agent opened. Any you have been to stay, out of its group.');
+  placeNodes(c.btns, [(s.waitTab != null || s.permWindow != null) && c.go, c.pause, s.moveTo && c.move, !s.panel && s.tabs.length > 0 && c.close]);
   placeNodes(c.row, [c.meta, c.btns]);
   patchTabs(c, s);
-  placeNodes(c.el, [c.head, s.activity && c.activity, s.error && c.err, c.row, c.tabs, s.tabs.length > TABS_SHOWN && c.more]);
+  placeNodes(c.el, [c.head, s.activity && c.activity, s.going && c.moving, s.error && c.err, c.row, c.tabs, s.tabs.length > TABS_SHOWN && c.more]);
 }
 
 // While an agent waits for the user and the Agents view is not in front, the Agents tab shows a pulsing dot.
@@ -279,6 +300,7 @@ function renderAgents(s) {
   patchHidden($('noSessions'), !s.connected || list.length > 0);
   agentWaiting = list.some(x => x.state === 'waiting');
   syncNeedDot();
+  syncWhere(s);
 }
 watchBridge(renderAgents);
 setInterval(() => { for (const t of document.querySelectorAll('[data-at]')) patchText(t, ago(Number(t.dataset.at))); }, 1000);
@@ -431,6 +453,10 @@ $('save').onclick = async () => {
   const changed = Object.fromEntries(SETTINGS.filter(id => $(id).value !== savedFields[id]).map(id => [id, $(id).value]));
   await chrome.storage.local.set({ ...changed, ...(changed.animate === 'off' && { animate: false }), ...(changed.askWait && { askWait: +changed.askWait }) });
   Object.assign(savedFields, changed);
+  if (!$('where').disabled && $('where').value !== savedWhere) {
+    savedWhere = $('where').value;
+    await chrome.runtime.sendMessage({ sc: 'choose', choice: savedWhere || null });
+  }
   if (card?.touched && !$('connectModel').hidden && !(await connect())) return;
   $('save').textContent = 'Saved';
   clearTimeout(saveTimer);                     // a second Save before the first one closes settings must not leave two timers

@@ -29,7 +29,6 @@
   .status.on .dot { background: var(--ok); }
   .status:not(.on) .dot { animation: pulse 1.6s ease-in-out infinite; }
   .try code { font-size: 12px; color: var(--text); }
-  #browserCmd { overflow-wrap: anywhere; }
   .links { display: flex; gap: 20px; }
   small { color: var(--text-secondary); font-size: 12px; line-height: 1.6; }
   .how { margin: 0; padding-left: 20px; display: grid; gap: 4px; color: var(--text-secondary); line-height: 1.6; }
@@ -50,8 +49,8 @@
       <svg class="mark" viewBox="0 0 16 16" aria-hidden="true"><rect x="1" y="1" width="14" height="14" rx="3.1" fill="#18181b" stroke="#8958FE" stroke-width="2"/><path fill="#ffffff" stroke="#ffffff" stroke-width=".6" stroke-linejoin="round" d="M4.6 3.9 L7.5 11.9 L8.6 8.6 L11.9 7.5 Z"/></svg>
       Superficial · by LYSIU
     </div>
-    <h1>Let your coding agents use Chrome</h1>
-    <p>Claude Code, Codex, Cursor and other agents can open pages, click, type and fill forms<span id="ownWindow"> in a Chrome window of their own</span> while you watch. One command connects them.</p>
+    <h1>Let your coding agents use this browser</h1>
+    <p>Claude Code, Codex, Cursor and other agents can open pages, click, type and fill forms here, in your signed-in browser, while you watch. One command connects them.</p>
   </div>
 
   <section class="step">
@@ -89,15 +88,8 @@
     </div>
   </section>
 
-  <section class="step try" id="browserStep">
-    <span class="num">Step 2</span>
-    <h2>Open the agent browser</h2>
-    <p>Setup ends by printing the command that opens it: <code id="browserCmd">sc browser</code>. Run it once and follow its steps: they add this extension there.</p>
-    <p>Then sign in there to the sites your agents need. The logins stay in that browser.</p>
-  </section>
-
   <section class="step try">
-    <span class="num" id="askNum">Step 3</span>
+    <span class="num">Step 2</span>
     <h2>Restart your agent and ask</h2>
     <ul class="how" id="restart">
       <li><b>Claude app:</b> quit it fully (Claude menu → Quit Claude, or <kbd>⌘</kbd> <kbd>Q</kbd>) and open it again. The first time it uses a browser tool, choose to always allow it.</li>
@@ -105,7 +97,7 @@
       <li><b>Codex, Cursor and others:</b> quit and reopen, or start a new session.</li>
     </ul>
     <p>Then try: <code>Use the sc browser tools to open example.com and tell me the headline.</code> Setup also leaves a short note in your agent's memory file (CLAUDE.md, AGENTS.md) to use these tools for browser tasks.</p>
-    <p>The first time an agent uses a site, a small window asks you to allow it. To be asked less, click the Superficial icon in the toolbar, then the gear, and set <b>Site access</b> to <b>Ask only for sensitive sites</b>. Each agent's tabs get their own coloured group, and you see its cursor on the page.</p>
+    <p><span id="asksWhere" hidden>Before a new agent's first step, you are asked whether it should work in this Chrome or in a separate one. </span>The first time an agent uses a site, a small window asks you to allow it. To be asked less, click the Superficial icon in the toolbar, then the gear, and set <b>Site access</b> to <b>Ask only for sensitive sites</b>. Each agent's tabs get their own coloured group, and you see its cursor on the page.</p>
   </section>
 
   <section class="step">

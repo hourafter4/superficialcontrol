@@ -1,8 +1,8 @@
-// Which browser a client uses, and how the agent browser is started for it when none is connected. A client with no SC_BROWSER
-// drives the agent browser and, if it is not there, starts it (in the background, once, under a lock); "main" and a host pid
-// never start anything. `sc browser`, the user's own start, is covered at the end. All of it runs in a throwaway SC_HOME with SC_OPEN
-// and SC_OSASCRIPT pointing at stubs that only write down how they were called: the real `open` and `osascript`, the real agent
-// browser and the user's Chrome are never touched.
+// Which browser a client uses, how it moves when a browser says that its call is for the other one, and how the agent browser is started for
+// it when none is connected. A client takes SC_BROWSER, else the user's choice (the file), else the user's own Chrome. "agent" starts the
+// agent browser if it is not there (in the background, once, under a lock); "main" and a host pid never start anything. `sc browser`, the
+// user's own start, is covered at the end. All of it runs in a throwaway SC_HOME with SC_OPEN and SC_OSASCRIPT pointing at stubs that only
+// write down how they were called: the real `open` and `osascript`, the real agent browser and the user's Chrome are never touched.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -25,23 +25,24 @@ process.env.SC_HOME = HOME;
 process.env.SC_OPEN = STUB;
 process.env.SC_OSASCRIPT = OSA;
 delete process.env.SC_BROWSER;
-// Where Mac apps are, for the default browser: a Google Chrome there, so agents get the agent browser whatever this machine has.
+// Where Mac apps are: a Google Chrome there, so a separate browser can be chosen whatever this machine has.
 const APPS = `${HOME}/Applications`;
 fs.mkdirSync(`${APPS}/Google Chrome.app`, { recursive: true });
 process.env.SC_APPS_DIR = APPS;
-const { HOME_DIR, RUN_DIR, AGENT_PROFILE, sockPath, browserWanted, stableNode } = await import('../bridge/paths.js');
+const { HOME_DIR, RUN_DIR, AGENT_PROFILE, CHOICE, sockPath, canChoose, readChoice, writeChoice, stableNode } = await import('../bridge/paths.js');
 assert.equal(HOME_DIR, HOME);                          // with the user's real home here, a test could start the real agent browser
 const { EXT_IDS, STORE, LOCK, extensionInstalled, agentChromePid, launchAgentBrowser, ensureAgentBrowser, browserCommand, bringToFront, openAgentBrowser } = await import('../bridge/agent-browser.js');
 const { BrowserClient, chooseSockets } = await import('../bridge/client.js');
+const { prepare } = await import('../bridge/compat.js');
 
 const stops = new Set();                               // fake hosts still listening
 after(() => { for (const stop of stops) stop(); fs.rmSync(HOME, { recursive: true, force: true }); });
 
-// Nothing connected, no profile, no lock, no calls, every stub working, SC_BROWSER unset. Only ever empties this file's own
+// Nothing connected, no profile, no lock, no calls, nothing chosen, every stub working, SC_BROWSER unset. Only ever empties this file's own
 // throwaway home.
 function reset() {
   assert.ok(HOME_DIR === HOME && HOME.startsWith(os.tmpdir()));
-  for (const p of [RUN_DIR, AGENT_PROFILE, CALLS, OPEN_FAILS, OSA_CALLS, OSA_COUNT, OSA_FAILS]) fs.rmSync(p, { recursive: true, force: true });
+  for (const p of [RUN_DIR, AGENT_PROFILE, CHOICE, CALLS, OPEN_FAILS, OSA_CALLS, OSA_COUNT, OSA_FAILS]) fs.rmSync(p, { recursive: true, force: true });
   fs.mkdirSync(RUN_DIR, { recursive: true, mode: 0o700 });
   delete process.env.SC_BROWSER;
 }
@@ -60,17 +61,28 @@ const COULD_NOT_START = () => `Could not start Google Chrome for the agent brows
 const CLI_COULD_NOT_START = () => `Could not start Google Chrome for the agent browser. Check that Google Chrome is installed and that ${AGENT_PROFILE} can be written to, or set SC_BROWSER=main to have your agents use your own browser.`;
 const DID_NOT_CONNECT = () => `The agent browser did not connect within 30 s. Ask the user to check that the Superficial Control extension is on in its chrome://extensions, or to run \`${browserCommand()}\`.`;
 
-// A stand-in for a host: answers every call line with `reply`, as a connected browser would.
+const text = t => ({ content: [{ type: 'text', text: t }] });
+const moved = to => ({ moved: to, error: `this call is for the ${to} browser` });     // the answer for a call that is for the other browser
+
+// A stand-in for a host: answers every call line with `reply`, as a connected browser would: a text, or a function of the call that gives
+// the answer (undefined: not yet, the test gives it later with `say`). It keeps the hellos and the calls it got, and counts connections.
 function fakeHost(file = sockPath('agent'), reply = 'ok') {
-  const conns = new Set();
+  const conns = new Set(), hellos = [], got = [];
+  const answer = typeof reply === 'function' ? reply : () => text(reply);
+  let connections = 0;
   const server = net.createServer(sock => {
     conns.add(sock);
+    connections++;
     let buf = '';
     sock.on('data', d => {
       buf += d;
       for (let i; (i = buf.indexOf('\n')) >= 0;) {
         const m = JSON.parse(buf.slice(0, i)); buf = buf.slice(i + 1);
-        if (!m.hello) sock.write(JSON.stringify({ id: m.id, content: [{ type: 'text', text: reply }] }) + '\n');
+        if (m.hello) { hellos.push(m.hello); continue; }
+        const say = r => sock.write(JSON.stringify({ id: m.id, ...r }) + '\n');
+        got.push({ ...m, say });
+        const r = answer(m);
+        if (r) say(r);
       }
     });
     sock.on('error', () => {});
@@ -78,7 +90,13 @@ function fakeHost(file = sockPath('agent'), reply = 'ok') {
   });
   const stop = () => { for (const s of conns) s.destroy(); server.close(); stops.delete(stop); };
   stops.add(stop);
-  return new Promise(resolve => server.listen(file, () => resolve({ stop })));
+  return new Promise(resolve => server.listen(file, () => resolve({ stop, hellos, got, connections: () => connections, open: () => conns.size })));
+}
+const until = async done => { for (let i = 0; i < 500 && !done(); i++) await sleep(10); assert.ok(done(), 'not in time'); };
+// Both browsers connected, on their own sockets: their stand-ins. The user's own connected last, so it is the newest.
+async function both(main = 'main', agent = 'agent') {
+  const hosts = { agent: await fakeHost(sockPath('agent', 4001), agent), main: await fakeHost(sockPath('main', 4002), main) };
+  return { ...hosts, stop: () => { hosts.agent.stop(); hosts.main.stop(); } };
 }
 
 // One call from a fresh client in this process, with SC_BROWSER as given; the reply text.
@@ -105,10 +123,12 @@ function child(extra, ...argv) {
 const client = at => child({ LAUNCH_AT: at }, fixture);    // as an agent's shim is, calling at `at` (epoch ms) if given
 const cli = (...args) => child({}, cliJs, ...args);
 
+// The user has chosen the agent browser, so that clients with no SC_BROWSER use it.
 // Starts `n` clients, waits until the stub has been run (a client started the "browser"), waits `settle` ms more for any other
 // client that starts one as well, then brings the agent host up. Returns what the clients printed. With `together` they all make
 // their call at the same moment, a second after they were started: that is when the lock is contested.
 async function runClients(n, { settle = 0, together = false } = {}) {
+  writeChoice('agent');
   let ended = false;
   const at = together ? Date.now() + 1000 : undefined;
   const all = Promise.all(Array.from({ length: n }, () => client(at))).then(results => { ended = true; return results; });
@@ -119,16 +139,17 @@ async function runClients(n, { settle = 0, together = false } = {}) {
   try { return await all; } finally { host.stop(); }
 }
 
-test('chooseSockets: the agent browser by default, "main" for the user\'s Chrome, a pid for that host, anything else is an error', () => {
-  const entries = [['1.sock', 1], ['2.agent.sock', 2], ['3.agent.sock', 3], ['4.sock', 4], ['junk.txt', 5], ['agent-launch.lock', 6]].map(([name, mtimeMs]) => ({ name, mtimeMs }));
+test('chooseSockets: the user\'s own Chrome unless the agent browser is wanted, a pid for that host, anything else is an error', () => {
+  reset();
+  const entries = [['1.sock', 1], ['2.agent', 2], ['3.agent.sock', 3], ['4.sock', 4], ['junk.txt', 5], ['agent-launch.lock', 6]].map(([name, mtimeMs]) => ({ name, mtimeMs }));
   const at = (...names) => names.map(n => `${RUN_DIR}/${n}`);
-  const agents = at('3.agent.sock', '2.agent.sock'), mains = at('4.sock', '1.sock');
+  const agents = at('3.agent.sock', '2.agent'), mains = at('4.sock', '1.sock');           // (3: a host from before the name changed)
   for (const list of [entries, [...entries].reverse()]) {          // newest first, whatever the order they were listed in
-    assert.deepEqual(chooseSockets(list, undefined), agents);
-    assert.deepEqual(chooseSockets(list, ''), agents);
+    assert.deepEqual(chooseSockets(list, undefined), mains);
+    assert.deepEqual(chooseSockets(list, ''), mains);
     assert.deepEqual(chooseSockets(list, 'agent'), agents);
     assert.deepEqual(chooseSockets(list, 'main'), mains);
-    assert.deepEqual(chooseSockets(list, '2'), at('2.agent.sock'));   // a pid: that host, of either role
+    assert.deepEqual(chooseSockets(list, '2'), at('2.agent'));        // a pid: that host, of either role
     assert.deepEqual(chooseSockets(list, '1'), at('1.sock'));
     assert.deepEqual(chooseSockets(list, '99'), []);
   }
@@ -138,7 +159,32 @@ test('chooseSockets: the agent browser by default, "main" for the user\'s Chrome
   use('main');
   assert.deepEqual(chooseSockets(entries), mains);
   use(undefined);
+  assert.deepEqual(chooseSockets(entries), mains);
+  writeChoice('agent');                                            // and the choice file, too
   assert.deepEqual(chooseSockets(entries), agents);
+});
+
+test('the choice file: one word, written whole and for the user alone; anything else in it is no choice', () => {
+  reset();
+  assert.equal(readChoice(), null);                                // no file
+  writeChoice('agent');
+  assert.equal(fs.readFileSync(CHOICE, 'utf8'), 'agent');
+  assert.equal(fs.statSync(CHOICE).mode & 0o777, 0o600);
+  assert.equal(readChoice(), 'agent');
+  writeChoice('main');
+  assert.equal(readChoice(), 'main');
+  assert.equal(fs.statSync(CHOICE).mode & 0o777, 0o600);
+  assert.deepEqual(fs.readdirSync(HOME).filter(f => f.startsWith('browser')), ['browser']);   // nothing half written is left beside it
+  writeChoice(null);                                              // "Ask for each agent": no file
+  assert.equal(fs.existsSync(CHOICE), false);
+  writeChoice(null);                                              // and again, with no file there
+  assert.equal(readChoice(), null);
+  fs.writeFileSync(CHOICE, 'agent\n');                             // by hand
+  assert.equal(readChoice(), 'agent');
+  for (const junk of ['', 'Agent', 'agent main', 'firefox']) {
+    fs.writeFileSync(CHOICE, junk);
+    assert.equal(readChoice(), null, junk);
+  }
 });
 
 test('extensionInstalled: the ID of either build in Secure Preferences or in Preferences; a file it cannot read counts as no', () => {
@@ -220,38 +266,206 @@ test('launchAgentBrowser says false when Chrome was not started: `open` fails or
   assert.equal(fs.existsSync(CALLS), false);
 });
 
-test('with both browsers connected: an agent client gets the agent browser, SC_BROWSER=main the user\'s own, a pid that host', async () => {
+test('a client takes SC_BROWSER, else the choice in the file, else the user\'s own Chrome', async () => {
   reset();
-  const agent = sockPath('agent', 4001), main = sockPath('main', 4002);
-  const hosts = [await fakeHost(agent, 'agent'), await fakeHost(main, 'main')];
+  const hosts = await both();
+  fs.utimesSync(sockPath('agent', 4001), 1000, 1000);
+  fs.utimesSync(sockPath('main', 4002), 2000, 2000);                 // the user's Chrome connected last: it is the newest
   try {
-    fs.utimesSync(agent, 1000, 1000);
-    fs.utimesSync(main, 2000, 2000);                               // the user's Chrome connected last: it is the newest
-    assert.deepEqual([await call(undefined), await call('agent'), await call('4001')], ['agent', 'agent', 'agent']);
-    assert.deepEqual([await call('main'), await call('4002')], ['main', 'main']);
-  } finally { for (const h of hosts) h.stop(); }
-  assert.deepEqual(calls(), []);                                   // nothing was started
+    assert.equal(await call(undefined), 'main');                     // nothing chosen
+    writeChoice('agent');
+    assert.equal(await call(undefined), 'agent');
+    assert.deepEqual([await call('main'), await call('4002')], ['main', 'main']);   // SC_BROWSER goes before the file
+    writeChoice('main');
+    assert.equal(await call(undefined), 'main');
+    assert.deepEqual([await call('agent'), await call('4001')], ['agent', 'agent']);
+    fs.writeFileSync(CHOICE, 'firefox');                             // no choice
+    assert.equal(await call(undefined), 'main');
+  } finally { hosts.stop(); }
+  assert.deepEqual(calls(), []);                                     // nothing was started
 });
 
-test('with no SC_BROWSER, agents get the agent browser only on a Mac with Google Chrome (/Applications or ~/Applications), else the user\'s own', async () => {
-  reset();
+test('a separate browser can be chosen only on a Mac with Google Chrome (/Applications or ~/Applications)', () => {
   const none = fs.mkdtempSync(`${HOME}/none-`);                     // no apps here, and no ~/Applications
   const home = process.env.HOME;
   Object.assign(process.env, { HOME: none, SC_APPS_DIR: none });
   try {
-    assert.equal(browserWanted(), 'main');
-    const host = await fakeHost(sockPath('main', 4002), 'main');
-    try { assert.equal(await call(undefined), 'main'); } finally { host.stop(); }
-    assert.deepEqual(calls(), []);
+    assert.equal(canChoose(), false);
     fs.mkdirSync(`${none}/Applications/Google Chrome.app`, { recursive: true });
-    assert.equal(browserWanted(), 'agent');
+    assert.equal(canChoose(), process.platform === 'darwin');
   } finally { Object.assign(process.env, { HOME: home, SC_APPS_DIR: APPS }); }
 });
 
-test('not installed: fails at once and launches nothing', async () => {
+test('a client with SC_BROWSER says so in its hello (pinned: never moved); any other says nothing of it', async () => {
+  reset();
+  const hosts = await both();
+  try {
+    assert.deepEqual([await call('main'), await call('4002'), await call(undefined)], ['main', 'main', 'main']);
+    assert.deepEqual(hosts.main.hellos, [{ name: 't', pinned: true }, { name: 't', pinned: true }, { name: 't', pinned: false }]);
+  } finally { hosts.stop(); }
+});
+
+// ---- a browser answers `moved`: the user chose the other one ----------
+
+test('a call answered moved goes to the other browser, and the client stays there', async () => {
+  reset();
+  const hosts = await both(() => moved('agent'));
+  use(undefined);
+  const client = new BrowserClient('t');
+  try {
+    assert.deepEqual(await client.call('navigate', { url: 'x' }), [{ type: 'text', text: 'agent' }]);
+    assert.deepEqual(await client.call('read_page'), [{ type: 'text', text: 'agent' }]);
+    assert.deepEqual(hosts.main.got.map(c => c.tool), ['navigate']);       // only the first, which was moved
+    assert.deepEqual(hosts.agent.got.map(c => [c.tool, c.args]), [['navigate', { url: 'x' }], ['read_page', {}]]);
+    assert.equal(hosts.agent.connections(), 1);
+    assert.deepEqual([hosts.main.hellos, hosts.agent.hellos], [[{ name: 't', pinned: false }], [{ name: 't', pinned: false, moved: true }]]);
+    await until(() => hosts.main.open() === 0);                          // the connection it left is ended
+  } finally { client.close(); hosts.stop(); }
+  assert.deepEqual(calls(), []);
+});
+
+test('a client moves back and forth as often as the user moves its session, once for each call', async () => {
+  reset();
+  let place = 'main';                                              // where the user has this session: the other browser sends it there
+  const hosts = await both(() => place === 'main' ? text('main') : moved('agent'), () => place === 'agent' ? text('agent') : moved('main'));
+  use(undefined);
+  const client = new BrowserClient('t');
+  try {
+    for (const want of ['main', 'agent', 'main', 'agent', 'main']) {
+      place = want;
+      assert.deepEqual(await client.call('navigate'), [{ type: 'text', text: want }]);
+    }
+    // Each move opens one connection to where the session is, which says that a move made it (all but the first of all).
+    assert.deepEqual([hosts.main.hellos, hosts.agent.hellos], [[{ name: 't', pinned: false }, { name: 't', pinned: false, moved: true }, { name: 't', pinned: false, moved: true }], [{ name: 't', pinned: false, moved: true }, { name: 't', pinned: false, moved: true }]]);
+    await until(() => hosts.agent.open() === 0 && hosts.main.open() === 1);
+  } finally { client.close(); hosts.stop(); }
+});
+
+test('a connection made again after a move, when the other browser has been away, still says that a move made it', async () => {
+  reset();
+  const hosts = await both(() => moved('agent'));
+  use(undefined);
+  const client = new BrowserClient('t');
+  try {
+    await client.call('navigate');
+    hosts.agent.stop();                                            // the agent browser quits, and comes back
+    await until(() => !client.sock);
+    const agent = await fakeHost(sockPath('agent', 4003), 'agent');
+    try {
+      assert.deepEqual(await client.call('read_page'), [{ type: 'text', text: 'agent' }]);
+      assert.deepEqual(agent.hellos, [{ name: 't', pinned: false, moved: true }]);
+    } finally { agent.stop(); }
+  } finally { client.close(); hosts.stop(); }
+});
+
+// The user moved a session that was at work: the agent is told so, and what it was doing is not done in the other browser.
+test('a call answered moved and told: the client moves, does not send it again, and fails with what is said', async () => {
+  reset();
+  const told = 'The user moved this session. Open your page again.';
+  const hosts = await both(() => ({ ...moved('agent'), told }));
+  use(undefined);
+  const client = new BrowserClient('t');
+  try {
+    await assert.rejects(client.call('computer', { action: 'left_click', ref: 'ref_1' }), { message: told });
+    assert.deepEqual([hosts.main.got.length, hosts.agent.got.length, hosts.agent.connections()], [1, 0, 0]);
+    assert.deepEqual(await client.call('navigate', { url: 'x' }), [{ type: 'text', text: 'agent' }]);    // and the client is there from now on
+    assert.deepEqual(hosts.agent.hellos, [{ name: 't', pinned: false, moved: true }]);
+    assert.deepEqual(hosts.agent.got.map(c => c.tool), ['navigate']);
+  } finally { client.close(); hosts.stop(); }
+});
+
+test('calls in parallel answered moved share one reconnect and are each sent once more; one answered as usual meanwhile is not lost', async () => {
+  reset();
+  const hosts = await both(() => undefined, m => text(`agent ${m.tool}`));
+  use(undefined);
+  const client = new BrowserClient('t');
+  try {
+    const all = Promise.all(['navigate', 'read_page', 'tabs_context'].map(t => client.call(t).then(r => r[0].text)));
+    await until(() => hosts.main.got.length === 3);
+    hosts.main.got[0].say(moved('agent'));
+    await until(() => hosts.agent.got.length === 1);               // the client has moved on, and two of its calls wait in the first browser yet
+    hosts.main.got[1].say(moved('agent'));
+    hosts.main.got[2].say(text('main tabs_context'));
+    assert.deepEqual(await all, ['agent navigate', 'agent read_page', 'main tabs_context']);
+    assert.deepEqual(hosts.agent.got.map(c => c.tool), ['navigate', 'read_page']);       // each once
+    assert.equal(hosts.agent.connections(), 1);
+    await until(() => hosts.main.open() === 0);                    // and ended once nothing waits on it
+  } finally { client.close(); hosts.stop(); }
+});
+
+test('calls answered moved in one go: one reconnect, each sent once', async () => {
+  reset();
+  const hosts = await both(() => undefined, m => text(`agent ${m.tool}`));
+  use(undefined);
+  const client = new BrowserClient('t');
+  try {
+    const all = Promise.all(['navigate', 'read_page', 'computer'].map(t => client.call(t).then(r => r[0].text)));
+    await until(() => hosts.main.got.length === 3);
+    for (const c of hosts.main.got) c.say(moved('agent'));
+    assert.deepEqual(await all, ['agent navigate', 'agent read_page', 'agent computer']);
+    assert.deepEqual([hosts.agent.got.length, hosts.agent.connections()], [3, 1]);
+  } finally { client.close(); hosts.stop(); }
+});
+
+test('a call is sent on and back: the user moved a CLI session back, and the default browser does not know it yet', async () => {
+  reset();
+  let first = true;
+  const hosts = await both(() => first ? (first = false, moved('agent')) : text('main'), () => moved('main'));
+  try {
+    assert.equal(await call(undefined), 'main');
+    assert.deepEqual(hosts.main.hellos.map(h => h.moved), [undefined, true]);
+    assert.deepEqual([hosts.main.got.length, hosts.agent.got.length], [2, 1]);
+  } finally { hosts.stop(); }
+});
+
+test('a call moves twice at most: answered moved again, it fails with the reason given, and nothing more is sent', async () => {
+  reset();
+  const hosts = await both(() => moved('agent'), () => moved('main'));
+  try {
+    await assert.rejects(call(undefined), { message: 'this call is for the agent browser' });
+    assert.deepEqual([hosts.main.got.length, hosts.agent.got.length], [2, 1]);
+  } finally { hosts.stop(); }
+});
+
+test('calls in parallel that are told move once: each fails with what is said, and none is sent again', async () => {
+  reset();
+  const hosts = await both(() => undefined);
+  use(undefined);
+  const client = new BrowserClient('t');
+  try {
+    const all = Promise.allSettled(['computer', 'read_page'].map(t => client.call(t)));
+    await until(() => hosts.main.got.length === 2);
+    for (const c of hosts.main.got) c.say({ ...moved('agent'), told: `moved: ${c.tool}` });
+    assert.deepEqual((await all).map(r => r.reason?.message), ['moved: computer', 'moved: read_page']);
+    assert.deepEqual([hosts.agent.got.length, hosts.agent.connections()], [0, 0]);
+    await until(() => hosts.main.open() === 0);
+  } finally { client.close(); hosts.stop(); }
+});
+
+test('a host that does not pass moved on (an older one): the client gets the error and sends nothing more', async () => {
+  reset();
+  const hosts = await both(() => ({ error: 'This call is for the other browser.' }));
+  try {
+    await assert.rejects(call(undefined), { message: 'This call is for the other browser.' });
+    assert.deepEqual([hosts.main.got.length, hosts.agent.got.length], [1, 0]);
+  } finally { hosts.stop(); }
+});
+
+test('after a move, what the extension can do is asked of the browser the client is now in', async () => {
+  reset();
+  const hosts = await both(m => m.args.caps ? text('sc-caps {"caps":["find"]}') : moved('agent'), m => text(m.args.caps ? 'No tabs yet.' : 'ok'));
+  use(undefined);
+  const client = new BrowserClient('t');
+  try {
+    await client.call('find', await prepare(client, 'find', { query: 'x' }));
+    await assert.rejects(prepare(client, 'find', { query: 'x' }), /older than this tool/);      // this one's extension does not have it
+  } finally { client.close(); hosts.stop(); }
+});
+
+test('SC_BROWSER=agent, not installed: fails at once and launches nothing', async () => {
   reset();
   const t0 = Date.now();
-  await assert.rejects(call(undefined), { message: NOT_SET_UP() });
+  await assert.rejects(call('agent'), { message: NOT_SET_UP() });
   assert.ok(Date.now() - t0 < 1000, `took ${Date.now() - t0} ms`);
   assert.equal(fs.existsSync(CALLS), false);
   assert.equal(fs.existsSync(LOCK), false);
@@ -264,6 +478,7 @@ test('SC_BROWSER=main, a pid or nonsense never starts the agent browser, even wh
   await assert.rejects(call('main'), { message: `No main Chrome connected. ${tail}` });
   await assert.rejects(call('4242'), { message: `No browser with host pid 4242. ${tail}` });
   await assert.rejects(call('firefox'), { message: 'SC_BROWSER must be "agent", "main" or a host pid' });
+  await assert.rejects(call(undefined), { message: `No main Chrome connected. ${tail}` });     // nothing chosen
   assert.equal(fs.existsSync(CALLS), false);
   assert.equal(fs.existsSync(LOCK), false);
 });
@@ -281,6 +496,7 @@ test('a lock held by a live launcher is respected: the client only waits for the
   reset();
   install();
   fs.writeFileSync(LOCK, String(process.pid));                     // this test is the launcher, and it is alive
+  writeChoice('agent');
   const kid = client();
   await sleep(700);                                                // time enough for it to have started something, if it were going to
   assert.equal(fs.existsSync(CALLS), false);
@@ -341,6 +557,7 @@ test('a launcher that dies before it starts Chrome is replaced by a client that 
   install();
   const launcher = spawn('sleep', ['60'], { stdio: 'ignore' });       // holds the lock, alive, and starts nothing
   fs.writeFileSync(LOCK, String(launcher.pid));
+  writeChoice('agent');
   try {
     const all = Promise.all(Array.from({ length: 3 }, () => client()));
     await sleep(700);
@@ -384,7 +601,7 @@ test('Chrome that does not start: the client fails at once, saying what to run, 
   install();
   fs.writeFileSync(OPEN_FAILS, '');                                // `open` exits 1, as it does with no Google Chrome on the machine
   const t0 = Date.now();
-  await assert.rejects(call(undefined), { message: COULD_NOT_START() });
+  await assert.rejects(call('agent'), { message: COULD_NOT_START() });
   assert.ok(Date.now() - t0 < 5000, `took ${Date.now() - t0} ms`);   // not the 30 s of a browser that never connects
   assert.equal(calls().length, 1);                                 // it tried once
   assert.equal(fs.existsSync(LOCK), false);
@@ -503,6 +720,7 @@ test('sc browser on a fresh profile opens a window with no address and prints th
   assert.match(r.out, /Load unpacked/);
   assert.match(r.out, /\/extension$/m);
   assert.equal(r.out, STEPS());
+  assert.equal(readChoice(), null);                                // it opens the browser: where agents work is asked, not set, by this
   assert.deepEqual(calls(), [OPEN_LINE()]);
   assert.equal(fs.statSync(AGENT_PROFILE).mode & 0o777, 0o700);
   assert.ok(fs.existsSync(`${AGENT_PROFILE}/NativeMessagingHosts/com.superficialcontrol.bridge.json`));
@@ -633,3 +851,68 @@ for (const [why, count] of [['it cannot be raised', null], ['it has no window', 
     } finally { await stopChrome(chrome); }
   });
 }
+
+// ---- the user chose the agent browser: a call moved there, or a client with no SC_BROWSER that reads it in the file ----------
+
+test('moved to an agent browser that is set up and not running: it is started in the background, as for any call', async () => {
+  reset();
+  install();
+  const main = await fakeHost(sockPath('main', 4002), () => moved('agent'));
+  const answer = call(undefined);
+  await until(() => calls().length === 1);
+  const agent = await fakeHost(sockPath('agent', 4001), 'agent');
+  try { assert.equal(await answer, 'agent'); } finally { main.stop(); agent.stop(); }
+  assert.deepEqual(calls(), [`-g ${OPEN_LINE()} --no-startup-window`]);
+});
+
+test('moved to an agent browser with no extension yet: it is opened in front for the user to add it, and the call waits for it', async () => {
+  reset();
+  const main = await fakeHost(sockPath('main', 4002), () => moved('agent'));
+  const answer = call(undefined);
+  await until(() => calls().length === 1);
+  assert.deepEqual(calls(), [OPEN_LINE()]);                        // in front (no -g); a clone has no store page to open
+  const agent = await fakeHost(sockPath('agent', 4001), 'agent');  // the user added the extension: its host is up
+  try { assert.equal(await answer, 'agent'); } finally { main.stop(); agent.stop(); }
+  assert.deepEqual(calls(), [OPEN_LINE()]);
+});
+
+test('from the npm copy of the bridge, that window is on the extension\'s store page', async () => {
+  reset();
+  const main = await fakeHost(sockPath('main', 4002), () => moved('agent'));
+  const dir = `${HOME}/npm copy`;
+  fs.cpSync(path.join(import.meta.dirname, '../bridge'), `${dir}/bridge`, { recursive: true });
+  fs.writeFileSync(`${dir}/package.json`, '{"type":"module"}');
+  const kid = child({}, `${dir}/bridge/cli.js`, 'tabs_context');
+  await until(() => calls().length === 1);
+  assert.deepEqual(calls(), [`${OPEN_LINE()} ${STORE}`]);
+  const agent = await fakeHost(sockPath('agent', 4001), 'agent');
+  try {
+    const r = await kid;
+    assert.deepEqual([r.code, r.out], [0, 'agent'], JSON.stringify(r));
+  } finally { main.stop(); agent.stop(); }
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('a later agent does not open that window again: it is told that the agent browser is not set up, and how to go back', async () => {
+  reset();
+  writeChoice('agent');
+  await assert.rejects(call(undefined), { message: `${NOT_SET_UP().slice(0, -1)}, or to choose their own browser again under "Where agents work" in the Superficial side panel's settings.` });
+  assert.equal(fs.existsSync(CALLS), false);
+});
+
+test('while it is not added, a call the user asked for says that they are adding it, and the browser is not opened again while it runs', async () => {
+  reset();
+  const wait = () => ensureAgentBrowser({ asked: true, ready: async () => false, timeoutMs: 300, intervalMs: 50 });
+  const adding = e => {
+    assert.match(e.message, /^The user is adding the Superficial Control extension in the agent browser that opened: call again/);
+    assert.ok(e.message.includes(browserCommand()), e.message);     // how to open it again
+    assert.ok(e.message.endsWith(`\n${STEPS()}`), e.message);       // and what they do there
+    return true;
+  };
+  await assert.rejects(wait(), adding);
+  assert.deepEqual(calls(), [OPEN_LINE()]);
+  assert.equal(fs.existsSync(LOCK), false);
+  const chrome = await standInChrome();
+  try { await assert.rejects(wait(), adding); } finally { await stopChrome(chrome); }
+  assert.equal(calls().length, 1);                                 // not opened again
+});

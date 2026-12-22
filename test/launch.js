@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 export const EXT_ID = 'gpphbacnojlglabncfbmmcinlnhghbfb';
 // The browser started here is a "main" one (its host is not on the agent profile): a client of these tests must not go looking for,
-// or start, the agent browser.
+// or start, the agent browser, and is never asked where agents should work (SC_BROWSER pins it).
 process.env.SC_BROWSER ||= 'main';
 
 // Where a profile lives. Under `npm test` (isolate.js) it is in the process's own folder, so that no other file or run can clear it; else where the caller says.

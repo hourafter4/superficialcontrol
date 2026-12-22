@@ -7,13 +7,12 @@ import fs from 'node:fs';
 const SC_HOME = `${os.tmpdir()}/sc-panel`;
 fs.rmSync(SC_HOME, { recursive: true, force: true });
 process.env.SC_HOME = SC_HOME;
-process.env.SC_APPS_DIR = `${SC_HOME}/Applications`;   // a Google Chrome there, so agents use the agent browser by default and the host says how to open it
+process.env.SC_APPS_DIR = `${SC_HOME}/Applications`;   // a Google Chrome there, so a separate browser can run and a host says that agents may be asked (the panel's own never is)
 fs.mkdirSync(`${SC_HOME}/Applications/Google Chrome.app`, { recursive: true });
 const { launch, EXT_ID } = await import('./launch.js');
 const { serve } = await import('./server.js');
 const { mockLLM } = await import('./mockllm.js');
 const { QUICK_SETUP: SETUP } = await import('../extension/onboard.js');
-const { browserCommand } = await import('../bridge/agent-browser.js');
 
 let ctx, sw, srv, base, llm;
 before(async () => {
@@ -40,15 +39,10 @@ test('panel agent fills and submits the form from a streamed command batch', asy
   await welcome.goto(`chrome-extension://${EXT_ID}/welcome.html`);
   assert.equal(await panel.locator('#noSessions code').innerText(), await welcome.locator('#mainIntro code', { hasText: 'Use the sc browser tools' }).textContent());
 
-  // This is the user's own Chrome, and agents work in the agent browser unless told otherwise: neither the welcome page nor the connect card
-  // may say that agents use this browser, and the page says where they do work and how to change it.
+  // This is the user's own Chrome, where agents work unless the user chooses otherwise: the page says so, and has no step for an agent browser.
   await welcome.locator('#statusText', { hasText: 'Connected' }).waitFor({ timeout: 10000 });
-  assert.equal(await welcome.locator('#browserCmd').innerText(), browserCommand(), 'step 2 gives the command setup printed, not just "sc browser"');
-  assert.match(await welcome.locator('#statusText').textContent(), /agent browser[^]*SC_BROWSER=main/);
-  const intro = await welcome.locator('#mainIntro').innerText();
-  assert.match(intro, /agent browser/i);
-  assert.doesNotMatch(intro, /use this browser|signed-in browser/);
-  assert.doesNotMatch(await panel.locator('#connectSub').textContent(), /this browser/);
+  assert.equal(await welcome.locator('#statusText').textContent(), 'Connected. Your agents can use this browser now.');
+  assert.doesNotMatch(await welcome.locator('#mainIntro').innerText(), /agent browser/i);
   await welcome.close();
 
   // The setup command (the first-run card, shown here over a connected browser) wraps at spaces and after a "/", never inside a word or a flag,

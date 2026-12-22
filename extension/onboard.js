@@ -36,11 +36,11 @@ export function copyOnClick(button, text) {      // text: what to copy, or a fun
 // Keep a status element in sync with the bridge while the page is open. The service worker pushes a snapshot over a
 // port whenever something changes. A worker from before that port (the extension was updated but not reloaded yet)
 // sends nothing: if no snapshot comes within 1.5 s, ask it every second as before. A worker that is gone does not say which browser
-// this is, so what the last snapshot said about it (role and cmd) goes with the "not connected" shown in between.
+// this is, so what the last snapshot said about it (role and cmd, and where agents work) goes with the "not connected" shown in between.
 export function watchBridge(onChange) {
   let last = '', poll = null, which = {};
   const show = s => {
-    if ('role' in s) which = { role: s.role, cmd: s.cmd };
+    if ('role' in s) which = { role: s.role, cmd: s.cmd, canChoose: s.canChoose, choice: s.choice };
     s = { ...which, ...s };
     const key = JSON.stringify(s);
     if (key !== last) { last = key; onChange(s); }

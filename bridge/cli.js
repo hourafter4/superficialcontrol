@@ -9,9 +9,9 @@
 //   sc <tool> '<json args>' (any tool, raw)
 //   sc browser              open the agent browser; the first time, it says how to set it up
 // Calls from one agent share tabs. SC_SESSION, SC_NAME, SC_MODEL and SC_TASK override or add to what is detected.
-// SC_BROWSER says which browser: "agent" is the agent browser (the default on a Mac with Google Chrome; it is started if it is not up),
-// "main" your everyday browser (the default elsewhere), and a number the host with that pid (the <pid> in ~/.superficialcontrol/run/<pid>.sock
-// or <pid>.agent.sock).
+// Which browser: Chrome asks where each new agent should work (a tick there, or the side panel's settings, answers for every agent), and the
+// agent's card in the side panel moves it to the other one. SC_BROWSER goes before all of that: "agent" is the agent browser (started if it is
+// not up), "main" your everyday browser, and a number the host with that pid (the <pid> in ~/.superficialcontrol/run/<pid>.sock or <pid>.agent).
 // A CLI session has no end the browser can see: when your task is done, close your tabs (sc tabs_context lists them, sc tabs_close '{"tabId":N}').
 import fs from 'node:fs';
 import { BrowserClient } from './client.js';

@@ -13,30 +13,34 @@ Status: built 2026-12-15 on branch agent-browser; manual checks pending. Updated
 
 ## 2026-12-22: the user chooses (replaces "Agents use the agent browser by default")
 
-The agent browser is optional. The first time an agent uses the browser, the user is asked where agents should work, once, in the Chrome they
-are in. Nothing changes for anyone who does not choose it, and setup has no step for it.
+The agent browser is optional. Each new agent session is asked about once, in the Chrome the user is in, and can be moved to the other browser
+at any time. Setup has no step for it.
 
-**The question.** A small window like the one for site access, before the agent's first call does anything:
+**The question**, in a small window like the one for site access, before the session's first call does anything:
 
-> **Where should your agents work?**
-> `Claude Code` wants to use the browser.
-> - **In this Chrome** (the primary button): with your sign-ins, in their own tab group.
-> - **In a separate browser**: a Chrome window of their own. You sign in there to what they need.
->
-> You can change this in settings.
+> **Where should Claude Code work?**
+> - **In this Chrome** (the primary button): with your sign-ins, in its own tab group.
+> - **In a separate browser**: a Chrome window of its own. You sign in there to what it needs.
+> - [ ] Do this for every agent, and don't ask again
 
-- Asked only where a separate browser can run (a Mac with Google Chrome), only for agents that come through the bridge (not the side panel's own
-  agent), only while nothing is chosen, and never for a client with `SC_BROWSER` set. One question for all agents: calls that come meanwhile wait
-  for the same answer. Closing the window is no answer: the call goes on in this Chrome, and the question comes again with the next new session.
-- **In this Chrome**: the call goes on.
-- **In a separate browser**: the same call goes on there, with no error for the agent. If the agent browser is not set up yet it is opened in
-  front (the user just asked for it) on the extension's store page, and the call waits for it.
+- Asked only where a separate browser can run (a Mac with Google Chrome), only for agents that come through the bridge, and never for a client
+  with `SC_BROWSER` set. Closing the window means this Chrome, for this session.
+- **In a separate browser**: the same call goes on there, with no error for the agent. If that browser is not set up yet it is opened in front
+  (the user just asked for it) on the extension's store page, and the call waits for it.
 
-**The choice** is one word, `agent` or `main`, in `~/.superficialcontrol/browser`, so every agent and both browsers see the same one. `SC_BROWSER`
-goes before it. No file means `main`. `sc browser` opens the agent browser and chooses it.
+**Switching.** The agent's card in the side panel (both browsers have it) has a button: "Move to separate browser", or "Move to everyday Chrome".
+The agent's next call goes there. An agent that was at work is told that it was moved and which page it was on, so that it opens it again; the
+tabs it leaves are closed by the rules for the end of a session (a tab the user is using stays).
 
-**Settings** (the side panel, in both browsers): "Where agents work": This Chrome / A separate browser. In the agent browser: Your everyday Chrome /
-This separate browser. It holds for sessions that have no tabs yet; one that is at work stays where it is.
+**Settings** (the side panel, both browsers): "Where agents work": Ask for each agent (the default) / Everyday Chrome / Separate browser. This is
+what the tick in the question sets. It is one word, `agent` or `main`, in `~/.superficialcontrol/browser` (no file: ask), so every agent and both
+browsers see the same. It is for new sessions: one that was asked about or moved stays where the user put it. `SC_BROWSER` goes before it.
+`sc browser` opens the separate browser, and changes nothing else.
+
+**Tabs in the separate browser.** It is the agents' place, so an agent's tabs are closed when it is done (tabs_close, the end of its session,
+"Close tabs", a move to the other browser) also if the user looked at them. In the everyday Chrome a tab the user looked at stays, out of the
+group, as before. A setting shown only in the separate browser, "When an agent is done", chooses: "Close its tabs" (the default there) or "Leave
+tabs you looked at". Two things always keep a tab, in both browsers: the user pinned it, or took it out of the agent's group.
 
 ## Why
 

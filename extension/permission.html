@@ -12,8 +12,12 @@
   h1 b { font: 600 13px/1.4 var(--mono); word-break: break-all; }
   p { margin: 0; color: var(--text-secondary); font-size: 12px; }
   .row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 4px; }
-  .row #always, .row #allow { grid-column: 1 / -1; }
+  .row #always, .row #allow, .row .choice { grid-column: 1 / -1; }
   .row button { width: 100%; padding: 8px 12px; }
+  /* Where agents work: each button says what it does on a line of its own. */
+  .row .choice { display: grid; gap: 2px; padding: 10px 12px; text-align: left; }
+  .choice span { font-size: 12px; font-weight: 400; opacity: .8; text-wrap: balance; }
+  #everyRow { display: flex; align-items: center; gap: 8px; color: var(--text-secondary); font-size: 12px; }
 </style>
 </head>
 <body hidden>
@@ -25,7 +29,10 @@
     <button id="session" disabled>Allow for this session</button>
     <button id="allow" class="primary" hidden disabled>Allow</button>
     <button id="deny" disabled>Don't allow</button>
+    <button id="main" class="primary choice" hidden disabled><b>In this Chrome</b><span>With your sign-ins, in its own tab group.</span></button>
+    <button id="agent" class="choice" hidden disabled><b>In a separate browser</b><span>A Chrome window of its own. You sign in there to what it needs.</span></button>
   </div>
+  <label id="everyRow" hidden><input type="checkbox" id="every" disabled>Do this for every agent, and don't ask again</label>
 <script src="permission.js"></script>
 </body>
 </html>

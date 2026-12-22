@@ -1,4 +1,4 @@
-// The agent browser: a Chrome profile of its own that agents drive, so the user's own browser is left alone.
+// The agent browser: a Chrome profile of its own that agents drive where the user chose that, so their own browser is left alone.
 // Loaded by the host, the client and the CLI: nothing may run at import.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -14,6 +14,7 @@ export const EXT_IDS = ['febdmenhgffmgafdjbnnlkpdcpikcmhh', 'gpphbacnojlglabncfb
 export const STORE = `https://chromewebstore.google.com/detail/superficial-control/${EXT_IDS[0]}`;
 export const LOCK = `${RUN_DIR}/agent-launch.lock`;        // holds the pid of the client that is starting the agent browser
 const COULD_NOT_START = 'Could not start Google Chrome for the agent browser.';
+const UNPACKED = path.resolve(here, '../extension');        // a clone has it; the npm package does not (the store has it)
 
 // 'agent' iff the command line has --user-data-dir=<profile> as a whole argument. Plain text on both sides:
 // ps joins arguments with spaces and nothing is resolved, so a profile with spaces in its path still matches.
@@ -45,6 +46,19 @@ const installed = profile => ['Secure Preferences', 'Preferences'].flatMap(file 
 export const extensionInstalled = (profile = AGENT_PROFILE) => installed(profile).length > 0;
 // The store build is in <id>/<version>_<n>. One from before 0.4.0 fails to open a tab where there is no window ("No current window").
 const needsWindow = () => installed(AGENT_PROFILE).some(dir => /^[a-p]{32}\/0\.[0-3]\./.test(dir));
+
+// The page a window of the agent browser opens on for the extension to be added: the store's. A clone loads its folder instead, and Chrome
+// drops a chrome:// address given on its command line, so its window opens on the New Tab page and the first step is to type it.
+const addPage = () => fs.existsSync(UNPACKED) ? undefined : STORE;
+// What the user does once, in that window.
+const setupSteps = () => `${fs.existsSync(UNPACKED) ? `One-time setup, in the agent browser:
+  1. Type chrome://extensions in the address bar and press Return.
+  2. Turn on Developer mode (top right).
+  3. Click Load unpacked.
+  4. Choose this folder: ${UNPACKED}` : `One-time setup, in the agent browser's Chrome Web Store tab:
+  1. Click Add to Chrome.
+  2. Click Add extension.`}
+Then sign in to the sites your agents need. Logins stay in this browser.`;
 
 const processList = () => {
   try { return execFileSync('/bin/ps', ['-axo', 'pid=,command='], { encoding: 'utf8', maxBuffer: 1 << 26, stdio: ['ignore', 'pipe', 'ignore'] }); }
@@ -88,7 +102,7 @@ const alive = pid => { try { process.kill(pid, 0); return true; } catch { return
 const lockPid = () => {
   try { const pid = Number.parseInt(fs.readFileSync(LOCK, 'utf8'), 10); return pid > 0 ? pid : 0; } catch { return 0; }
 };
-// A wait is 30 s at most: a lock older than a minute was left behind, whatever its pid names now (pids are given out again).
+// A wait is 50 s at most: a lock older than a minute was left behind, whatever its pid names now (pids are given out again).
 const lockOld = () => { try { return Date.now() - fs.statSync(LOCK).mtimeMs > 60000; } catch { return false; } };
 const lockLive = () => { const pid = lockPid(); return pid > 0 && alive(pid) && !lockOld(); };   // a launcher is there; none is if the file is gone, old, holds no pid, or names a dead one
 
@@ -118,8 +132,14 @@ async function takeLock() {
 // gone (it died, or ended with no browser up) takes the lock and starts it instead, if ready() is still false and no Chrome is on
 // the profile. A start that fails ends the wait at once. `ready` is asked first, and again each interval. The errors are read by an
 // agent. `sc browser` opens a Chrome in front of the user, so they ask the user to run it, not the agent.
-export async function ensureAgentBrowser({ ready, timeoutMs = 30000, intervalMs = 250 }) {
-  if (!extensionInstalled()) throw new Error(`The agent browser is not set up yet. Ask the user to run \`${browserCommand()}\` and follow the steps it prints.`);
+// While the extension is not in it, the call fails at once, but for a user who is on it: `asked` is that they chose this browser just now, for
+// this call, so it is opened in front of them on the page to add the extension from; and one that is open is waited for. It is never opened
+// in front of them again by itself: they may have thought better of it.
+export async function ensureAgentBrowser({ ready, asked = false, timeoutMs, intervalMs = 250 }) {
+  const setUp = extensionInstalled();
+  const notSetUp = () => new Error(`The agent browser is not set up yet. Ask the user to run \`${browserCommand()}\` and follow the steps it prints${process.env.SC_BROWSER ? '' : ', or to choose their own browser again under "Where agents work" in the Superficial side panel\'s settings'}.`);
+  if (!setUp && !asked && agentChromePid() === null) throw notSetUp();
+  timeoutMs ??= setUp ? 30000 : 50000;                    // (the user has two clicks to make)
   fs.mkdirSync(RUN_DIR, { recursive: true, mode: 0o700 });
   let holder = await takeLock();
   const deadline = Date.now() + timeoutMs;
@@ -132,11 +152,13 @@ export async function ensureAgentBrowser({ ready, timeoutMs = 30000, intervalMs 
         const running = agentChromePid() !== null;
         if (lockPid() !== process.pid) holder = false;       // the lock was taken from us meanwhile: its new holder starts the browser
         else if (!running) {                                // one that is there may be quitting: we look again next time round
+          if (!setUp && !asked) throw notSetUp();
           launched = true;
-          if (!launchAgentBrowser({ background: true })) throw new Error(`${COULD_NOT_START} Ask the user to run \`${browserCommand()}\` to see why, or to set SC_BROWSER=main to use their own browser.`);
+          if (!launchAgentBrowser(setUp ? { background: true } : { url: addPage() })) throw new Error(`${COULD_NOT_START} Ask the user to run \`${browserCommand()}\` to see why, or to set SC_BROWSER=main to use their own browser.`);
         }
       }
-      if (Date.now() >= deadline) throw new Error(`The agent browser did not connect within 30 s. Ask the user to check that the Superficial Control extension is on in its chrome://extensions, or to run \`${browserCommand()}\`.`);
+      if (Date.now() >= deadline) throw new Error(setUp ? `The agent browser did not connect within 30 s. Ask the user to check that the Superficial Control extension is on in its chrome://extensions, or to run \`${browserCommand()}\`.`
+        : `The user is adding the Superficial Control extension in the agent browser that opened: call again to wait for them. If they do not see it, ask them to run \`${browserCommand()}\`.\n${setupSteps()}`);
       await sleep(intervalMs);
     }
   } finally { if (holder && lockPid() === process.pid) fs.rmSync(LOCK, { force: true }); }   // not if another launcher has taken it since
@@ -155,25 +177,17 @@ export function bringToFront(pid) {
 }
 
 // `sc browser`: the user asks for the agent browser, so unlike an agent's call it may take focus, open the page to add the extension from
-// and say what to do next. That page is the Chrome Web Store; in a clone, which has the extension's folder, it is chrome://extensions,
-// which Chrome drops from its command line, so the first step there is to type it. Every run registers the native host again
-// (launchAgentBrowser does, and so does raising a running browser), because the side panel sends the user here when the browser does
-// not connect. Throws if that or starting Chrome fails.
+// and say what to do next (addPage, setupSteps). It changes nothing else: where agents work is asked in the browser. Every run registers
+// the native host again (launchAgentBrowser does, and so does raising a running browser), because the side panel sends the user here when
+// the browser does not connect. Throws if that or starting Chrome fails.
 export async function openAgentBrowser({ print = console.log } = {}) {
-  const ready = extensionInstalled(), unpacked = path.resolve(here, '../extension'), clone = fs.existsSync(unpacked);
-  const url = ready || clone ? undefined : STORE;
+  const ready = extensionInstalled();
+  const url = ready ? undefined : addPage();
   const pid = agentChromePid();
   let started;
   if (pid === null) started = launchAgentBrowser({ url });
   else if (!ready) started = launchAgentBrowser({ url });   // Chrome hands the page to the one that is running, or opens it a window
   else started = registerHost() && (bringToFront(pid) || launchAgentBrowser());        // no window to raise: starting it again opens one
   if (!started) throw new Error(`${COULD_NOT_START} Check that Google Chrome is installed and that ${AGENT_PROFILE} can be written to, or set SC_BROWSER=main to have your agents use your own browser.`);
-  print(ready ? `Agent browser is open (profile ${AGENT_PROFILE}).` : `${clone ? `One-time setup, in the agent browser:
-  1. Type chrome://extensions in the address bar and press Return.
-  2. Turn on Developer mode (top right).
-  3. Click Load unpacked.
-  4. Choose this folder: ${unpacked}` : `One-time setup, in the agent browser's Chrome Web Store tab:
-  1. Click Add to Chrome.
-  2. Click Add extension.`}
-Then sign in to the sites your agents need. Logins stay in this browser.`);
+  print(ready ? `Agent browser is open (profile ${AGENT_PROFILE}).` : setupSteps());
 }

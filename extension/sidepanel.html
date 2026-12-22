@@ -89,6 +89,22 @@
       <button type="button" id="viaKey" class="link" hidden></button>
     </div>
   </div>
+  <div class="field" id="whereRow" hidden>
+    <label>Where agents work
+      <select id="where">
+        <option value="">Ask for each agent</option>
+        <option value="main">Everyday Chrome</option>
+        <option value="agent">Separate browser</option>
+      </select>
+    </label>
+    <p class="hint" id="whereWhy" hidden>Not connected to your coding agents, so this cannot be changed now.</p>
+  </div>
+  <label id="doneTabsRow" hidden>When an agent is done
+    <select id="doneTabs">
+      <option value="close">Close its tabs</option>
+      <option value="leave">Leave tabs you looked at</option>
+    </select>
+  </label>
   <label>Animation
     <select id="animate">
       <option value="fast">Fast: cursor and highlights, no slow-down</option>

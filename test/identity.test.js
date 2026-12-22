@@ -130,7 +130,7 @@ test('the host forwards who; SC_* variables fill it in and override', async () =
   const dir = fs.mkdtempSync(path.join(root, '.profiles-identity-'));
   try {
     const [m] = await cli({ cwd: dir, env: { SC_NAME: 'Bench', SC_SESSION: 's1', SC_MODEL: 'some-model', SC_TASK: 'find flights' } });
-    assert.deepEqual(m, { id: m.id, session: 'n:s1', name: 'Bench', who: { via: 'cli', project: path.basename(dir), model: 'some-model', task: 'find flights' }, tool: 'tabs_context', args: {} });
+    assert.deepEqual(m, { id: m.id, session: 'n:s1', name: 'Bench', who: { via: 'cli', project: path.basename(dir), model: 'some-model', task: 'find flights' }, tool: 'tabs_context', args: {}, pinned: true, choice: null });
   } finally { fs.rmSync(dir, { recursive: true }); }
   const [bare] = await cli({ cwd: os.tmpdir(), env: { SC_SESSION: 's2' } });
   assert.deepEqual(bare.who, { via: 'cli' });
@@ -157,7 +157,7 @@ test('a client from before "who" still works', async () => {
   sock.end();
   assert.deepEqual(reply, { id: 7, content: [{ type: 'text', text: 'ok' }] });
   const m = seen.at(-1);
-  assert.deepEqual(m, { id: m.id, session: 'n:x', name: 'old', tool: 'tabs_context', args: {} });
+  assert.deepEqual(m, { id: m.id, session: 'n:x', name: 'old', tool: 'tabs_context', args: {}, pinned: true, choice: null });      // (one that does not say is as one that is pinned)
 });
 
 test('calls made in parallel before the connection is up share one session', async () => {

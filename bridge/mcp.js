@@ -7,13 +7,17 @@ import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { z } from 'zod';
 import { BrowserClient } from './client.js';
 import { mcpName, who } from './identity.js';
-import { browserWanted, log } from './paths.js';
+import { readChoice, log } from './paths.js';
 import { ACTIONS, actionOf, refOf, tabOf, expectOf, fieldsOf, prepare } from './compat.js';
 
+// Which browser, as far as it is known as this starts: SC_BROWSER, or the user's answer for every agent. With neither, the user decides for
+// each session; and whatever it starts as, the user can move it (not one that SC_BROWSER keeps in a browser).
+const chosen = process.env.SC_BROWSER || readChoice();
 const server = new McpServer({ name: 'superficial-control', version: '0.1.0' },
-  { instructions: `Use these tools for anything in the user's web browser: ${browserWanted() === 'agent'
+  { instructions: `Use these tools for anything in the user's web browser: ${chosen === 'agent'
     ? 'your tabs open in the agent browser, a separate Chrome the user keeps for agents and signs in to for them (it starts on your first call), not in the user\'s own Chrome.'
-    : 'they drive the user\'s own Chrome, where the user is signed in.'} On your first navigate or tabs_create call, also pass task and model, so the user can tell their agents apart. When your task is done, close the tabs you opened (tabs_close). It needs no tabId: it closes them all (not a tab the user is using) and says which.` });
+    : chosen ? 'they drive the user\'s own Chrome, where the user is signed in.'
+    : 'they drive real Chrome: the user\'s own, or a separate one if the user chose that for this session.'}${process.env.SC_BROWSER ? '' : ' The user can move you to the other browser at any time.'} On your first navigate or tabs_create call, also pass task and model, so the user can tell their agents apart. When your task is done, close the tabs you opened (tabs_close). It needs no tabId: it closes them all (not a tab the user is using) and says which.` });
 let client;
 const browser = () => client ??= new BrowserClient(process.env.SC_NAME || mcpName(server.server.getClientVersion()?.name || 'mcp'), undefined, who('mcp'));
 

@@ -23,8 +23,8 @@ Superficial lets AI agents work in real Chrome, and shows you every action as it
 
 Coding agents that support MCP, and plain scripts, can drive it through a free local bridge. The built-in side panel does the same with a model you bring.
 
-WHAT'S NEW IN 0.4.0
-• A browser of their own for your agents (macOS, with Google Chrome): coding agents now work in a separate Chrome window by default, so they no longer share the one you are using. It keeps its own sign-ins, starts by itself in the background when an agent needs it, and is set up in two clicks. You can still send agents to your everyday Chrome with one setting.
+WHAT'S NEW IN 0.4.1
+• A browser of their own for your agents, if you want one (macOS, with Google Chrome): when a coding agent first needs the browser, you are asked where it should work. Keep it in the Chrome you are using, with your sign-ins, or give it a separate browser: a second Chrome window that keeps its own sign-ins, starts by itself in the background and is set up in two clicks. One tick makes your answer the one for every agent, and a button on an agent's card in the side panel moves it to the other browser at any time.
 • Safer permissions: when you allow a site, that answer counts for that site only, even if the page moves to another one while you decide. Buttons such as "Delete API key" now ask first, and taking a site off your list applies to every agent at once.
 • Passwords stay hidden from agents also after a page's own "show password" button is pressed.
 • The card that asks for your help works on top of sign-in pop-ups, and a page cannot hide it or press it for you.
@@ -81,7 +81,7 @@ BRING YOUR OWN MODEL TO THE SIDE PANEL
 The Ask view is a built-in chat agent. Click the toolbar icon, open the settings and press your provider. Most major AI providers are supported, as well as a model running on your own computer and any compatible address. Each one shows the few steps it needs: paste a key, or sign in. Your key stays in this browser profile and is sent only to the provider you chose; Disconnect removes it.
 
 CONNECT A CODING AGENT
-Coding agents that support MCP reach the extension through a free local bridge. On install, a welcome page opens with the setup command and turns green when it works. One command to paste into Terminal (macOS), with nothing to install first; it ends with a second command that opens the agents' own browser:
+Coding agents that support MCP reach the extension through a free local bridge. On install, a welcome page opens with the setup command and turns green when it works. One command to paste into Terminal (macOS), with nothing to install first:
   curl -fsSL https://raw.githubusercontent.com/hourafter4/superficialcontrol/main/install.sh | sh
 Or, with Node.js 22 or later: npx -y superficial-control setup. Or set it up from the source code on GitHub (link below). Setup registers the bridge with Chrome and adds the browser tools to the agents it finds on your computer. The bridge talks to the extension over Chrome native messaging and a private local socket. It opens no network port.
 

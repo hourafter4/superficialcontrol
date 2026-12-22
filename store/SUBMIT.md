@@ -59,7 +59,7 @@ Expect a long review. The `debugger` permission and access to all sites (`<all_u
 
 ## Publishing updates
 
-**0.4.0: the store first, then npm.** With an older extension the bridge still works, but starts the agent browser with a window, which takes the focus for a second or two, and the welcome page there is the everyday one.
+**0.4.1: the store first, then npm.** With an older extension the bridge still works, but nobody is asked where agents should work, and a separate browser (`SC_BROWSER=agent`) starts with a window, which takes the focus for a second or two, and its welcome page is the everyday one.
 
 1. Bump `version` in `extension/manifest.json` (the store rejects a package whose version is not higher than the last one). Keep `package.json` in step.
 2. `npm run package`.

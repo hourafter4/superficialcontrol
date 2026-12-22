@@ -10,7 +10,7 @@
 
 **Any agent, any model, your real browser. Every action on screen.** · by [LYSIU](https://lysiu.com)
 
-Superficial Control (Superficial for short) is a Chrome extension and a small local bridge. Any agent harness can use it to work in Chrome, signed in to the sites you use: Claude Code, Codex, OpenCode, Gemini CLI, Cursor, omp, or a plain script. By default they work in [the agent browser](#the-agent-browser), a Chrome of its own that keeps its logins; your everyday Chrome works too. The built-in side panel does the same with any model you bring. Whoever drives, you watch it happen:
+Superficial Control (Superficial for short) is a Chrome extension and a small local bridge. Any agent harness can use it to work in the Chrome you already use, signed in to everything you're signed in to: Claude Code, Codex, OpenCode, Gemini CLI, Cursor, omp, or a plain script. If you would rather they stayed out of it, they can work in [a Chrome of their own](#the-agent-browser) that keeps its logins. The built-in side panel does the same with any model you bring. Whoever drives, you watch it happen:
 
 - **an outline around the tab** in that agent's own colour;
 - **a cursor** with the agent's name that glides to each target;
@@ -29,7 +29,7 @@ Claude in Chrome feels fast and smooth because of how it's built, not only becau
 
 ## What it can do
 
-- **Your real browser and logins.** It runs in real Chrome, not a separate automation browser: in [the agent browser](#the-agent-browser) by default, or in your everyday Chrome if you ask. Each agent gets its own coloured tab group and can only touch tabs it opened. Agent tabs open in the background, so an agent starting work doesn't pull you away from the tab you're on, and a background tab is drawn while the agent works on it (lazy images load, slides finish moving, screenshots are of the finished page).
+- **Your real browser and logins.** It runs in your everyday Chrome, so there's no separate automation browser; or, [if you choose](#the-agent-browser), in a second real Chrome kept for agents. Each agent gets its own coloured tab group and can only touch tabs it opened. Agent tabs open in the background, so an agent starting work doesn't pull you away from the tab you're on, and a background tab is drawn while the agent works on it (lazy images load, slides finish moving, screenshots are of the finished page).
 - **It tidies up after itself.** When an agent's session ends (its client exits, the bridge goes, or the extension's worker starts over), the tabs it opened close, and its group with them, including tabs its pages opened. Whatever something says is yours stays, out of the agent's group: a tab you've been to or are on (in front, or in another window), one you pinned or selected, one you dragged out of the group or were handed, one it opened in front for you, and every tab of a group you renamed or recoloured. Each agent's card in the side panel has a **Close tabs** button that does the same now. A group whose agent has made no call for 10 minutes collapses, and its next call opens it again; that is all that happens to a named session (the CLI's), which never ends. Agents are also told to close their tabs when their task is done; if one asks to close a tab you are using (one of those above), it is handed over to you instead and the agent is told so.
 - **Real input.** Clicks, typing, keys, scrolling, hover and drag-and-drop arrive as real mouse and keyboard events through `chrome.debugger`, so websites can't tell them apart from yours.
 - **Compact page reading.** The model gets one line per element, for example `button "Search" [ref_4]`. That's 5–8× smaller than Playwright MCP's snapshots on real pages (see [Evaluation](#evaluation)). Refs stay stable until the page changes and are never reused.
@@ -59,9 +59,15 @@ Claude in Chrome feels fast and smooth because of how it's built, not only becau
 
 ## Quick start
 
-You need Google Chrome on macOS. Nothing else: setup brings Node.js if the computer has none. With another Chromium browser such as Edge, Brave, Arc or Vivaldi and no Google Chrome, agents use that browser instead of the agent browser: add the extension to it and skip step 2 ([more](#the-agent-browser)).
+You need Chrome, or another Chromium browser such as Edge, Brave, Arc or Vivaldi, on macOS. Nothing else: setup brings Node.js if the computer has none.
 
-### 1. Connect your agents
+### 1. Install the extension
+
+**[Add Superficial to Chrome](https://chromewebstore.google.com/detail/superficial-control/febdmenhgffmgafdjbnnlkpdcpikcmhh)** from the Chrome Web Store. Its welcome page has the next step too.
+
+(Or run it from a clone: open `chrome://extensions`, turn on **Developer mode**, click **Load unpacked** and choose the `extension/` folder.)
+
+### 2. Connect your agents
 
 Open Terminal (press <kbd>⌘</kbd> <kbd>Space</kbd>, type *Terminal*, press <kbd>Return</kbd>), paste this and press <kbd>Return</kbd>:
 
@@ -69,7 +75,7 @@ Open Terminal (press <kbd>⌘</kbd> <kbd>Space</kbd>, type *Terminal*, press <kb
 curl -fsSL https://raw.githubusercontent.com/hourafter4/superficialcontrol/main/install.sh | sh
 ```
 
-It registers the bridge with Chrome and the agent browser, and adds the `sc` browser tools to every agent it finds. If the computer has no Node.js 22 or later, it first downloads the official one from nodejs.org into `~/.superficialcontrol/node` and checks it against nodejs.org's published checksums: no password, no Homebrew. It also adds a short note to your agents' memory files (`~/.claude/CLAUDE.md`, `~/.codex/AGENTS.md`, `~/.gemini/GEMINI.md`, OpenCode's `AGENTS.md`) telling them to use these tools for browser tasks; `--no-memory` skips that.
+It registers the bridge with Chrome and adds the `sc` browser tools to every agent it finds. If the computer has no Node.js 22 or later, it first downloads the official one from nodejs.org into `~/.superficialcontrol/node` and checks it against nodejs.org's published checksums: no password, no Homebrew. It also adds a short note to your agents' memory files (`~/.claude/CLAUDE.md`, `~/.codex/AGENTS.md`, `~/.gemini/GEMINI.md`, OpenCode's `AGENTS.md`) telling them to use these tools for browser tasks; `--no-memory` skips that. No browser restart is needed: the extension's welcome page turns green when it is connected.
 
 **Have Node.js 22+ already?** The installer only runs this, which you can run yourself:
 
@@ -88,10 +94,6 @@ npm install
 npm run setup
 ```
 
-### 2. Open the agent browser
-
-Setup ends by printing one command. Run it: it opens [the agent browser](#the-agent-browser) on this extension's page in the [Chrome Web Store](https://chromewebstore.google.com/detail/superficial-control/febdmenhgffmgafdjbnnlkpdcpikcmhh). Click **Add to Chrome** and **Add extension**, then sign in there to the sites your agents need. You do this once. In a clone (From source), the command opens no store page: it prints the Load unpacked steps to follow instead.
-
 ### 3. Restart your agent and ask
 
 - **Claude app:** quit it fully (Claude menu → Quit Claude, or <kbd>⌘</kbd> <kbd>Q</kbd>) and open it again. The first time it uses a browser tool, choose to always allow it.
@@ -99,6 +101,8 @@ Setup ends by printing one command. Run it: it opens [the agent browser](#the-ag
 - **Codex, Cursor and others:** quit and reopen, or start a new session.
 
 Then ask, for example: *Use the sc browser tools to open example.com and tell me the headline.*
+
+On a Mac with Google Chrome, you are asked where a new agent should work when it first uses the browser: in this Chrome, or in [a separate browser](#the-agent-browser). Tick **Do this for every agent** to be asked once.
 
 To check from a terminal instead:
 
@@ -114,14 +118,14 @@ node bridge/cli.js navigate example.com                          # in a clone
 | `npx -y superficial-control@latest setup` | Update to the latest version (or run the curl command again; in a clone: `git pull && npm run setup`) |
 | `npx -y superficial-control setup --dry-run` | Show what setup would change, change nothing |
 | `npx -y superficial-control setup --only claude,cursor` | Set up only these agents |
-| `npx -y superficial-control setup --remove` | Take Superficial out of your agents, and the note out of their memory files (then delete `~/.superficialcontrol` to remove the copy and Node.js too, and with them the agent browser's profile and its logins) |
+| `npx -y superficial-control setup --remove` | Take Superficial out of your agents, and the note out of their memory files (then delete `~/.superficialcontrol` to remove the copy and Node.js too, and with them your choice of browser and the agent browser's profile and logins) |
 | `npx -y superficial-control setup --no-memory` | Set up without the note in the agents' memory files |
 
 Without Node.js on your PATH (the installer brought its own), put the options after `sh -s --`: `curl -fsSL https://raw.githubusercontent.com/hourafter4/superficialcontrol/main/install.sh | sh -s -- --remove`. In a clone, put them after `--`: `npm run setup -- --dry-run`.
 
 Setup finds Claude Code, Codex (CLI and desktop app, which share one config), Claude Desktop, Cursor, VS Code, Windsurf, Antigravity, Kiro, LM Studio, Gemini CLI, OpenCode and omp. Agents with their own `mcp add` command are set up through it; for the others, setup merges the server into their JSON config, keeps your existing servers and writes a `.bak` copy first.
 
-**No coding agent?** Skip these steps: add [Superficial](https://chromewebstore.google.com/detail/superficial-control/febdmenhgffmgafdjbnnlkpdcpikcmhh) to your Chrome, click its icon in the toolbar, tap your model provider (Claude, OpenAI, OpenRouter, OpenCode and more), follow its steps and ask.
+**No coding agent?** Skip steps 2 and 3: click the Superficial icon in the toolbar, tap your model provider (Claude, OpenAI, OpenRouter, OpenCode and more), follow its steps and ask.
 
 ### Connect your agent by hand
 
@@ -153,7 +157,7 @@ You can also set these environment variables, for the CLI or the MCP server:
 | `SC_NAME` | The name shown for the agent |
 | `SC_MODEL` | The model shown |
 | `SC_TASK` | The task shown |
-| `SC_BROWSER` | Which browser to use: `agent` (default on a Mac with Google Chrome), `main` or a host process ID. See [The agent browser](#the-agent-browser). |
+| `SC_BROWSER` | Keeps the agent in one browser: `agent`, `main` or a host process ID. See [The agent browser](#the-agent-browser). |
 
 ### Use the side panel
 
@@ -165,22 +169,34 @@ Then describe the task. It works on the active tab.
 
 ## The agent browser
 
-Agents use a Chrome of their own, not the one you work in. It is real Google Chrome on a profile of its own (`~/.superficialcontrol/agent-browser`), with this extension loaded in it. Sites see an ordinary Chrome: it has no automation flag and no debugging port. Chrome's password manager works in it, and what you sign in to there stays signed in between runs.
+An option: a Chrome of their own for your agents, so they don't work in the one you are using. It is real Google Chrome on a profile of its own (`~/.superficialcontrol/agent-browser`), with this extension in it. Sites see an ordinary Chrome: it has no automation flag and no debugging port. Chrome's password manager works in it, and what you sign in to there stays signed in between runs. It needs a Mac with Google Chrome.
 
-- **Open it with `sc browser`.** Setup prints the full command, naming Node.js by its full path (it may not be on your terminal's PATH), such as `/opt/homebrew/bin/node /Users/you/.superficialcontrol/bridge/cli.js browser`; in a clone the second path is the clone's `bridge/cli.js`. (`sc browser` works if you have linked the CLI with `npm link`.) It starts the agent browser, or brings it to the front if it is already running.
+**How it is offered.** When a new agent first uses the browser, a small window in your Chrome asks where it should work (not for the side panel's own agent):
+
+- **In this Chrome:** with your sign-ins, in its own tab group.
+- **In a separate browser:** a Chrome window of its own. The same call goes on there. The first time, that window opens on the extension's [Chrome Web Store](https://chromewebstore.google.com/detail/superficial-control/febdmenhgffmgafdjbnnlkpdcpikcmhh) page: click **Add to Chrome**, then **Add extension**, and the agent carries on. Sign in there to the sites your agents need.
+
+Closing the window means this Chrome, for that agent. Tick **Do this for every agent, and don't ask again** to make your answer the one for all of them.
+
+**Switching.** An agent's card in the side panel, in either browser, has a button: **Move to separate browser** or **Move to everyday Chrome**. The agent's next call goes there. An agent that was at work is told that it was moved and which page it was on, so that it opens it again; the tabs it leaves are closed as at the end of its session (a tab you are using stays).
+
+**For every agent.** **Where agents work** in the side panel's settings is **Ask for each agent** (the default), **Everyday Chrome** or **Separate browser**. It is for new agents: one that you were asked about or moved stays where you put it. The choice is one word, `agent` or `main`, in `~/.superficialcontrol/browser` (no file: ask).
+
+- **`sc browser`** opens the agent browser, or brings it to the front if it is already running, and changes nothing else. `sc` works if you have linked the CLI with `npm link`; otherwise run `node ~/.superficialcontrol/bridge/cli.js browser` (in a clone: `node bridge/cli.js browser`). The errors your agent gets name the full command.
 - **Raising the window uses System Events.** If macOS asks to let your terminal control System Events, allow it. Otherwise `sc browser` opens a new window instead.
-- **One-time setup.** The first time, `sc browser` opens the extension's Chrome Web Store page in the agent browser: click **Add to Chrome**, then **Add extension**. In a clone it prints the steps instead: type `chrome://extensions` in the agent browser's address bar and press Return (Chrome does not open that page from a command line), turn on **Developer mode**, click **Load unpacked**, and choose the repo's `extension/` folder. Then sign in to the sites your agents need.
-- **After that, agents start it for you.** An agent's first call starts the agent browser in the background, so it doesn't take your focus, and waits up to 30 seconds for it. Until the extension is there, the call fails at once and says to run `sc browser`.
+- **In a clone** there is no store page. Type `chrome://extensions` in the agent browser's address bar and press Return (Chrome does not open that page from a command line), turn on **Developer mode**, click **Load unpacked**, and choose the repo's `extension/` folder. `sc browser` prints these steps, and an agent that waits for you is told them.
+- **After that, agents start it for you.** An agent's call starts the agent browser in the background, so it doesn't take your focus, and waits up to 30 seconds for it.
+- **While the extension isn't in it yet,** choosing the separate browser (the question, or the card) opens it in front of you, and the call waits up to 50 seconds for you to add the extension, then tells the agent to call again. Only an agent you sent there opens it in front of you; any other is told to run `sc browser`, or waits if it is already open.
 - **After you update a clone,** open `chrome://extensions` in the agent browser and click **Reload** on Superficial Control. Chrome can keep running the old extension code until you do.
-- **Your everyday Chrome instead.** Add the extension there too ([Chrome Web Store](https://chromewebstore.google.com/detail/superficial-control/febdmenhgffmgafdjbnnlkpdcpikcmhh), or **Load unpacked** from a clone) and set `SC_BROWSER=main` in the `env` of the agent's `sc` server. Setup keeps it when you update (not for OpenCode: set it again there). Without Google Chrome, agents use your everyday browser without that setting.
 
-`SC_BROWSER` says which browser the CLI or the MCP server uses:
+**Keeping one agent in one browser.** Set `SC_BROWSER` in the `env` of its `sc` server: that agent goes there whatever you chose, is never asked and cannot be moved. Setup keeps it when you update (not for OpenCode: set it again there).
 
-| `SC_BROWSER` | Browser |
+| `SC_BROWSER` | Browser the CLI or the MCP server uses |
 |---|---|
-| `agent` (the default on a Mac with Google Chrome) | The agent browser. It is started if it isn't running. |
-| `main` (the default elsewhere) | Your everyday browser. Nothing is started. |
-| a host process ID | That bridge host: the number in the name of its socket in `~/.superficialcontrol/run` (`<pid>.sock`, or `<pid>.agent.sock` for the agent browser). Nothing is started. |
+| not set | The one you answer for that agent, or for every agent; you can move it later. |
+| `agent` | The agent browser. It is started if it isn't running. |
+| `main` | Your everyday browser. Nothing is started. |
+| a host process ID | That bridge host: the number in the name of its socket in `~/.superficialcontrol/run` (`<pid>.sock`, or `<pid>.agent` for the agent browser). Nothing is started. |
 
 ## How it works
 
@@ -242,7 +258,7 @@ Each line runs as soon as it arrives. A failed command stops the rest of the bat
 
 | | Superficial | Claude in Chrome | Playwright MCP | Chrome DevTools MCP |
 |---|---|---|---|---|
-| Browser | a Chrome profile of its own, or yours | your Chrome profile | its own browser, or yours through its extension | its own profile, or your Chrome with `--autoConnect` |
+| Browser | your Chrome profile, or one kept for agents | your Chrome profile | its own browser, or yours through its extension | its own profile, or your Chrome with `--autoConnect` |
 | Who decides each step | the harness's own model, or any model in the panel | Claude | the harness's model | the harness's model |
 | Works with | any MCP harness, CLI, any model | Claude only | any MCP harness | any MCP harness |
 | Shows actions on screen | yes, coloured per agent | yes | no | no |
@@ -306,7 +322,7 @@ The goal is for cheap, fast models to drive the browser well. The same 10 everyd
 
 Everything below was measured on 2026-12-09, unless noted.
 
-- **Tests.** `npm test` runs 941 end-to-end and unit tests in throwaway headless Chromium profiles. They cover:
+- **Tests.** `npm test` runs 1004 end-to-end and unit tests in throwaway headless Chromium profiles. They cover:
   - tools, refs, batching, keys and screenshots;
   - session isolation and the MCP protocol;
   - dialogs, pop-up tabs, iframes, drag-and-drop and upload;
@@ -355,7 +371,7 @@ Superficial lets software act in your signed-in browser. Treat it accordingly.
   - Only point it at sites and tasks you'd trust the agent with.
 - **Chrome's password prompts suppress dialogs.** While Chrome shows "Save password?" or a data-breach warning, it silently blocks `alert()` and `confirm()` in that tab, and the agent isn't told. The agent browser keeps Chrome's password manager on, so this can happen there.
 - **The agent browser is a second Chrome.** It has its own icon in the Dock and its own windows, and closing its last window doesn't quit it.
-- **macOS only, for now.** `sc browser` uses macOS's `open` and `osascript`; the automatic start uses `open`. On other systems, and on a Mac without Google Chrome, agents use your everyday browser.
+- **The agent browser is macOS only, for now.** `sc browser` uses macOS's `open` and `osascript`; the automatic start uses `open`. On other systems, and on a Mac without Google Chrome, you are not asked and agents use your everyday browser.
 - **Iframes of other sites** are read only when they are big (300 x 300 or more on the screen) and are not an ad, a player, a map or a check; the others are flagged with their position, and a screenshot and coordinates are all there is. Of the ones that are read, at most three at a time, and only their controls and messages.
 - **Chrome shows a "started debugging this browser" bar** on an agent's tab as soon as the agent reads or acts on it, even a tab in the background. That's how `chrome.debugger` works, and it can't be hidden.
 - **A background tab an agent is working on sees itself as focused and visible.** That's how it gets drawn: lazy images load and slides finish moving. It lasts for the length of the call and two seconds after, so a page that reacts to being looked at (a chat that marks messages read, a video that pauses when hidden) may react then.
@@ -389,7 +405,7 @@ The near-term list is in [ROADMAP.md](ROADMAP.md). Further out:
 | `reports/`, `research_notes/` | The research this started from |
 
 ```sh
-npm test                               # 941 tests, headless
+npm test                               # 1004 tests, headless
 node scripts/chrome-demo.js            # watch it in real Chrome (separate profile)
 node scripts/capability-check.js       # real-site check, against that browser
 npm run package                        # Chrome Web Store zip in dist/

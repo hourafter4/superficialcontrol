@@ -22,6 +22,7 @@ function session(id, label) {
     const [color, groupColor] = COLORS[colorIdx++ % COLORS.length];
     s = { id, label: clean(label, 40) || id, color, groupColor, tabs: new Set(), tabId: null, who: {}, said: {}, title: '',
       busy: 0, actions: 0, activity: '', activityAt: 0, error: null, stopped: false, since: Date.now(),
+      place: undefined, clicked: false, pinned: false,              // see "where agents work"
       opened: new Set(), pageOpened: new Map(), grouped: new Set(), kept: new Set(), named: '', collapsed: false,   // see "the end of a session"
       tabsTold: new Set(),                                          // the tabs whose id the agent has been told (see mention)
       downloads: new Set(), acting: new Map(), catching: null,      // see "downloads"
@@ -156,7 +157,7 @@ async function newTab(s, url = 'about:blank', foreground = false) {
   const t = await createTab(url, !!foreground);
   made.add(t.id);
   s.opened.add(t.id);
-  if (foreground) s.kept.add(t.id);                     // opened for the user to watch: the end of the session does not close it
+  if (foreground) s.kept.add(t.id);                     // opened for the user to watch: the end of the session does not close it (but in the agent browser, see theirs)
   await adopt(s, t.id);
   persist();
   return t.id;
@@ -242,7 +243,7 @@ async function requestUser(s, tabId, args) {
     a = { why: args.reason || 'Please take over in this tab.', session: s, result: null, waiters: new Set(), start: Date.now(), seen: 0 };
     asks.set(tabId, a);
     pushStatus();
-    s.kept.add(tabId);                                   // handed over: it stays when the session ends
+    s.kept.add(tabId);                                   // handed over: it stays when the session ends (in the agent browser only while the question is open, see theirs)
     persist();
     const tab = await chrome.tabs.update(tabId, { active: true });
     chrome.windows.update(tab.windowId, { focused: true, drawAttention: true }).catch(() => {});
@@ -272,6 +273,7 @@ async function requestUser(s, tabId, args) {
       + "while you wait. This says when to stop. Don't act in this tab meanwhile.";
   }
   asks.delete(tabId);
+  persist();
   chrome.notifications?.clear(`ask-${tabId}`);
   ov(tabId, 'clearAsk');
   let t = await chrome.tabs.get(tabId);                  // (throws for a tab that was closed meanwhile: that is what is told)
@@ -300,19 +302,20 @@ function fullUrl(url) {
   return `${/(^|\.)localhost$|^\d+(\.\d+){3}$|^\[/.test(host) ? 'http' : 'https'}://${url}`;
 }
 const settle1s = p => new Promise(res => { const t = setTimeout(done, 1000); function done() { clearTimeout(t); p.waiters.delete(done); res(); } p.waiters.add(done); });
-const ANSWERS = { site: ['session', 'always', 'deny'], field: ['session', 'always', 'deny'], act: ['allow', 'deny'] };
+const ANSWERS = { site: ['session', 'always', 'deny'], field: ['session', 'always', 'deny'], act: ['allow', 'deny'], browser: ['main', 'agent'] };       // browser: where agents work (see below)
 const KEEP_ANSWER_MS = 120000;   // an answer that its call did not wait for (the agent gave up at 45 s) is kept this long for the call that comes again
 
-// The mode, the confirm level and the always-allowed sites are read from storage once and kept current by onChanged,
+// The mode, the confirm level, the always-allowed sites and what becomes of tabs in the agent browser (see theirs) are read from storage once and kept current by onChanged,
 // so checkSite doesn't wait on a storage read in front of every tool call. A read that fails is not kept:
 // the next checkSite reads again.
-let permMode, confirmActions, sites = {}, permsLoaded;
-const loadPerms = () => permsLoaded ||= chrome.storage.local.get(['permMode', 'confirmActions', 'sites'])
-  .then(v => { permMode = v.permMode; confirmActions = v.confirmActions; sites = v.sites || {}; }, e => { permsLoaded = null; throw e; });
+let permMode, confirmActions, doneTabs, sites = {}, permsLoaded;
+const loadPerms = () => permsLoaded ||= chrome.storage.local.get(['permMode', 'confirmActions', 'sites', 'doneTabs'])
+  .then(v => { permMode = v.permMode; confirmActions = v.confirmActions; sites = v.sites || {}; doneTabs = v.doneTabs; }, e => { permsLoaded = null; throw e; });
 loadPerms().catch(() => {});
 chrome.storage.onChanged.addListener(c => {
   if (c.permMode) permMode = c.permMode.newValue;
   if (c.confirmActions) confirmActions = c.confirmActions.newValue;
+  if (c.doneTabs) { doneTabs = c.doneTabs.newValue; pushStatus(); }       // (the card's Close tabs button says what it keeps)
   if (c.sites) {
     sites = c.sites.newValue || {};
     // A site that the user takes off the list is off it for every agent, also for one that had allowed it for its own session before.
@@ -330,6 +333,10 @@ function answer(p, choice) {
     sites = { ...sites, [p.host]: true };       // at once: the call that waited goes on before the storage has told of it
     chrome.storage.local.get('sites').then(v => chrome.storage.local.set({ sites: { ...v.sites, [p.host]: true } }));
   }
+  if (p.kind === 'browser') {                           // where agents work: the answer is the session's place (a closed window: this browser), and nothing else is kept of the question
+    prompts.delete(p.id);
+    placed(p.s, choice === 'deny' ? bridge.role : choice);
+  }
   for (const w of p.waiters) w();
   pushStatus();
   chrome.notifications?.clear(`perm-${p.id}`);
@@ -338,7 +345,7 @@ function answer(p, choice) {
 
 // One window for each question, shared by the calls that ask it (an agent that gave up waiting calls again and finds it, answered or not), and the answer of a call that waited.
 // Up to 45 s per call: harnesses time out tool calls at about 60 s, and the prompt stays open if this call gives up first. spec: { kind, key, host, line, what, why, waiting, no, tabId }.
-// An allowed action is allowed once: the call that takes the answer is the one that goes on.
+// An allowed action is allowed once: the call that takes the answer is the one that goes on. spec.until: when to stop waiting, when the call waited for something before this.
 async function askUser(s, spec) {
   for (const [id, x] of prompts) if (x.choice && Date.now() >= x.fresh) prompts.delete(id);       // (an answer that nobody came back for)
   let p = [...prompts.values()].find(x => x.key === spec.key && !x.taken && (!x.choice || Date.now() < x.fresh));
@@ -352,19 +359,20 @@ async function askUser(s, spec) {
     // The prompt takes the focus only from a user who is in the browser. With no Chrome window in front they are probably in the terminal the
     // agent runs in, and what they type there must not land in the prompt: it opens behind, and a notification says it is waiting.
     const away = (await chrome.windows.getLastFocused().catch(() => null))?.focused !== true;
-    const w = await chrome.windows.create({ url: `permission.html?id=${p.id}`, type: 'popup', width: 440, height: 360, focused: !away });
+    const w = await chrome.windows.create({ url: `permission.html?id=${p.id}`, type: 'popup', width: 440, height: spec.kind === 'browser' ? 420 : 360, focused: !away });
     p.windowId = w.id;
-    if (away) chrome.notifications?.create(`perm-${p.id}`, { type: 'basic', iconUrl: 'icon128.png', priority: 2, requireInteraction: true,
-      title: `${s.label} wants to ${spec.what || `use ${spec.host}`}`, message: 'Click to allow or decline.' }, () => void chrome.runtime.lastError);
+    if (p.choice) chrome.windows.remove(w.id).catch(() => {});       // (answered while it was opening: where agents work can be chosen elsewhere)
+    else if (away) chrome.notifications?.create(`perm-${p.id}`, { type: 'basic', iconUrl: 'icon128.png', priority: 2, requireInteraction: true,
+      title: `${s.label} wants to ${spec.what || `use ${spec.host}`}`, message: spec.kind === 'browser' ? 'Click to choose where it works.' : 'Click to allow or decline.' }, () => void chrome.runtime.lastError);
     pushStatus();
   }
-  const until = Date.now() + 45000;
+  const until = spec.until ?? Date.now() + 45000;
   while (!p.choice && Date.now() < until) await settle1s(p);
   if (!p.choice) throw new Error(spec.waiting);
   if (p.taken && p.choice === 'allow') return askUser(s, spec);       // (two calls waited for one action, and the other took the Allow: this one asks again)
   p.taken = true;
   prompts.delete(p.id);
-  if (p.choice === 'deny') throw Object.assign(new Error(spec.no), { refusal: spec.kind === 'act' ? 'act' : 'site' });       // (the action log tells a site that was refused from an action)
+  if (p.choice === 'deny' && spec.kind !== 'browser') throw Object.assign(new Error(spec.no), { refusal: spec.kind === 'act' ? 'act' : 'site' });       // (the action log tells a site that was refused from an action)
 }
 
 // While the user is deciding about an action in a tab (a question about it is open), the tab holds still: another action there waits for the answer, up to the wait of a question, and goes on
@@ -432,7 +440,10 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   const p = msg?.sc?.startsWith?.('perm') && prompts.get(msg.id);
   if (!p || sender.id !== chrome.runtime.id || sender.tab?.windowId !== p.windowId) return;   // only the prompt window itself
   if (msg.sc === 'perm-info') reply({ kind: p.kind, host: p.host, why: p.why, what: p.what, label: p.s.label, color: p.s.color, panel: p.s.id === 'panel' });
-  if (msg.sc === 'perm' && ANSWERS[p.kind].includes(msg.choice)) answer(p, msg.choice);
+  if (msg.sc === 'perm' && ANSWERS[p.kind].includes(msg.choice)) {
+    answer(p, msg.choice);
+    if (p.kind === 'browser' && msg.every === true) choose(msg.choice);        // (the tick: for every agent, from now on)
+  }
 });
 
 // ---------- asking before an action ----------
@@ -1049,7 +1060,8 @@ const toContent = r => typeof r === 'string'
 // client's connection with it). A Claude Code session is one MCP client for as long as Claude Code runs, so most never end by themselves
 // while the user works: an idle one has its group collapsed instead, and the agent is told to close its tabs when its task is done.
 // The tabs of a session that ends are closed, and with the last one the group, but only the tabs that nothing says are the user's (closable()).
-// Everything else is left to the user, ungrouped: closing a tab loses the page the user may be in, so when in doubt it stays.
+// Everything else is left to the user, ungrouped: closing a tab loses the page the user may be in, so when in doubt it stays. The agent browser is the agents' own place: there, looking at
+// a tab does not make it the user's (see theirs).
 const IDLE_MS = 10 * 60 * 1000;      // a model's turn or a test run between two browser calls is a minute or three; ten is a task that has been left
 
 // Sessions whose tabs are being looked at one by one (see tidy), and how many cleanups of each are running (the Close tabs button can overlap the end of the
@@ -1062,10 +1074,13 @@ chrome.tabs.onActivated.addListener(({ tabId }) => {
   for (const s of [...sessions.values(), ...winding.keys()]) if (s.tabs.has(tabId) && !byChrome(s, tabId) && !s.kept.has(tabId)) { s.kept.add(tabId); persist(); }
 });
 
-// Has the user made this tab theirs? They are on it, or have been to it, or selected it, or pinned it, or made the group it is in their own (renamed or
-// recoloured it), or taken it out of the group the extension put it in. A tab that nobody has touched is not.
-const theirs = (s, t, g) => s.kept.has(t.id) || t.active || t.highlighted || t.pinned
-  || (!!g && (g.title !== s.named || g.color !== s.groupColor)) || (s.grouped.has(t.id) && t.groupId !== s.groupId);
+// In the agent browser, unless settings say otherwise, looking at a tab does not keep it.
+const closesLooked = () => bridge.role === 'agent' && doneTabs !== 'leave';
+// Has the user made this tab theirs? By what they do on purpose, in either browser: they pinned it, made the group it is in their own (renamed or recoloured it), or took it out of the group
+// the extension put it in. So does a hand-over they have not answered. And by looking at it (they are on it, have been to it, or selected it, or it was opened in front for them), except where
+// closesLooked. A tab that nobody has touched is not theirs.
+const theirs = (s, t, g) => t.pinned || (!!g && (g.title !== s.named || g.color !== s.groupColor)) || (s.grouped.has(t.id) && t.groupId !== s.groupId)
+  || asks.has(t.id) || !!s.handed?.has(t.id) || (!closesLooked() && (s.kept.has(t.id) || t.active || t.highlighted));
 
 // May this tab be closed when its session ends? Only if the agent opened it (or a page of the agent's did), it is still in the agent's group, and the
 // group is as the extension left it, and the tab is not the user's (see theirs). g: the agent's group as it is now.
@@ -1092,6 +1107,7 @@ async function tidy(s, live = false) {
   winding.set(s, (winding.get(s) ?? 0) + 1);
   const closed = [], kept = [];                                     // (what was done, for tabs_close to say)
   try {
+    await loadPerms().catch(() => {});                              // (closesLooked goes by a setting: the sweep of a worker that has just started asks first)
     for (const id of [...s.tabs]) {
       if (live && asks.has(id)) continue;
       const g = s.groupId ? await chrome.tabGroups.get(s.groupId).catch(() => null) : null;
@@ -1111,9 +1127,9 @@ async function wrapUp(s) {
   sessions.delete(s.id);
   persist();
   pushStatus();
-  for (const tabId of s.tabs) dropAsk(tabId);
   for (const p of [...prompts.values()]) if (p.s === s) { if (!p.choice) answer(p, 'deny'); prompts.delete(p.id); }
-  await tidy(s);
+  await tidy(s);                                                                 // (a tab where the user is answering a hand-over stays, see theirs)
+  for (const tabId of s.tabs) dropAsk(tabId);
   pushStatus();
 }
 
@@ -1135,16 +1151,17 @@ function persist() {
   saving ??= setTimeout(() => {
     saving = null;
     const mine = Object.fromEntries([...sessions.values()].filter(s => s.id !== 'panel' && s.opened.size).map(s =>
-      [s.id, { id: s.id, groupId: s.groupId ?? null, groupColor: s.groupColor, named: s.named, tabs: [...s.tabs], opened: [...s.opened], kept: [...s.kept] }]));
+      [s.id, { id: s.id, groupId: s.groupId ?? null, groupColor: s.groupColor, named: s.named, tabs: [...s.tabs], opened: [...s.opened], kept: [...s.kept], handed: [...s.tabs].filter(id => asks.has(id)) }]));
     chrome.storage.session.set({ [`sessions:${EPOCH}`]: mine }).catch(() => {});
   }, 150);
 }
 async function sweepBefore() {
   const stored = await chrome.storage.session.get(null);
+  await bridgeKept;                              // (what stays goes by which browser this is, see theirs)
   for (const [key, was] of Object.entries(stored)) {
     if (!key.startsWith('sessions:') || key === `sessions:${EPOCH}`) continue;
     for (const rec of Object.values(was)) {
-      if (/^c\d+$/.test(rec.id)) await tidy({ ...rec, tabs: new Set(rec.tabs), opened: new Set(rec.opened), kept: new Set(rec.kept), grouped: new Set(), pageOpened: new Map() });
+      if (/^c\d+$/.test(rec.id)) await tidy({ ...rec, tabs: new Set(rec.tabs), opened: new Set(rec.opened), kept: new Set(rec.kept), handed: new Set(rec.handed), grouped: new Set(), pageOpened: new Map() });
     }
     await chrome.storage.session.remove(key);
   }
@@ -1180,18 +1197,115 @@ function expand(s) {
   if (s.groupId) chrome.tabGroups.update(s.groupId, { collapsed: false }).catch(() => {});
 }
 
+// ---------- where agents work ----------
+// In this Chrome, or in a separate browser of their own (the agent browser). Each agent session has a place (s.place: 'agent', 'main', or none yet): asked of the user at its first call, or
+// taken from the choice for every agent (the question's tick, or settings), and changed by "Move to ..." on its card. A call that is for the other browser is answered `moved`, and the bridge
+// sends it there. The host keeps the choice in a file that the hosts of both browsers read, and says it with its hello, with each call and after it has written it ({type: 'choice'}). Only
+// where the host says that a separate browser can run (canChoose) is anything asked or moved, and never for a client that names its browser (SC_BROWSER: pinned).
+// The choice told to the host that it has not said back yet (undefined: none is on its way; null: "ask each" is): a call may still carry the one it replaces, read before the host wrote it.
+let sent;
+
+// The choice as it is now: shown by settings, kept for a worker that starts with no host, and the answer to a question that is open.
+function learnChoice(choice) {
+  if (choice) for (const p of prompts.values()) if (p.kind === 'browser') answer(p, choice);
+  if (choice === bridge.choice) return;
+  bridge.choice = choice;
+  chrome.storage.local.set({ bridgeChoice: choice });
+  pushStatus();
+}
+// The user's choice for every agent (null: each is asked), made here: the host writes it down.
+function choose(choice) {
+  sent = choice;
+  try { port?.postMessage({ type: 'choose', choice }); } catch { /* the host is gone: the next one says what its file holds */ }
+  learnChoice(choice);
+}
+
+const otherRole = () => bridge.role === 'agent' ? 'main' : 'agent';
+const choosing = s => [...prompts.values()].some(p => p.kind === 'browser' && p.s === s);       // (its question is open)
+// The card's "Move to ..." button: for a bridge's agents (not the side panel's own) where a separate browser can run, but for those that SC_BROWSER pins.
+const movable = s => bridge.canChoose && s.id !== 'panel' && !s.pinned && !choosing(s);
+// A session's place (s.place), with the mark of a "Move to ..." that is not carried out yet (s.clicked: true; 'told' once its agent was told). Of a named one (the CLI's: each call is a
+// process of its own that starts at the default browser again, so it is sent on every time) both are also in storage, as what is kept of sessions is, for a worker that starts over.
+function keep(s) {
+  if (s.id.startsWith('n:')) chrome.storage.session.set({ [`place:${s.id}`]: s.place, [`clicked:${s.id}`]: s.clicked }).catch(() => {});
+  pushStatus();
+}
+function placed(s, where) {
+  if (s.place === where) return;
+  s.place = where;
+  keep(s);
+}
+// What a worker before this one kept of a named session (a call that came with this one may have placed it meanwhile).
+async function recall(s) {
+  const at = `place:${s.id}`, mark = `clicked:${s.id}`, kept = await chrome.storage.session.get([at, mark]);
+  if (s.place === undefined) { s.place = kept[at] ?? null; s.clicked = kept[mark] ?? false; }
+}
+
+// Where a call of a harness goes, before it does anything: null, it runs here; else the other browser. A paused agent stays: it is told to stop.
+// moved: true, which the host says with the first call of a connection, is a connection that the client opened for this browser because one answered `moved`, so by the user's decision: the
+// session is placed here, never asked about or sent back. But a "Move to ..." clicked here that is not carried out yet goes first: then this is a named session, sent on by a browser that
+// does not know of the click, and it is sent back.
+async function otherBrowser(s, msg) {
+  if (s.place === undefined && s.id.startsWith('n:')) await recall(s);
+  if (msg.moved && !s.clicked) placed(s, bridge.role);
+  if (!bridge.canChoose || msg.pinned || (msg.tool === 'tabs_context' && msg.args?.caps)) return null;       // (caps: the bridge finds out what the extension can do)
+  if (!s.place) {                                    // its first call: the choice for every agent, or the question; the agent browser takes it as here
+    if (bridge.choice || bridge.role !== 'main') placed(s, bridge.choice || bridge.role);
+    else await askWhere(s, msg);
+  }
+  return s.place && s.place !== bridge.role && !s.stopped ? s.place : null;
+}
+
+// The question, one window at a time: another session's is waited for first, and its tick answers this one too. The answer is the session's place (see answer).
+async function askWhere(s, msg) {
+  const key = `browser|${s.id}`, until = Date.now() + 45000;
+  const waiting = 'Waiting for the user to choose where agents work: a question is open in the browser. Tell the user, or call again to keep waiting.';
+  learn(s.said, msg.args || {});                     // (its card says that it waits, with the task and model of a first navigate)
+  retitle(s);
+  for (let other; !bridge.choice && (other = [...prompts.values()].find(p => p.kind === 'browser' && p.key !== key)); ) {
+    if (Date.now() >= until) throw new Error(waiting);
+    await settle1s(other);
+  }
+  if (s.ended || s.place) return;
+  if (bridge.choice) placed(s, bridge.choice);
+  else await askUser(s, { kind: 'browser', key, what: 'use the browser', waiting, until });
+}
+
+const PLACES = { agent: 'a separate browser', main: 'their everyday Chrome' };
+// `moved`: not run, it is for the other browser. An agent at work here (it has tabs) was moved by the user: it is told so, and where it was, to open that page again there, unless its call
+// stands on its own and simply goes on there. It is told once: the next call of it, which a named session starts at the default browser and brings here again, goes on without a word, and
+// with that the click is carried out. A named session's tabs are closed by the rules for the end of a session (an MCP client's connection ends, which does that).
+async function movedAway(s, msg, to) {
+  const alone = msg.tool === 'tabs_create' || msg.tool === 'tabs_context' || (msg.tool === 'navigate' && !/^(back|forward)$/.test(msg.args?.url));
+  let told;
+  if (s.tabs.size && !alone && s.clicked === true) {       // (once for a click: a tab may still be here afterwards, of a session that was busy or in a hand-over)
+    const t = await chrome.tabs.get(s.tabId).catch(() => null);
+    told = `The user moved you to ${PLACES[to]}, which has its own sign-ins. This call was not run, and your tabs did not come with you.`
+      + `${t ? ` You were on: ${await pageLine(s, t)}.` : ''} Open what you need again with navigate, then go on.`;
+  }
+  const mark = told ? 'told' : false;
+  if (s.clicked !== mark) { s.clicked = mark; keep(s); }
+  if (s.id.startsWith('n:') && s.tabs.size && !s.busy) closeTabs(s);       // (a tab where the user is answering a hand-over stays, as with the Close tabs button)
+  // (error: for a bridge that does not know `moved`, an older copy of it)
+  return { id: msg.id, moved: to, ...(told && { told }), error: `This was not done: the user wants you in ${PLACES[to]}, and these browser tools are too old to go there. `
+    + 'Ask the user to run `npx superficial-control setup` and restart this agent, or to move it back on its card in the Superficial side panel.' };
+}
+
 // ---------- native bridge ----------
 let port = null, retry = null;
 // Shown on the welcome page and in the side panel. `role` is which browser this is: 'agent' (the agent browser, a Chrome of its own
 // for agents), 'main' (the user's own Chrome) or null (no host has said, and none did before). `cmd` is what opens the agent browser.
-const bridge = { connected: false, error: null, role: null, cmd: null };
+// canChoose and choice: see "where agents work".
+const bridge = { connected: false, error: null, role: null, cmd: null, canChoose: false, choice: null };
 // The host's hello says which browser this is, and it is kept in storage: a snapshot from a worker that has just started, or whose host
 // is away, still says so, and the pages keep their wording. Every snapshot waits for this read; a hello that came first is newer.
 // A read that fails leaves the role unknown (the user's own Chrome's wording) until a hello says otherwise: it must not fail the snapshots.
-const bridgeKept = chrome.storage.local.get(['bridgeRole', 'bridgeCmd']).then(k => {
+const bridgeKept = chrome.storage.local.get(['bridgeRole', 'bridgeCmd', 'bridgeCanChoose', 'bridgeChoice']).then(k => {
   if (bridge.role) return;
   bridge.role = k.bridgeRole ?? null;
   bridge.cmd = k.bridgeCmd ?? null;
+  bridge.canChoose = !!k.bridgeCanChoose;
+  bridge.choice = k.bridgeChoice ?? null;
 }).catch(() => {});
 function connect() {
   if (port) return;
@@ -1205,14 +1319,22 @@ function connect() {
       greeted = true; bridge.connected = true; bridge.error = null;
       bridge.role = msg.role === 'agent' ? 'agent' : 'main';      // a host from before roles only ever served the user's own Chrome
       bridge.cmd = msg.cmd || null;
-      chrome.storage.local.set({ bridgeRole: bridge.role, bridgeCmd: bridge.cmd });
+      bridge.canChoose = !!msg.canChoose;                          // a host from before the choice says nothing of it: all is as it was
+      sent = undefined;
+      learnChoice(msg.choice ?? null);
+      chrome.storage.local.set({ bridgeRole: bridge.role, bridgeCmd: bridge.cmd, bridgeCanChoose: bridge.canChoose, bridgeChoice: bridge.choice });
       pushStatus();
       return;
     }
+    if (msg.type === 'choice') { sent = undefined; learnChoice(msg.choice ?? null); return; }
     if (msg.type === 'session_end') { const gone = sessions.get(msg.session); if (gone) await wrapUp(gone); return; }
     const s = session(msg.session, msg.name);
     if (msg.who) { learn(s.who, msg.who); s.who.via = msg.who.via || s.who.via; }
+    s.pinned = !!msg.pinned;
+    learnChoice(sent !== undefined ? sent : msg.choice ?? null);       // (as the host's file has it for this call)
     try {
+      const to = await otherBrowser(s, msg);
+      if (to) return reply(await movedAway(s, msg, to));
       const r = await dispatch(s, msg.tool, msg.args);
       reply({ id: msg.id, content: toContent(await withPage(s, msg.tool, msg.args || {}, r)) });
     } catch (e) {
@@ -1242,18 +1364,30 @@ async function sessionInfo(s) {
   const tabs = (await Promise.all(ids.map(id => chrome.tabs.get(id).catch(() => null)))).filter(Boolean)
     .map(t => ({ id: t.id, windowId: t.windowId, title: t.title, url: t.url, icon: t.favIconUrl, current: t.id === (s.tabId ?? s.last), loading: t.status === 'loading' }));
   const state = ask || perm ? 'waiting' : s.stopped ? 'paused' : s.busy ? 'working' : 'idle';
-  const activity = ask ? `Waiting for you: ${ask.why}` : perm ? `Waiting for you to allow ${perm.line}` : s.activity;
+  const activity = ask ? `Waiting for you: ${ask.why}` : perm ? `Waiting for you to ${perm.kind === 'browser' ? 'choose where this agent works' : `allow ${perm.line}`}` : s.activity;
   return { id: s.id, label: s.label, title: s.title, task: known(s, 'task'), project: known(s, 'project'),
     model: s.id === 'panel' ? s.label : known(s, 'model'), via: s.who.via, color: s.color, panel: s.id === 'panel', state, activity, activityAt: s.activityAt,
-    actions: s.actions, error: s.error, since: s.since, paused: s.stopped, tabs, waitTab: ask ? [...asks].find(([, a]) => a === ask)?.[0] ?? null : null, permWindow: perm?.windowId ?? null };
+    actions: s.actions, error: s.error, since: s.since, paused: s.stopped, tabs, waitTab: ask ? [...asks].find(([, a]) => a === ask)?.[0] ?? null : null, permWindow: perm?.windowId ?? null,
+    moveTo: movable(s) ? otherRole() : null, going: movable(s) && !!s.place && s.place !== bridge.role,       // (its card: see "where agents work")
+    closesLooked: closesLooked() };
 }
 async function statusSnapshot() {
   await bridgeKept;
-  const list = (await Promise.all([...sessions.values()].filter(live).map(sessionInfo))).filter(x => x.tabs.length || x.state !== 'idle');
+  const list = (await Promise.all([...sessions.values()].filter(s => live(s) || choosing(s)).map(sessionInfo))).filter(x => x.tabs.length || x.state !== 'idle');       // (choosing: its first call has not run)
   return { ...bridge, agents: [...new Set(list.filter(x => !x.panel).map(x => x.label))], sessions: list };
 }
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
-  if (!['bridge', 'session-pause', 'session-close'].includes(msg?.sc) || sender.id !== chrome.runtime.id || !sender.url?.startsWith(`chrome-extension://${chrome.runtime.id}/`)) return;
+  if (!['bridge', 'session-pause', 'session-close', 'session-move', 'choose'].includes(msg?.sc) || sender.id !== chrome.runtime.id || !sender.url?.startsWith(`chrome-extension://${chrome.runtime.id}/`)) return;
+  if (msg.sc === 'choose') { if (msg.choice === null || ANSWERS.browser.includes(msg.choice)) choose(msg.choice); reply(true); return; }       // (the side panel's settings)
+  if (msg.sc === 'session-move') {       // (the card's "Move to ..."; again takes it back)
+    const s = sessions.get(msg.id);
+    if (s && movable(s)) {
+      s.place = s.place === otherRole() ? bridge.role : otherRole();
+      s.clicked = s.place !== bridge.role;       // (not carried out yet: see otherBrowser)
+      keep(s);
+    }
+    reply(true); return;
+  }
   if (msg.sc === 'session-pause') { const s = sessions.get(msg.id); if (s) setPaused(s, msg.pause); reply(true); return; }
   if (msg.sc === 'session-close') {
     const s = sessions.get(msg.id);

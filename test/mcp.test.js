@@ -34,11 +34,29 @@ test('the agent is told to close its tabs when its task is done: in the server\'
   for (const name of ['navigate', 'tabs_create', 'tabs_close']) assert.match(tools.find(t => t.name === name).description, /close .*when your task is done/i, name);
 });
 
-test('the agent is told which browser it drives: the agent browser, or the user\'s own Chrome when SC_BROWSER says so', async () => {
+test('the agent is told which browser it drives: the one SC_BROWSER or the user\'s choice says, else either', async () => {
   assert.match(client.getInstructions(), /they drive the user's own Chrome/);               // (launch.js sets SC_BROWSER=main)
-  const c = new Client({ name: 't', version: '0' });
-  await c.connect(new StdioClientTransport({ command: process.execPath, args: ['bridge/mcp.js'], env: { ...process.env, SC_HOME, SC_BROWSER: 'agent' } }));
-  try { assert.match(c.getInstructions(), /your tabs open in the agent browser, a separate Chrome .*, not in the user's own Chrome\. On your first navigate/); } finally { await c.close(); }
+  const { SC_BROWSER, ...unset } = process.env;
+  const told = async env => {
+    const c = new Client({ name: 't', version: '0' });
+    await c.connect(new StdioClientTransport({ command: process.execPath, args: ['bridge/mcp.js'], env: { ...unset, SC_HOME, ...env } }));
+    try { return c.getInstructions(); } finally { await c.close(); }
+  };
+  const agent = /your tabs open in the agent browser, a separate Chrome .*, not in the user's own Chrome\./;
+  const moves = /The user can move you to the other browser at any time\./;    // not for a client that SC_BROWSER keeps in one
+  const pinned = await told({ SC_BROWSER: 'agent' });
+  assert.match(pinned, agent);
+  assert.doesNotMatch(pinned, moves);
+  assert.doesNotMatch(client.getInstructions(), moves);
+  const free = await told({});
+  assert.match(free, /they drive real Chrome: the user's own, or a separate one if the user chose that for this session\./);
+  assert.match(free, moves);
+  fs.writeFileSync(`${SC_HOME}/browser`, 'agent');                   // the answer for every agent
+  try {
+    const chosen = await told({});
+    assert.match(chosen, agent);
+    assert.match(chosen, moves);
+  } finally { fs.rmSync(`${SC_HOME}/browser`); }
 });
 
 test('form_input and read_page say that a dropdown the page draws is chosen by the text of its option', async () => {

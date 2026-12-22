@@ -2,7 +2,7 @@
 // welcome page and the side panel's connect card then speak of the agent browser, also while its host is away. The agent browser here is
 // headless Chromium on <SC_HOME>/agent-browser, which is what makes its host an agent host. SC_HOME is a throwaway and SC_OPEN a stub that
 // only writes down how it was called: the real agent browser, its profile and the user's Chrome are never touched. SC_BROWSER is unset on
-// purpose: the default client has to find the agent socket by itself.
+// purpose, and the choice file says "agent", as for a user who chose the agent browser: the default client has to find its socket by itself.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -19,6 +19,7 @@ process.env.SC_HOME = SC_HOME;
 process.env.SC_OPEN = STUB;
 process.env.SC_APPS_DIR = `${SC_HOME}/Applications`;   // a Google Chrome there: agents get the agent browser by default, and a host says how to open it
 fs.mkdirSync(`${SC_HOME}/Applications/Google Chrome.app`, { recursive: true });
+fs.writeFileSync(`${SC_HOME}/browser`, 'agent');
 const { launch, EXT_ID } = await import('./launch.js');
 delete process.env.SC_BROWSER;                         // launch.js pins "main" for the other tests
 const { serve } = await import('./server.js');
@@ -55,7 +56,7 @@ const agentConnected = async p => (await speaksOfAgent(p)) && (await bridgeOn(p)
 before(async () => {
   ({ srv, base } = await serve());
   ({ ctx } = await launch({ scHome: SC_HOME, profile: PROFILE }));
-  sock = await until(15000, 'the agent host\'s socket', () => fs.existsSync(RUN_DIR) && fs.readdirSync(RUN_DIR).find(f => /^\d+\.agent\.sock$/.test(f)));
+  sock = await until(15000, 'the agent host\'s socket', () => fs.existsSync(RUN_DIR) && fs.readdirSync(RUN_DIR).find(f => /^\d+\.agent$/.test(f)));
 });
 after(async () => {
   await ctx?.close();
@@ -63,7 +64,7 @@ after(async () => {
   fs.rmSync(SC_HOME, { recursive: true, force: true });  // only this file's own throwaway home
 });
 
-test('the default client reaches the agent-profile browser without launching', async () => {
+test('a client of a user who chose the agent browser reaches it without launching', async () => {
   const client = new BrowserClient('t');
   try {
     assert.match(text(await client.call('navigate', { url: `${base}/form.html` })), /Signup form/);
@@ -143,7 +144,7 @@ test('the welcome page shows the agent intro without ever showing the setup one'
   try {
     await p.addInitScript(() => {
       window.__intros = [];
-      new MutationObserver(ms => { for (const m of ms) window.__intros.push(`${m.target.id}:${m.target.hidden}`); })
+      new MutationObserver(ms => { for (const m of ms) if (m.target.id.endsWith('Intro')) window.__intros.push(`${m.target.id}:${m.target.hidden}`); })
         .observe(document, { subtree: true, attributes: true, attributeFilter: ['hidden'] });
     });
     await p.goto(`chrome-extension://${EXT_ID}/welcome.html`);
@@ -162,7 +163,7 @@ async function firstLoad(platform) {
   if (platform) await p.addInitScript(v => Object.defineProperty(navigator, 'platform', { get: () => v }), platform);
   await p.addInitScript(() => {
     window.__intros = [];                              // [intro, hidden, ms since the page began] for every change of an intro's `hidden`
-    new MutationObserver(ms => { for (const m of ms) window.__intros.push([m.target.id, m.target.hidden, performance.now()]); })
+    new MutationObserver(ms => { for (const m of ms) if (m.target.id.endsWith('Intro')) window.__intros.push([m.target.id, m.target.hidden, performance.now()]); })
       .observe(document, { subtree: true, attributes: true, attributeFilter: ['hidden'] });
     chrome.storage.local.get = async () => ({});
     const connect = chrome.runtime.connect;
@@ -178,7 +179,7 @@ async function firstLoad(platform) {
 }
 const intros = p => p.evaluate(() => ['mainIntro', 'agentIntro'].map(id => document.getElementById(id).hidden));   // [main, agent]
 
-test('the welcome page keeps both intros hidden for a second while it has no role, then shows the user\'s own Chrome\'s, with `sc browser` as the command', async () => {
+test('the welcome page keeps both intros hidden for a second while it has no role, then shows the user\'s own Chrome\'s', async () => {
   const p = await firstLoad();
   try {
     await p.evaluate(() => window.__push({ connected: false, role: null, cmd: null }));
@@ -191,7 +192,6 @@ test('the welcome page keeps both intros hidden for a second while it has no rol
     const [[id, hidden, at], ...more] = await p.evaluate(() => window.__intros);
     assert.deepEqual([id, hidden, more.length], ['mainIntro', false, 0]);
     assert.ok(at >= 1000, `shown ${Math.round(at)} ms after the page began`);
-    assert.equal(await p.locator('#browserCmd').innerText(), 'sc browser');
     await p.evaluate(() => window.__push({ connected: true, role: 'agent', cmd: 'node /x/bridge/cli.js browser' }));   // a role that comes later still wins
     await p.locator('#agentIntro').waitFor({ state: 'visible', timeout: 3000 });
     assert.equal(await p.locator('#mainIntro').isVisible(), false);
@@ -215,32 +215,33 @@ test('a role that arrives within that second is shown at once, and the other int
   }
 });
 
-// Where agents use this browser by default, the host says no command (no Google Chrome on a Mac, another system, or a host from before roles,
-// as 0.3.4 has): the page then has no step for an agent browser and no word about one.
-test('the welcome page speaks of the agent browser only where agents use it by default: connected with its command, or a Mac before it is', async () => {
-  const seen = p => async () => ({
+// The everyday Chrome's page is the simple one: connect your agents, restart and ask, or use the built-in agent; no step for an agent browser. Where a separate browser can run, it says that a
+// new agent asks first which of the two it is to use: a host says so (canChoose), and before one is connected a Mac may be such a place.
+test('the welcome page of the user\'s own Chrome has no step for an agent browser, and mentions the question where an agent works only where it can come', async () => {
+  const seen = async p => ({
     steps: await p.locator('#mainIntro .num:visible').allInnerTexts(),
     status: await p.locator('#statusText').innerText(),
-    ownWindow: /window of their own/.test(await p.locator('#mainIntro .top p').innerText()),
+    question: /asked whether it should work in this Chrome or in a separate one/.test(await p.locator('#mainIntro').innerText()),
   });
-  const agentWay = { steps: ['Step 1', 'Step 2', 'Step 3', 'Optional'], ownWindow: true }, here = { steps: ['Step 1', 'Step 2', 'Optional'], ownWindow: false };
+  const steps = ['Step 1', 'Step 2', 'Optional'], here = 'Connected. Your agents can use this browser now.';
   const waiting = 'Waiting for the bridge… this turns green when setup is done.';
   let p = await firstLoad();
   try {
-    const shown = seen(p);
     await p.evaluate(() => window.__push({ connected: false, role: null, cmd: null }));
     await p.locator('#mainIntro').waitFor({ state: 'visible', timeout: 3000 });
-    assert.deepEqual(await shown(), { ...agentWay, status: waiting });       // a Mac may get the agent browser
-    await p.evaluate(() => window.__push({ connected: true, role: 'main', cmd: null }));
-    assert.deepEqual(await shown(), { ...here, status: 'Connected. Your agents can use this browser now.' });
-    await p.evaluate(() => window.__push({ connected: true, role: 'main', cmd: 'node /x/bridge/cli.js browser' }));
-    assert.deepEqual(await shown(), { ...agentWay, status: 'Connected. By default, agents use the agent browser; set SC_BROWSER=main to send them here.' });
+    assert.deepEqual(await seen(p), { steps, status: waiting, question: true });
+    await p.evaluate(() => window.__push({ connected: true, role: 'main', cmd: null }));        // a host from before the choice, or no Google Chrome
+    assert.deepEqual(await seen(p), { steps, status: here, question: false });
+    await p.evaluate(() => window.__push({ connected: true, role: 'main', cmd: 'node /x/bridge/cli.js browser', canChoose: true, choice: null }));
+    assert.deepEqual(await seen(p), { steps, status: here, question: true });
+    await p.evaluate(() => window.__push({ connected: true, role: 'main', canChoose: true, choice: 'agent', agents: ['Codex'] }));
+    assert.deepEqual(await seen(p), { steps, status: 'Connected. In use by Codex.', question: true });
   } finally { await p.close(); }
-  p = await firstLoad('Linux x86_64');                                       // no agent browser on another system, before or after it connects
+  p = await firstLoad('Linux x86_64');                                       // no separate browser on another system
   try {
     await p.evaluate(() => window.__push({ connected: false, role: null, cmd: null }));
     await p.locator('#mainIntro').waitFor({ state: 'visible', timeout: 3000 });
-    assert.deepEqual(await seen(p)(), { ...here, status: waiting });
+    assert.deepEqual(await seen(p), { steps, status: waiting, question: false });
   } finally { await p.close(); }
 });
 

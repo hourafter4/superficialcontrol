@@ -1,5 +1,5 @@
 // The prompt of the extension, opened by the service worker in its own window: a site that an agent wants to use, a password, card or code that it wants to type (and the site
-// with it), or one action that the user asked to be asked about ("Place order"). Only trusted clicks answer it.
+// with it), one action that the user asked to be asked about ("Place order"), or where an agent should work. Only trusted clicks answer it.
 // What is said about a page (its host, the name of a button) is the page's, and is only ever set as text.
 const id = new URLSearchParams(location.search).get('id');
 const $ = x => document.getElementById(x);
@@ -7,16 +7,21 @@ const bold = (id, text) => { const b = document.createElement('b'); b.id = id; b
 
 // The window shows nothing until it knows what it asks: no flash of a question that is not this one, with buttons that are not this one's.
 // And it takes no answer for the first half second: the window comes up in front of what the user was doing, and a click or an Enter that was already on its way (to the page, to the
-// agent's own window) must not answer a question they have not read. Its buttons are off until then.
+// agent's own window) must not answer a question they have not read. Its buttons (and the tick) are off until then.
 const WAIT_MS = 500;
 chrome.runtime.sendMessage({ sc: 'perm-info', id }, info => {
   document.body.hidden = false;
   if (!info) { document.body.textContent = 'This request has expired.'; return; }
-  setTimeout(() => { for (const b of document.querySelectorAll('button')) b.disabled = false; }, WAIT_MS);
+  setTimeout(() => { for (const b of document.querySelectorAll('button, input')) b.disabled = false; }, WAIT_MS);
   const agent = info.label;
   $('who').textContent = info.panel ? 'Side panel agent' : agent;
   document.documentElement.style.setProperty('--c', info.color);
-  if (info.kind === 'site') {
+  if (info.kind === 'browser') {
+    $('title').replaceChildren('Where should ', bold('label', agent), ' work?');
+    document.title = `Where should ${agent} work?`;
+    for (const x of ['note', 'always', 'session', 'deny']) $(x).hidden = true;
+    for (const x of ['main', 'agent', 'everyRow']) $(x).hidden = false;
+  } else if (info.kind === 'site') {
     $('label').textContent = agent;
     $('host').textContent = info.host;
     if (info.why) $('note').textContent = `Asked because this looks like ${info.why}. It will see the pages and can click, type and submit forms there. You can remove sites later in the side panel settings.`;
@@ -33,8 +38,8 @@ chrome.runtime.sendMessage({ sc: 'perm-info', id }, info => {
     }
   }
 });
-for (const choice of ['always', 'session', 'allow', 'deny']) {
+for (const choice of ['always', 'session', 'allow', 'deny', 'main', 'agent']) {
   $(choice).addEventListener('click', e => {
-    if (e.isTrusted) chrome.runtime.sendMessage({ sc: 'perm', id, choice });
+    if (e.isTrusted) chrome.runtime.sendMessage({ sc: 'perm', id, choice, every: $('every').checked });       // (every: the tick of the question where an agent works)
   });
 }

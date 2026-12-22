@@ -1,5 +1,5 @@
-// Headless screenshots for a UI review: the side panel's Agents view, the welcome page and the hand-over card, each in light and dark, in the
-// user's own Chrome ("main") and in the agent browser ("agent").
+// Headless screenshots for a UI review: the side panel's Agents view and settings, the welcome page, the hand-over card and the question where agents
+// work, each in light and dark, in the user's own Chrome ("main") and in the agent browser ("agent").
 //   node scripts/ui-shots.js <outdir>        writes <name>-<light|dark>.png
 // Both browsers are headless Chromium on throwaway profiles under a temp SC_HOME: no window opens, and nothing of the user's is touched (not their
 // Chrome, its profile or ~/.superficialcontrol). SC_OPEN is a stub that exits 0, in case anything tried to open a real browser. Run it with the node
@@ -18,6 +18,8 @@ const OPEN_STUB = `${SC_HOME}/open-stub.sh`;
 fs.writeFileSync(OPEN_STUB, '#!/bin/sh\nexit 0\n', { mode: 0o755 });
 process.env.SC_HOME = SC_HOME;
 process.env.SC_OPEN = OPEN_STUB;
+process.env.SC_APPS_DIR = `${SC_HOME}/Applications`;          // a Google Chrome there: a separate browser can run, so agents are asked where to work
+fs.mkdirSync(`${SC_HOME}/Applications/Google Chrome.app`, { recursive: true });
 
 // Last resort, for only what this run started: a browser still on one of its profiles is killed, then the throwaway home goes.
 function cleanup() {
@@ -140,10 +142,39 @@ async function shootDisconnected(panel, name, profile, lead) {
   }
 }
 
-// The user's own Chrome: the panel empty and with agents, the welcome page, the hand-over card, the panel without its host.
+// The panel's settings, open on "Where agents work".
+async function shootSettings(panel, name) {
+  await panel.click('#gear');
+  await panel.locator('#where').waitFor({ state: 'visible' });
+  await shoot(panel, name, { ready: () => panel.locator('#where').isEnabled() });
+  await panel.keyboard.press('Escape');
+}
+
+// The question of the first call, in the window it opens. Its size is what a Mac leaves of the window: some 80 px go to its title and address bars.
+async function shootQuestion(ctx, sw, base) {
+  const client = new BrowserClient('Claude Code', undefined, { via: 'mcp', project: 'acme-store' });
+  // (The size asked for: Playwright gives every window the size of its own viewport.)
+  await sw.evaluate(() => { const create = chrome.windows.create; chrome.windows.create = function (o) { globalThis.__asked = o; return create.call(this, o); }; });
+  try {
+    const opened = ctx.waitForEvent('page', { predicate: p => p.url().includes('permission.html'), timeout: 10000 });
+    const call = client.call('navigate', { url: `${base}/list.html` });
+    const q = await opened;
+    await q.locator('#main:not([hidden])').waitFor();
+    const { width, height } = await sw.evaluate(() => globalThis.__asked);
+    await q.setViewportSize({ width, height: height - 80 });
+    await within(2000, 'the buttons to come on', () => q.locator('#main').isEnabled());
+    await shoot(q, 'question', { ready: () => q.locator('#main').isVisible() });
+    await q.click('#main').catch(e => { if (!/closed/i.test(e.message)) throw e; });       // (the window goes as the answer is heard)
+    await call;
+  } finally { client.close(); }
+}
+
+// The user's own Chrome: the panel empty and with agents (one of them moved), the welcome page, the hand-over card, the question, settings, the panel without its host.
 async function mainBrowser(base) {
   console.log('main browser');
-  process.env.SC_BROWSER = 'main';                             // a client here talks to this browser's host, and starts nothing
+  // Clients that name no browser, with "everyday Chrome" chosen for every agent: they talk to this browser's host, start nothing, are not asked, and have "Move to" on their cards.
+  delete process.env.SC_BROWSER;
+  fs.writeFileSync(`${SC_HOME}/browser`, 'main');
   const profile = `${SC_HOME}/main-browser`;
   const { ctx, sw } = await launch({ scHome: SC_HOME, profile });
   const A = new BrowserClient('Claude Code', undefined, { via: 'mcp', project: 'acme-store' });
@@ -174,6 +205,12 @@ async function mainBrowser(base) {
     };
     await within(15000, 'a working and a waiting card', both);
     await shoot(panel, 'panel-agents', { ready: both });
+    const move = panel.locator('.sess', { hasText: 'Claude Code' }).locator('button.move');
+    await move.click();
+    const moving = () => panel.locator('.sess .moving').isVisible();
+    await within(5000, 'the card to say that it goes', moving);
+    await shoot(panel, 'panel-moving', { ready: moving });
+    await move.click();                                          // ... and it stays after all
 
     // The waiting agent's own tab, with the card it put up. The fixture is plain, so it is told to follow the colour scheme, like most pages today.
     const login = ctx.pages().find(p => p.url().startsWith(`${base}/login.html`));
@@ -188,6 +225,9 @@ async function mainBrowser(base) {
     await asking;
     A.close(); B.close();                                      // the ends of their sessions
     await within(15000, 'the cards to go', async () => !(await cards(panel)).length);
+    fs.rmSync(`${SC_HOME}/browser`);                             // nothing chosen: the next agent is asked
+    await shootQuestion(ctx, sw, base);
+    await shootSettings(panel, 'settings-main');
     await shootDisconnected(panel, 'panel-disconnected-main', profile, 'Connect your coding agents');
   } finally {
     A.close(); B.close();
@@ -198,7 +238,6 @@ async function mainBrowser(base) {
 // The agent browser: the host of a profile named <SC_HOME>/agent-browser is an agent host, which is all it takes for the pages to speak of it.
 async function agentBrowser() {
   console.log('agent browser');
-  delete process.env.SC_BROWSER;                               // unset is the agent browser, which is what a client picks by default
   const profile = `${SC_HOME}/agent-browser`;
   const { ctx } = await launch({ scHome: SC_HOME, profile });
   try {
@@ -213,6 +252,7 @@ async function agentBrowser() {
     await shoot(welcome, 'welcome-agent', { fullPage: true, ready: intro });
     await welcome.close();
 
+    await shootSettings(panel, 'settings-agent');
     await shootDisconnected(panel, 'panel-disconnected-agent', profile, 'Start the agent browser');
   } finally { await ctx.close().catch(() => {}); }
 }
@@ -224,7 +264,7 @@ try {
   await agentBrowser();
 } finally { srv.close(); }
 
-if (written.length !== 14) throw new Error(`expected 14 shots, wrote ${written.length}`);
+if (written.length !== 22) throw new Error(`expected 22 shots, wrote ${written.length}`);
 console.log(`wrote ${written.length} PNGs to ${outDir}`);
 for (const { name, w, h } of written) console.log(`  ${name}  ${w}x${h}`);
 process.exit(0);

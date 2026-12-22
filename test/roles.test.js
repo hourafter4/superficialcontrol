@@ -32,11 +32,12 @@ test('roleOf says agent only for the whole --user-data-dir=<profile> argument', 
 
 test('socket names carry the role', () => {
   assert.equal(sockPath('main', 7), `${RUN_DIR}/7.sock`);
-  assert.equal(sockPath('agent', 7), `${RUN_DIR}/7.agent.sock`);
-  assert.equal(sockPath('agent'), `${RUN_DIR}/${process.pid}.agent.sock`);
+  assert.equal(sockPath('agent', 7), `${RUN_DIR}/7.agent`);
+  assert.equal(sockPath('agent'), `${RUN_DIR}/${process.pid}.agent`);
   assert.deepEqual(parseSock('123.sock'), { pid: 123, role: 'main' });
-  assert.deepEqual(parseSock('123.agent.sock'), { pid: 123, role: 'agent' });
-  for (const f of ['agent-launch.lock', 'x.sock', '.sock', '123.agent', '123.agent.sock.bak', '123.main.sock', '']) assert.equal(parseSock(f), null, f);
+  assert.deepEqual(parseSock('123.agent'), { pid: 123, role: 'agent' });
+  assert.deepEqual(parseSock('123.agent.sock'), { pid: 123, role: 'agent' });    // a host from before the name changed
+  for (const f of ['agent-launch.lock', 'x.sock', '.sock', '123', '123.agent.bak', '123.agent.sock.bak', '123.main.sock', '']) assert.equal(parseSock(f), null, f);
 });
 
 test('parentCommand reads a live process and gives "" when ps cannot', () => {
@@ -82,7 +83,7 @@ test('the command to start the agent browser quotes a path only when it has whit
 });
 
 // ---- real hosts, with this test in Chrome's place ----
-const socks = home => fs.readdirSync(`${home}/run`).filter(f => f.endsWith('.sock'));
+const socks = home => fs.readdirSync(`${home}/run`).filter(f => parseSock(f));
 
 // With `parentFlag`, a shell carrying that argument is the host's parent (the `; :` keeps it alive, so ps shows the
 // flag in its command line). Without, this test is the parent. `hello` is the host's first native frame.
@@ -110,8 +111,8 @@ test('a host started by an agent-profile parent says agent', async () => {
     const hello = await host.hello;
     assert.equal(hello.role, 'agent');
     assert.match(hello.cmd, /bridge\/cli\.js browser$/);
-    assert.deepEqual(hello, { type: 'hello', role: 'agent', cmd: browserCommand() });
-    assert.match(socks(home).join(), /^\d+\.agent\.sock$/);
+    assert.deepEqual(hello, { type: 'hello', role: 'agent', canChoose: true, choice: null, cmd: browserCommand() });
+    assert.match(socks(home).join(), /^\d+\.agent$/);
   } finally { await host.stop(); }
   assert.deepEqual(socks(home), []);                    // Chrome ending its side of the pipe ends the host and its socket
 });
@@ -121,25 +122,46 @@ test('a host started by anything else says main', async () => {
   const host = startHost(home);
   try {
     const hello = await host.hello;
-    assert.deepEqual(hello, { type: 'hello', role: 'main', cmd: browserCommand() });
+    assert.deepEqual(hello, { type: 'hello', role: 'main', canChoose: true, choice: null, cmd: browserCommand() });
     assert.deepEqual(socks(home), [`${host.pid}.sock`]);
   } finally { await host.stop(); }
   assert.deepEqual(socks(home), []);
 });
 
-// The welcome page goes by `cmd`: a host sends it only where agents use the agent browser by default.
-test('a host says no command where agents do not use the agent browser by default (no Google Chrome here)', async () => {
+// The extension asks only where a separate browser can run, and names what starts it only there.
+test('where a separate browser cannot run (no Google Chrome here), a host says no one can choose, and names no command', async () => {
   const home = tmpHome(), none = tmpHome();                // `none`: no apps here, and no ~/Applications
   const host = startHost(home, undefined, { HOME: none, SC_APPS_DIR: none });
   try {
-    assert.deepEqual(await host.hello, { type: 'hello', role: 'main' });
+    assert.deepEqual(await host.hello, { type: 'hello', role: 'main', canChoose: false, choice: null });
   } finally { await host.stop(); }
 });
 
+test('the hello says what the user chose, as the file has it', async () => {
+  const home = tmpHome();
+  fs.writeFileSync(`${home}/browser`, 'agent');
+  const host = startHost(home);
+  try {
+    assert.equal((await host.hello).choice, 'agent');
+  } finally { await host.stop(); }
+});
+
+// A client from before roles (0.3.4 and earlier, still running its old code) takes the newest file in RUN_DIR that ends in ".sock",
+// whatever browser it is of: it must never be given the agent browser's.
+test('the agent browser\'s socket is no file that a client from before roles picks up', async () => {
+  const home = tmpHome();
+  const main = startHost(home), agent = startHost(home, `--user-data-dir=${home}/agent-browser`);
+  try {
+    await Promise.all([main.hello, agent.hello]);
+    assert.equal(socks(home).length, 2);
+    assert.deepEqual(fs.readdirSync(`${home}/run`).filter(f => f.endsWith('.sock')), [`${main.pid}.sock`]);   // what 0.3.4 lists
+  } finally { await Promise.all([main.stop(), agent.stop()]); }
+});
+
 test('the sweep clears dead sockets of both roles and leaves live ones and the launch lock', async () => {
-  const home = tmpHome(), run = `${home}/run`, live = `${process.pid}.agent.sock`;
+  const home = tmpHome(), run = `${home}/run`, live = `${process.pid}.agent`;
   fs.mkdirSync(run, { recursive: true });
-  for (const f of ['999999.sock', '999998.agent.sock', live, 'agent-launch.lock']) fs.writeFileSync(`${run}/${f}`, '');
+  for (const f of ['999999.sock', '999998.agent', '999997.agent.sock', live, 'agent-launch.lock']) fs.writeFileSync(`${run}/${f}`, '');
   const host = startHost(home);
   try {
     await host.hello;

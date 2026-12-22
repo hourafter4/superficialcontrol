@@ -44,6 +44,13 @@ test('says how to open Terminal and paste, that Node.js comes with it, and that 
   assert.match(await page.locator('.step').first().innerText(), /No browser restart needed/);
 });
 
+test('is the simple page: connect your agents, restart and ask, or use the built-in agent, with no step for an agent browser', async () => {
+  assert.equal(await page.locator('#mainIntro h1').innerText(), 'Let your coding agents use this browser');
+  assert.deepEqual(await page.locator('#mainIntro .num').allInnerTexts(), ['Step 1', 'Step 2', 'Optional']);
+  assert.deepEqual(await page.locator('#mainIntro h2').allInnerTexts(), ['Connect your agents', 'Restart your agent and ask', 'Or use the built-in agent']);
+  assert.doesNotMatch(await page.locator('#mainIntro').innerText(), /agent browser/i);
+});
+
 test('step 2 says how to restart the Claude app and Claude Code, and how to stop the questions', async () => {
   const how = await page.locator('#restart').innerText();
   assert.match(how, /Claude app: quit it fully/);
@@ -62,7 +69,7 @@ test('each Copy button copies the command of its own choice', async () => {
 
 test('the status turns green once the bridge is connected', async () => {
   await page.locator('#status.on').waitFor({ timeout: 15000 });
-  assert.match(await page.locator('#statusText').innerText(), /^Connected\./);
+  assert.equal(await page.locator('#statusText').innerText(), 'Connected. Your agents can use this browser now.');
 });
 
 test('the manifest keeps the formal name and adds the short one; the pages say Superficial', async () => {

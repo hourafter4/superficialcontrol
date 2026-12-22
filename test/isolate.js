@@ -16,6 +16,7 @@ const dir = `/tmp/sct-${process.pid}`;
 fs.rmSync(dir, { recursive: true, force: true });
 fs.mkdirSync(dir);
 process.env.TMPDIR = process.env.SC_TEST_DIR = dir;
-// The browsers of the tests are "main" ones: no client may go looking for, or start, the agent browser (the tests of that unset this, with stubs in place).
+// The browsers of the tests are "main" ones: no client may go looking for, or start, the agent browser, read the choice the user made for their own
+// agents, or be asked for one (the tests of those unset this, with stubs in place).
 process.env.SC_BROWSER = 'main';
 process.on('exit', () => { try { fs.rmSync(dir, { recursive: true, force: true }); } catch { /* a browser still closing: the next run's sweep gets it */ } });

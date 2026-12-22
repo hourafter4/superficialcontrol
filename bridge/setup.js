@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// One-command setup: registers the browser bridge with Chrome and with the agent browser's profile, then adds the "sc" MCP server to
-// every agent harness found on this machine.
+// One-command setup: registers the browser bridge with Chrome, then adds the "sc" MCP server to every
+// agent harness found on this machine.
 //   npm run setup                      everything found, pointing at this clone
 //   npm run setup -- --dry-run         show what would change, change nothing
 //   npm run setup -- --only claude,codex
@@ -16,8 +16,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { AGENT_PROFILE, HOME_DIR, defaultBrowser, stableNode } from './paths.js';
-import { EXT_IDS, STORE, browserCommand, extensionInstalled } from './agent-browser.js';
+import { HOME_DIR, stableNode } from './paths.js';
+import { EXT_IDS, STORE } from './agent-browser.js';
 import { stage } from './stage.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -26,7 +26,6 @@ const NODE = stableNode();                     // absolute: GUI apps start serve
 const H = process.env.HOME || os.homedir();
 const APPS = process.env.SC_APPS_DIR ?? '/Applications';     // where a Mac app is before its first start made its folders (tests: their own)
 
-const agentBrowser = defaultBrowser() === 'agent';   // what agents use here unless SC_BROWSER says otherwise: a Mac with Google Chrome
 const args = process.argv.slice(2);
 const dry = args.includes('--dry-run');
 const remove = args.includes('--remove');
@@ -143,12 +142,6 @@ if (!remove) {
     browsers = out.split('\n').filter(l => l.startsWith('installed ')).map(l => path.dirname(path.dirname(l.slice(10))));
     console.log(`  browser bridge   registered with ${browsers.length} browser(s)`);
   }
-  if (agentBrowser && dry) console.log(`  agent browser    would register the native host in ${AGENT_PROFILE}`);
-  else if (agentBrowser) {
-    fs.mkdirSync(AGENT_PROFILE, { recursive: true, mode: 0o700 });
-    execFileSync(NODE, [path.join(BRIDGE, 'install.js'), '--profile', AGENT_PROFILE], { encoding: 'utf8', env: { ...process.env, SC_NODE: NODE } });
-    console.log(`  agent browser    registered in ${AGENT_PROFILE}`);
-  }
 }
 
 // A short note in the agent's own memory file, so that it reaches for these tools when a task is in the browser (the server's
@@ -200,11 +193,16 @@ const hasExtension = browsers.some(dir => { try {
 if (!remove && !dry) {
   const step = (() => { let n = 0; return t => console.log(`  ${++n}. ${t}`); })();
   console.log('\nNext:');
-  if (agentBrowser) step(extensionInstalled() ? 'Agent browser: nothing to do. It starts by itself when an agent needs it.'
-    : `Agent browser: run this and follow the steps it prints. Your agents work in this Chrome of their own, not in your everyday one.\n       ${browserCommand(path.join(BRIDGE, 'cli.js'))}`);
-  else if (hasExtension) step('Chrome: nothing to do, no restart needed. The Superficial welcome page turns green now.');
+  if (hasExtension) step('Chrome: nothing to do, no restart needed. The Superficial welcome page turns green now.');
   else if (fs.existsSync(unpacked)) step(`Chrome: load the extension (chrome://extensions → Developer mode → Load unpacked → ${unpacked}).`);
-  else step(`Chrome: add the extension from the Chrome Web Store: ${STORE}`);
+  else {
+    step(`Chrome: add the extension from the Chrome Web Store: ${STORE}`);
+    // Open the store page for them: only in a terminal someone is looking at, on a Mac with Chrome, for a browser that has none yet.
+    if (process.stdout.isTTY && process.platform === 'darwin' && browsers.length && fs.existsSync('/Applications/Google Chrome.app')) {
+      spawnSync('open', ['-a', 'Google Chrome', STORE]);
+      console.log('     (opened in Chrome)');
+    }
+  }
   if (!done.length) step('No coding agent was found on this computer. Install one (Claude, Claude Code, Codex, Cursor…) and run this command again, or use the agent in the Superficial side panel.');
   else {
     step('Restart your agents so they load the browser tools:');

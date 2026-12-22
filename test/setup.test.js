@@ -12,9 +12,6 @@ import { stage } from '../bridge/stage.js';
 import { stableNode } from '../bridge/paths.js';
 
 const root = path.resolve(import.meta.dirname, '..');
-// paths.js puts the agent profile under SC_HOME when that is set, and under the home directory otherwise: setup must find the throwaway HOME.
-const outerEnv = { ...process.env };
-delete outerEnv.SC_HOME;
 // setup.js and superficial-control.js run install.js, which writes host.sh next to itself: here that is the file the user's own browser starts.
 // So they run from a copy of bridge/, with package.json and node_modules beside it as in this repo.
 const repo = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'sc-repo-')));
@@ -31,9 +28,9 @@ function sandbox() {
   fs.mkdirSync(path.join(home, '.cursor'));
   fs.writeFileSync(path.join(home, '.cursor/mcp.json'), JSON.stringify({ mcpServers: { other: { command: 'x' } } }));
   fs.mkdirSync(path.join(home, '.omp'));
-  fs.mkdirSync(path.join(home, 'Applications/Google Chrome.app'), { recursive: true });     // the agent browser is made from it
+  fs.mkdirSync(path.join(home, 'Applications/Google Chrome.app'), { recursive: true });
   const run = (...a) => spawnSync(process.execPath, [path.join(repo, 'bridge/setup.js'), ...a],
-    { encoding: 'utf8', env: { ...outerEnv, HOME: home, PATH: `${bin}:/usr/bin:/bin`, SC_BIN_DIRS: '', SC_APPS_DIR: path.join(home, 'Applications') } });
+    { encoding: 'utf8', env: { ...process.env, HOME: home, PATH: `${bin}:/usr/bin:/bin`, SC_BIN_DIRS: '', SC_APPS_DIR: path.join(home, 'Applications') } });
   return { home, run, calls: () => fs.existsSync(`${home}/calls.log`) ? fs.readFileSync(`${home}/calls.log`, 'utf8') : '' };
 }
 
@@ -99,50 +96,15 @@ test('adds sc to VS Code, LM Studio, Antigravity and Kiro in their own config sh
   assert.deepEqual(Object.keys(read(`${vscode}/mcp.json`).servers), ['other']);
 });
 
-const mac = process.platform === 'darwin' ? {} : { skip: 'the agent browser is macOS only' };
-test('registers the host in the agent profile, and says to run sc browser', mac, () => {
-  const s = sandbox();
-  const profile = `${s.home}/.superficialcontrol/agent-browser`;
-  const r = s.run();
-  assert.equal(r.status, 0, r.stdout + r.stderr);
-  assert.ok(fs.existsSync(`${profile}/NativeMessagingHosts/com.superficialcontrol.bridge.json`));
-  assert.equal(fs.statSync(profile).mode & 0o777, 0o700);
-  const lines = r.stdout.split('\n');
-  assert.ok(lines.includes(`  agent browser    registered in ${profile}`), r.stdout);
-  assert.match(r.stdout, /Next:\n  1\. Agent browser: run this and follow the steps it prints\./);
-  assert.ok(lines.includes(`       ${stableNode()} ${path.join(repo, 'bridge/cli.js')} browser`), r.stdout);
-  fs.mkdirSync(`${profile}/Default`);
-  fs.writeFileSync(`${profile}/Default/Secure Preferences`, JSON.stringify({ extensions: { settings: { febdmenhgffmgafdjbnnlkpdcpikcmhh: {} } } }));
-  assert.match(s.run().stdout, /1\. Agent browser: nothing to do\./, 'once the extension is there');
-});
-
-test('--dry-run creates no agent profile; --remove leaves it as it is', mac, () => {
-  const s = sandbox();
-  const profile = `${s.home}/.superficialcontrol/agent-browser`;
-  const d = s.run('--dry-run');
-  assert.equal(d.status, 0, d.stdout + d.stderr);
-  assert.ok(d.stdout.split('\n').includes(`  agent browser    would register the native host in ${profile}`), d.stdout);
-  assert.ok(!fs.existsSync(profile));
-  s.run();
-  const host = `${profile}/NativeMessagingHosts/com.superficialcontrol.bridge.json`;
-  const tree = () => fs.readdirSync(profile, { recursive: true }).sort();
-  const [files, text, stat] = [tree(), fs.readFileSync(host, 'utf8'), fs.statSync(host)];
-  const rm = s.run('--remove');
-  assert.match(rm.stdout, /^Removing Superficial\n/);
-  assert.doesNotMatch(rm.stdout, /agent browser/);
-  assert.deepEqual(tree(), files);
-  assert.equal(fs.readFileSync(host, 'utf8'), text);
-  assert.equal(fs.statSync(host).mtimeMs, stat.mtimeMs);          // not even written again
-});
-
-test('a Mac with no Google Chrome gets no agent browser: no profile, and the steps are for the browser it has', mac, () => {
-  const s = sandbox();
-  fs.rmSync(path.join(s.home, 'Applications/Google Chrome.app'), { recursive: true });
-  const r = s.run();
-  assert.equal(r.status, 0, r.stdout + r.stderr);
+// The agent browser is a choice the user is offered in their browser, when an agent first needs one: setup makes nothing for it and has no step for it.
+test('setup has nothing to do for the agent browser: no profile, and the next step is the extension in the user\'s own Chrome', () => {
+  const s = sandbox();                                             // (a Mac with Google Chrome, where a separate browser can run)
+  for (const r of [s.run('--dry-run'), s.run(), s.run('--remove')]) {
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    assert.doesNotMatch(r.stdout, /agent browser|cli\.js/i);                    // (cli.js: the command that opens it)
+  }
+  assert.match(s.run().stdout, /Next:\n  1\. Chrome: add the extension from the Chrome Web Store: /);
   assert.ok(!fs.existsSync(`${s.home}/.superficialcontrol/agent-browser`));
-  assert.doesNotMatch(r.stdout, /agent browser/i);
-  assert.match(r.stdout, /1\. Chrome: add the extension from the Chrome Web Store/);
 });
 
 // The browser tests register the host themselves (launch.js: the wrapper install.js writes is one file that every call rewrites), so this is where install.js is run.
@@ -193,11 +155,7 @@ test('npx superficial-control setup copies the bridge to a folder that stays, an
   const manifest = JSON.parse(fs.readFileSync(s.manifest, 'utf8'));
   assert.equal(manifest.path, path.join(s.stable, 'host.sh'));
   assert.equal(fs.readFileSync(manifest.path, 'utf8'), `#!/bin/sh\nexec "${process.execPath}" "${path.join(s.stable, 'host.js')}" "$@"\n`);
-  // So does the agent browser, and the command that opens it is the copy's.
-  if (process.platform === 'darwin') {
-    assert.equal(JSON.parse(fs.readFileSync(path.join(s.scHome, 'agent-browser/NativeMessagingHosts/com.superficialcontrol.bridge.json'), 'utf8')).path, manifest.path);
-    assert.ok(r.stdout.includes(`${stableNode()} ${path.join(s.stable, 'cli.js')} browser`), r.stdout);
-  }
+  assert.ok(!fs.existsSync(path.join(s.scHome, 'agent-browser')), 'the agent browser is the user\'s choice, made later');
   // So does every agent.
   const mcp = path.join(s.stable, 'mcp.js');
   assert.match(s.calls(), new RegExp(`claude mcp add -s user sc -- \\S+node ${mcp}`));
