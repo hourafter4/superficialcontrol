@@ -174,11 +174,11 @@ async function resolveTab(s, args) {
 }
 
 // The address of a tab's page. One whose page has not come yet (a popup that is still loading) has none: it is the one it is going to.
-const address = t => t.url || t.pendingUrl;
+const address = t => t.url || t.pendingUrl || '';
 // A tab as tabs_context and the end of a hand-over say it: its title and address. Of a page on a site that the user has not allowed yet, only the site: both can carry what is on the page.
 async function pageLine(s, t) {
   const q = await sayso(s, address(t));
-  return q ? `(not allowed by the user yet) — ${q.host}` : `${t.title || '(untitled)'} — ${t.url}`;
+  return q ? `(not allowed by the user yet) — ${q.host}` : `${t.title || '(untitled)'} — ${address(t)}`;
 }
 
 // ---------- handing control to the user (login, 2FA, CAPTCHA, decisions) ----------
