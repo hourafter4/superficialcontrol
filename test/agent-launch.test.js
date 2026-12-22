@@ -153,6 +153,9 @@ test('extensionInstalled: the ID of either build in Secure Preferences or in Pre
   assert.equal(extensionInstalled(profile({ 'Secure Preferences': has(EXT_ID) })), true);
   assert.equal(extensionInstalled(profile({ Preferences: has(EXT_ID) })), true);
   assert.equal(extensionInstalled(profile({ 'Secure Preferences': has(STORE_ID) })), true, 'the Chrome Web Store build');
+  const off = reasons => JSON.stringify({ extensions: { settings: { [STORE_ID]: { disable_reasons: reasons } } } });
+  assert.equal(extensionInstalled(profile({ 'Secure Preferences': off([8192]) })), false, 'preloaded, and the user has not enabled it yet');
+  assert.equal(extensionInstalled(profile({ 'Secure Preferences': off([1]) })), true, 'one that the user switched off is there');
   assert.equal(extensionInstalled(profile({ Preferences: '{nope' })), false);
   assert.equal(extensionInstalled(profile({ 'Secure Preferences': '{nope', Preferences: has(EXT_ID) })), true);
   assert.equal(extensionInstalled(profile({ 'Secure Preferences': has('a'.repeat(32)), Preferences: has('b'.repeat(32)) })), false);
@@ -495,6 +498,7 @@ test('sc browser on a fresh profile opens a window with no address and prints th
   assert.equal(fs.statSync(AGENT_PROFILE).mode & 0o777, 0o700);
   assert.ok(fs.existsSync(`${AGENT_PROFILE}/NativeMessagingHosts/com.superficialcontrol.bridge.json`));
   assert.deepEqual(osa(), []);                                     // no browser to raise
+  assert.equal(fs.existsSync(`${AGENT_PROFILE}/External Extensions`), false, 'a clone has its own build: the store one beside it would be a second');
   assert.equal(fs.existsSync(LOCK), false);                        // not an agent's start: no lock
 });
 
@@ -506,11 +510,11 @@ test('sc browser from the npm copy of the bridge opens the Chrome Web Store page
   fs.writeFileSync(`${dir}/package.json`, '{"type":"module"}');
   const r = spawnSync(process.execPath, [`${dir}/bridge/cli.js`, 'browser'], { encoding: 'utf8', env: process.env });
   assert.deepEqual([r.status, r.stderr], [0, '']);
-  assert.equal(r.stdout.trim(), `One-time setup, in the agent browser's Chrome Web Store tab:
-  1. Click Add to Chrome.
-  2. Click Add extension.
+  assert.equal(r.stdout.trim(), `One-time setup: Chrome adds the Superficial extension to the agent browser by itself, and asks you about it.
+  Click Enable extension. (If it does not ask, click the button on the Chrome Web Store page that is open there.)
 Then sign in to the sites your agents need. Logins stay in this browser.`);
   assert.deepEqual(calls(), [`${OPEN_LINE()} ${STORE}`]);
+  assert.deepEqual(JSON.parse(fs.readFileSync(`${AGENT_PROFILE}/External Extensions/${STORE_ID}.json`, 'utf8')), { external_update_url: 'https://clients2.google.com/service/update2/crx' }, 'Chrome installs it as it starts');
   fs.rmSync(dir, { recursive: true, force: true });
 });
 

@@ -2,7 +2,9 @@
 
 Status: built 2026-12-15 on branch agent-browser; manual checks pending. Updated 2026-12-22 with main (0.3.4):
 
-- The Chrome Web Store listing exists, so approach C is in: from the npm copy of the bridge, `sc browser` opens the store page. In a clone it
+- The Chrome Web Store listing exists, so approach C is in: from the npm copy of the bridge, `sc browser` has Chrome install
+  the store build by itself (a file in the profile's `External Extensions` folder, checked with Chrome 159), and the user clicks Enable extension;
+  the store page opens too, in case Chrome does not ask. In a clone it
   prints the Load unpacked steps, the first being to type `chrome://extensions`: Chrome drops a chrome:// address given on its command line.
   Either build's ID counts as installed.
 - `SC_BROWSER` unset means the agent browser only on a Mac with Google Chrome (`/Applications` or `~/Applications`); elsewhere, and on a Mac

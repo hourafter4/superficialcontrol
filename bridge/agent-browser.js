@@ -36,10 +36,12 @@ export function parentCommand(ppid = process.ppid, run = execFileSync) {
 export const browserCommand = (cli = path.join(here, 'cli.js'), node = stableNode()) =>
   [node, cli].map(p => /\s/.test(p) ? JSON.stringify(p) : p).join(' ') + ' browser';
 
-// Is the extension loaded in the profile? Chrome records it under extensions.settings. Which of its two preference files holds
-// that has not been checked against a real Chrome, so either counts; a file that cannot be read or parsed says no.
+// Is the extension loaded in the profile? Chrome records it under extensions.settings, in one of its two preference files (Secure Preferences
+// for Chrome 159 on a Mac): either counts, and a file that cannot be read or parsed says no. So does an extension that preload() brought and
+// the user has not enabled yet: Chrome keeps it off for that reason (8192) until they do.
+const NOT_ENABLED_YET = 8192;
 export const extensionInstalled = (profile = AGENT_PROFILE) => ['Secure Preferences', 'Preferences'].some(file => {
-  try { const { settings } = JSON.parse(fs.readFileSync(`${profile}/Default/${file}`, 'utf8')).extensions; return EXT_IDS.some(id => id in settings); }
+  try { const { settings } = JSON.parse(fs.readFileSync(`${profile}/Default/${file}`, 'utf8')).extensions; return EXT_IDS.some(id => settings[id] && ![settings[id].disable_reasons].flat().includes(NOT_ENABLED_YET)); }
   catch { return false; }
 });
 
@@ -68,6 +70,16 @@ function registerHost() {
   // SC_NODE: the node install.js writes into host.sh, which the user's own Chrome runs too: the one running this, by its stable path.
   return spawnSync(process.execPath, [path.join(here, 'install.js'), '--profile', AGENT_PROFILE],
     { stdio: 'ignore', env: { ...process.env, SC_NODE: stableNode() } }).status === 0;
+}
+
+// Has Chrome install the store build by itself as it starts on the profile: it reads this folder of a profile for the extensions other programs
+// add (developer.chrome.com/docs/extensions/how-to/distribute/install-extensions), and asks the user to enable what it finds.
+function preload() {
+  const dir = path.join(AGENT_PROFILE, 'External Extensions');
+  try {
+    fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+    fs.writeFileSync(path.join(dir, `${EXT_IDS[0]}.json`), JSON.stringify({ external_update_url: 'https://clients2.google.com/service/update2/crx' }));
+  } catch { /* the store's page is there */ }
 }
 
 // Opens Chrome on the agent profile; false if it could not be started (no host registered, or `open` failed). An agent's call asks
@@ -157,6 +169,7 @@ export function bringToFront(pid) {
 export async function openAgentBrowser({ print = console.log } = {}) {
   const installed = extensionInstalled(), unpacked = path.resolve(here, '../extension'), clone = fs.existsSync(unpacked);
   const url = installed || clone ? undefined : STORE;
+  if (url) preload();                                      // (it only saves a click: the store's page is opened all the same)
   const pid = agentChromePid();
   let started;
   if (pid === null) started = launchAgentBrowser({ url });
@@ -167,8 +180,7 @@ export async function openAgentBrowser({ print = console.log } = {}) {
   1. Type chrome://extensions in the address bar and press Return.
   2. Turn on Developer mode (top right).
   3. Click Load unpacked.
-  4. Choose this folder: ${unpacked}` : `One-time setup, in the agent browser's Chrome Web Store tab:
-  1. Click Add to Chrome.
-  2. Click Add extension.`}
+  4. Choose this folder: ${unpacked}` : `One-time setup: Chrome adds the Superficial extension to the agent browser by itself, and asks you about it.
+  Click Enable extension. (If it does not ask, click the button on the Chrome Web Store page that is open there.)`}
 Then sign in to the sites your agents need. Logins stay in this browser.`);
 }

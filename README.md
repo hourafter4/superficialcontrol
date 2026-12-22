@@ -90,7 +90,7 @@ npm run setup
 
 ### 2. Open the agent browser
 
-Setup ends by printing one command. Run it: it opens [the agent browser](#the-agent-browser) on this extension's page in the [Chrome Web Store](https://chromewebstore.google.com/detail/superficial-control/febdmenhgffmgafdjbnnlkpdcpikcmhh). Click **Add to Chrome**, then sign in there to the sites your agents need. You do this once. In a clone (From source), the command opens no store page: it prints the Load unpacked steps to follow instead.
+Setup ends by printing one command. Run it: it opens [the agent browser](#the-agent-browser) with this extension already added. Chrome asks you about it: click **Enable extension**, then sign in there to the sites your agents need. You do this once. In a clone (From source), the command opens no store page: it prints the Load unpacked steps to follow instead.
 
 ### 3. Restart your agent and ask
 
@@ -169,7 +169,7 @@ Agents use a Chrome of their own, not the one you work in. It is real Google Chr
 
 - **Open it with `sc browser`.** Setup prints the full command, naming Node.js by its full path (it may not be on your terminal's PATH), such as `/opt/homebrew/bin/node /Users/you/.superficialcontrol/bridge/cli.js browser`; in a clone the second path is the clone's `bridge/cli.js`. (`sc browser` works if you have linked the CLI with `npm link`.) It starts the agent browser, or brings it to the front if it is already running.
 - **Raising the window uses System Events.** If macOS asks to let your terminal control System Events, allow it. Otherwise `sc browser` opens a new window instead.
-- **One-time setup.** The first time, `sc browser` opens the extension's Chrome Web Store page in the agent browser: click **Add to Chrome**. In a clone it prints the steps instead: type `chrome://extensions` in the agent browser's address bar and press Return (Chrome does not open that page from a command line), turn on **Developer mode**, click **Load unpacked**, and choose the repo's `extension/` folder. Then sign in to the sites your agents need.
+- **One-time setup.** The first time, Chrome adds the extension to the agent browser by itself and asks you to enable it: click **Enable extension**. (If it does not ask, use the button on the Chrome Web Store page that opens there.) In a clone it prints the steps instead: type `chrome://extensions` in the agent browser's address bar and press Return (Chrome does not open that page from a command line), turn on **Developer mode**, click **Load unpacked**, and choose the repo's `extension/` folder. Then sign in to the sites your agents need.
 - **After that, agents start it for you.** An agent's first call starts the agent browser in the background, so it doesn't take your focus, and waits up to 30 seconds for it. Until the extension is there, the call fails at once and says to run `sc browser`.
 - **After you update a clone,** open `chrome://extensions` in the agent browser and click **Reload** on Superficial Control. Chrome can keep running the old extension code until you do.
 - **Your everyday Chrome instead.** Add the extension there too ([Chrome Web Store](https://chromewebstore.google.com/detail/superficial-control/febdmenhgffmgafdjbnnlkpdcpikcmhh), or **Load unpacked** from a clone) and set `SC_BROWSER=main` in the `env` of the agent's `sc` server. Setup keeps it when you update (not for OpenCode: set it again there). Without Google Chrome, agents use your everyday browser without that setting.
