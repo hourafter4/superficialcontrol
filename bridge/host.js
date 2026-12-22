@@ -17,11 +17,14 @@ const SOCK = `${RUN_DIR}/${process.pid}.sock`;
 function alive(pid) { try { process.kill(pid, 0); return true; } catch { return false; } }
 
 // ---- Chrome side: 4-byte little-endian length + JSON ----
+// Chrome disconnects a host that sends it more than 1 MB, which drops every agent and closes their tabs: false, and nothing sent.
 function toChrome(msg) {
   const body = Buffer.from(JSON.stringify(msg));
+  if (body.length > 1024 * 1024) return false;
   const head = Buffer.alloc(4);
   head.writeUInt32LE(body.length);
   process.stdout.write(Buffer.concat([head, body]));
+  return true;
 }
 
 let inBuf = Buffer.alloc(0);
@@ -52,6 +55,7 @@ const server = net.createServer(sock => {
   // A connection is its own session unless the client names one (the CLI does, so one-shot calls share tabs).
   let session = `c${++cid}`, named = false;
   let name = session, who, buf = '';
+  sock.setEncoding('utf8');                             // a character split over two chunks is put together, not decoded in halves
   sock.on('data', d => {
     buf += d;
     let i;
@@ -66,8 +70,8 @@ const server = net.createServer(sock => {
         continue;
       }
       const id = ++gid;
-      pending.set(id, { sock, id: m.id });
-      toChrome({ id, session, name, who, tool: m.tool, args: m.args || {} });
+      if (toChrome({ id, session, name, who, tool: m.tool, args: m.args || {} })) pending.set(id, { sock, id: m.id });
+      else sock.write(JSON.stringify({ id: m.id, error: 'This call is too big for the browser (over 1 MB): send shorter text, or do it in smaller pieces.' }) + '\n');
     }
   });
   sock.on('close', () => {

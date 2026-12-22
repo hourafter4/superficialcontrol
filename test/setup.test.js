@@ -12,6 +12,12 @@ import { stage } from '../bridge/stage.js';
 import { stableNode } from '../bridge/paths.js';
 
 const root = path.resolve(import.meta.dirname, '..');
+// setup.js and superficial-control.js run install.js, which writes host.sh next to itself: here that is the file the user's own browser starts.
+// So they run from a copy of bridge/, with package.json and node_modules beside it as in this repo.
+const repo = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'sc-repo-')));
+fs.cpSync(path.join(root, 'bridge'), path.join(repo, 'bridge'), { recursive: true });
+fs.copyFileSync(path.join(root, 'package.json'), path.join(repo, 'package.json'));
+fs.symlinkSync(path.join(root, 'node_modules'), path.join(repo, 'node_modules'));
 function sandbox() {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'sc-setup-'));
   const bin = path.join(home, 'bin');
@@ -22,7 +28,7 @@ function sandbox() {
   fs.mkdirSync(path.join(home, '.cursor'));
   fs.writeFileSync(path.join(home, '.cursor/mcp.json'), JSON.stringify({ mcpServers: { other: { command: 'x' } } }));
   fs.mkdirSync(path.join(home, '.omp'));
-  const run = (...a) => spawnSync(process.execPath, [path.join(root, 'bridge/setup.js'), ...a],
+  const run = (...a) => spawnSync(process.execPath, [path.join(repo, 'bridge/setup.js'), ...a],
     { encoding: 'utf8', env: { ...process.env, HOME: home, PATH: `${bin}:/usr/bin:/bin`, SC_BIN_DIRS: '', SC_APPS_DIR: path.join(home, 'Applications') } });
   return { home, run, calls: () => fs.existsSync(`${home}/calls.log`) ? fs.readFileSync(`${home}/calls.log`, 'utf8') : '' };
 }
@@ -31,7 +37,7 @@ test('adds sc to every harness found, keeping existing servers', () => {
   const s = sandbox();
   const r = s.run();
   assert.equal(r.status, 0, r.stdout + r.stderr);
-  const mcp = path.join(root, 'bridge/mcp.js');
+  const mcp = path.join(repo, 'bridge/mcp.js');
   assert.match(s.calls(), new RegExp(`claude mcp add -s user sc -- \\S+node ${mcp}`));
   assert.match(s.calls(), new RegExp(`codex mcp add sc -- \\S+node ${mcp}`));
   assert.match(s.calls(), new RegExp(`gemini mcp add -s user sc \\S+node ${mcp}`));
@@ -76,7 +82,7 @@ test('adds sc to VS Code, LM Studio, Antigravity and Kiro in their own config sh
   fs.mkdirSync(`${s.home}/.kiro`);
   const r = s.run();
   assert.equal(r.status, 0, r.stdout + r.stderr);
-  const mcp = path.join(root, 'bridge/mcp.js');
+  const mcp = path.join(repo, 'bridge/mcp.js');
   const read = f => JSON.parse(fs.readFileSync(f, 'utf8'));
   const code = read(`${vscode}/mcp.json`);
   assert.deepEqual(Object.keys(code.servers).sort(), ['other', 'sc']);
@@ -105,7 +111,7 @@ test('install.js registers the host for the extension in a profile, with a wrapp
 });
 
 
-// `npx superficial-control setup` is bridge/superficial-control.js. Here it runs from this repo, which is laid out as the installed package is
+// `npx superficial-control setup` is bridge/superficial-control.js. Here it runs from the copy of this repo, which is laid out as the installed package is
 // (bridge/ with package.json and node_modules beside it). The sandbox has a Chrome profile folder, so the native host gets registered somewhere to look at.
 function npxSandbox() {
   const s = sandbox();
@@ -117,7 +123,7 @@ function npxSandbox() {
   return {
     ...s, home, env, scHome, stable: path.join(scHome, 'bridge'),
     manifest: path.join(home, chrome, 'NativeMessagingHosts/com.superficialcontrol.bridge.json'),
-    npx: (...a) => spawnSync(process.execPath, [path.join(root, 'bridge/superficial-control.js'), ...a], { encoding: 'utf8', env }),
+    npx: (...a) => spawnSync(process.execPath, [path.join(repo, 'bridge/superficial-control.js'), ...a], { encoding: 'utf8', env }),
   };
 }
 
@@ -252,7 +258,7 @@ test('an agent installed where PATH does not look (~/.local/bin on a fresh Mac) 
   const local = path.join(s.home, '.local/bin');
   fs.mkdirSync(local, { recursive: true });
   fs.renameSync(path.join(s.home, 'bin/claude'), path.join(local, 'claude'));
-  const r = spawnSync(process.execPath, [path.join(root, 'bridge/setup.js'), '--only', 'claude'],
+  const r = spawnSync(process.execPath, [path.join(repo, 'bridge/setup.js'), '--only', 'claude'],
     { encoding: 'utf8', env: { ...process.env, HOME: s.home, PATH: `${path.join(s.home, 'bin')}:/usr/bin:/bin`, SC_BIN_DIRS: local, SC_APPS_DIR: path.join(s.home, 'Applications') } });
   assert.equal(r.status, 0, r.stdout + r.stderr);
   assert.match(s.calls(), /claude mcp add -s user sc/);
@@ -296,6 +302,7 @@ test('install.sh fetches Node.js when there is none, checks it, and runs setup w
   const r = sh(sum);
   assert.equal(r.status, 0, r.stdout + r.stderr);
   assert.ok(fs.existsSync(path.join(scHome, 'node/bin/node')));
+  assert.equal(fs.statSync(scHome).mode & 0o777, 0o700, 'the folder holds the bridge\'s log and sockets: only the user\'s');
   assert.equal(fs.readFileSync(path.join(dir, 'npx.log'), 'utf8').trim(), `npx -y superficial-control@latest setup --dry-run | ${path.join(scHome, 'node/bin/node')}`);
   fs.rmSync(path.join(dir, 'npx.log'));
   const again = sh(sum);                                     // a second run uses the copy it already has: no download
@@ -327,4 +334,60 @@ test('the Claude app is found before its first start, and Claude Code without it
   assert.match(r.stdout, /Claude \(app\)\s+quit it fully/);
   s.run('--remove', '--only', 'claude');
   assert.deepEqual(Object.keys(JSON.parse(fs.readFileSync(`${s.home}/.claude.json`, 'utf8')).mcpServers), ['other']);
+});
+
+test('Codex is found when only its app is there, and run by the command inside it', () => {
+  const s = sandbox();
+  const inApp = path.join(s.home, 'Applications/Codex.app/Contents/Resources');
+  fs.mkdirSync(inApp, { recursive: true });
+  fs.renameSync(path.join(s.home, 'bin/codex'), path.join(inApp, 'codex'));
+  const r = s.run('--only', 'codex');
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.match(s.calls(), /codex mcp add sc -- /);
+});
+
+// The end marker edited away, then setup run twice: the second run must not take the old start marker and the new end marker for one note.
+test('a note whose end marker is gone is left alone, and the text after it is kept by later runs and by --remove', () => {
+  const s = sandbox();
+  const file = `${s.home}/.claude/CLAUDE.md`;
+  fs.mkdirSync(path.dirname(file));
+  const read = () => fs.readFileSync(file, 'utf8');
+  s.run('--only', 'claude');
+  fs.writeFileSync(file, read().replace('<!-- superficial:end -->\n', '') + '\n## Mine\nKeep this.\n');
+  const broken = read();
+  s.run('--only', 'claude');
+  s.run('--only', 'claude');
+  assert.ok(read().startsWith(broken.trimEnd()), read());
+  assert.equal(read().match(/superficial:start/g).length, 2, 'the unclosed one and one whole note');
+  s.run('--remove', '--only', 'claude');
+  assert.equal(read(), broken);
+});
+
+test('--remove says FAILED when the agent\'s own remove fails, and "not configured" when there was no such server', () => {
+  const s = sandbox();
+  const stub = (cli, say, status) => fs.writeFileSync(path.join(s.home, 'bin', cli),
+    `#!/bin/sh\nif [ "$2" = remove ]; then echo '${say}' >&2; exit ${status}; fi\n`, { mode: 0o755 });
+  stub('codex', 'Error: config.toml is not readable', 1);
+  stub('claude', 'No MCP server named "sc" in user scope', 1);
+  stub('gemini', 'Server "sc" not found in user settings.', 0);
+  const r = s.run('--remove', '--only', 'claude,codex,gemini');
+  assert.equal(r.status, 1, r.stdout + r.stderr);
+  assert.match(r.stdout, /Codex \(CLI, app\) +FAILED Error: config\.toml is not readable/);
+  assert.match(r.stdout, /Claude Code +not configured/);
+  assert.match(r.stdout, /Gemini CLI +not configured/);
+  // A normal setup removes before it adds, and does not care how that went.
+  const add = s.run('--only', 'codex');
+  assert.equal(add.status, 0, add.stdout + add.stderr);
+  assert.match(add.stdout, /Codex \(CLI, app\) +added/);
+});
+
+test('--only without a list is a usage error, and nothing is touched', () => {
+  const s = sandbox();
+  for (const args of [['--only'], ['--only', '--dry-run']]) {
+    const r = s.run(...args);
+    assert.equal(r.status, 2, r.stdout + r.stderr);
+    assert.match(r.stderr, /^usage: .*--only.*\n$/);
+  }
+  assert.equal(s.calls(), '');
+  assert.ok(!fs.existsSync(`${s.home}/.omp/agent/mcp.json`));
 });

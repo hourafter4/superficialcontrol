@@ -98,6 +98,7 @@ else if (cmd === 'upload') {
     j = { uploadState: j.lastAsyncUploadState || j.uploadState, ...j };
   }
   console.log(`upload of ${version}:`, JSON.stringify(j, null, 2));
+  if (!['SUCCESS', 'SUCCEEDED'].includes(j.uploadState)) process.exitCode = 1;   // `upload && submit` must not submit an older draft
 }
 else if (cmd === 'submit') console.log(JSON.stringify(await call(cfg, 'POST', 'publish'), null, 2));
 else if (cmd === 'status') console.log(JSON.stringify(await call(cfg, 'GET', 'fetchStatus'), null, 2));

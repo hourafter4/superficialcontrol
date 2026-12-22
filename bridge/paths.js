@@ -8,7 +8,7 @@ export const RUN_DIR = `${HOME_DIR}/run`;
 export function log(...a) {
   try {
     fs.mkdirSync(HOME_DIR, { recursive: true, mode: 0o700 });
-    fs.appendFileSync(`${HOME_DIR}/bridge.log`, `${new Date().toISOString()} ${a.join(' ')}\n`);
+    fs.appendFileSync(`${HOME_DIR}/bridge.log`, `${new Date().toISOString()} ${a.join(' ')}\n`, { mode: 0o600 });
   } catch { /* logging must never break the bridge */ }
 }
 
